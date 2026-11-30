@@ -648,6 +648,9 @@ forced. Add to that list rather than deviating quietly.
   feed starts at the HEAD of the log because a reseeded platform's history is not this run's.
   It must never be given a way to fail or slow a phase.
 - Parentless pom, Quarkus pinned to the platform's version.
+- **New ids are UUIDv7**: mint them with `eu.wohlben.qits.id.Ids.newId()`; a SQL backfill that mints
+  ids uses `uuidv7()`. `UUID.randomUUID()` only for secrets, nonces or kept prefixes, under
+  `@RandomUuid` (qits-2910).
 
 ## Build forms
 

@@ -45,6 +45,12 @@
              qits-containers-javalib; qits-maintenance bumps it. -->
         <qits.containers-driver.version>2026.1126.150645</qits.containers-driver.version>
 
+        <!-- The v7 id generator (qits-2910): Ids.newId() mints a time-ordered UUID. qits-arch-rules
+             (test scope) is this repository's first use of IdRules, the shared ArchUnit rule that
+             refuses a bare UUID.randomUUID() outside an @RandomUuid method. -->
+        <qits.id-core.version>2026.1130.202517</qits.id-core.version>
+        <qits.arch-rules.version>2026.1130.202517</qits.arch-rules.version>
+
         <!-- Not in any BOM, so it is pinned here. -->
         <assertj.version>3.27.4</assertj.version>
 
@@ -186,6 +192,20 @@
             <groupId>eu.wohlben.qits</groupId>
             <artifactId>qits-containers-driver</artifactId>
             <version>${qits.containers-driver.version}</version>
+        </dependency>
+        <dependency>
+            <!-- Ids.newId() mints the pd_resource row id and the seeded storage id (qits-2910). -->
+            <groupId>eu.wohlben.qits</groupId>
+            <artifactId>qits-id-core</artifactId>
+            <version>${qits.id-core.version}</version>
+        </dependency>
+        <dependency>
+            <!-- IdRules, the platform's shared ArchUnit rule refusing UUID.randomUUID() outside an
+                 @RandomUuid method (qits-2910). -->
+            <groupId>eu.wohlben.qits</groupId>
+            <artifactId>qits-arch-rules</artifactId>
+            <version>${qits.arch-rules.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <!-- Read directly for one key the library passes by: release.yml's `publish:`

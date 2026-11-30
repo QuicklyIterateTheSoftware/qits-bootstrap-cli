@@ -1,12 +1,12 @@
 package eu.wohlben.qits.cli.bootstrap.platform;
 
+import eu.wohlben.qits.id.Ids;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SortedSet;
 import java.util.TreeSet;
-import java.util.UUID;
 import java.util.regex.Pattern;
 
 /**
@@ -580,7 +580,7 @@ public final class PlatformModel {
      * derivation someone could repeat.
      */
     public static String seedStorageId() {
-        return UUID.randomUUID().toString();
+        return Ids.newId().toString();
     }
 
     /**

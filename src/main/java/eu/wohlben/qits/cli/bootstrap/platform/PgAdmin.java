@@ -2,6 +2,7 @@ package eu.wohlben.qits.cli.bootstrap.platform;
 
 import eu.wohlben.qits.cli.bootstrap.engine.PhaseContext;
 import eu.wohlben.qits.cli.bootstrap.engine.Waiter;
+import eu.wohlben.qits.id.Ids;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -353,7 +354,7 @@ public final class PgAdmin {
                              + " last_provisioned_at = now()")) {
             // created_at is INSERT-ONLY: the update arm leaves it, so a row keeps saying when the
             // credential first existed rather than when it was last touched.
-            statement.setString(1, java.util.UUID.randomUUID().toString());
+            statement.setString(1, Ids.newId().toString());
             statement.setString(2, applicationName);
             statement.setString(3, environmentName);
             statement.setString(4, IDP_RESOURCE);
