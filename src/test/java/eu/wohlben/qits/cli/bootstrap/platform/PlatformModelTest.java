@@ -31,10 +31,6 @@ class PlatformModelTest {
                 .isEqualTo("services/qits-idp-service");
         assertThat(PlatformModel.repoPath("edge"))
                 .isEqualTo("services/qits-edge-service");
-        assertThat(PlatformModel.repoPath("spa-deployments"))
-                .isEqualTo("frontends/qits-deployments-frontend");
-        assertThat(PlatformModel.repoPath("spa-artifacts"))
-                .isEqualTo("frontends/qits-artifacts-frontend");
         // The byte plane's own, each in the directory its ROLE puts it in: one library and two
         // services, whatever plane the services are on.
         assertThat(PlatformModel.repoPath("registries"))
@@ -51,14 +47,6 @@ class PlatformModelTest {
         assertThat(PlatformModel.wireAlias("containers", "prod")).isEqualTo("prod-qits-containers");
         assertThat(PlatformModel.pdNamePrefix("containers", "prod"))
                 .isEqualTo("qits-pd-prod-qits-containers-");
-        // And their two clients, added on 2026-08-11. Both MODEL spellings are live — the git
-        // host's client is spa-<x>, the mirror's is platform-spa-<x> because its service is on the
-        // platform plane — and both repositories now say the plane the same way.
-        assertThat(PlatformModel.repoPath("spa-githost"))
-                .isEqualTo("frontends/qits-githost-frontend");
-        assertThat(PlatformModel.repoPath("spa-mirror"))
-                .isEqualTo("frontends/qits-mirror-frontend");
-
         assertThat(PlatformModel.repoPath("ci-daemon")).isEqualTo("daemons/qits-ci-daemon");
         // The two daemons that joined the replay set on 2026-08-10. The default arm would clone
         // services/ from GitHub and the sources phase would fail on a directory nobody has.
@@ -80,13 +68,12 @@ class PlatformModelTest {
                 .isEqualTo("libs/qits-eventstream-javalib");
         assertThat(PlatformModel.repoPath("containers-driver"))
                 .isEqualTo("libs/qits-containers-javalib");
-        assertThat(PlatformModel.repoPath("spa-docs")).isEqualTo("frontends/qits-docs-frontend");
         // There is ONE frontend spelling now. It was two while a client took its service's plane
         // as well as its component — spa-<x> and platform-spa-<x> — and the plane is gone from the
         // model keys, so the second arm went with it. A name that starts with neither lands under
         // services/, which is the default arm and is what an unknown name has always got.
-        assertThat(PlatformModel.repoPath("spa-artifacts"))
-                .isEqualTo("frontends/qits-artifacts-frontend");
+        assertThat(PlatformModel.repoPath("spa-projects"))
+                .isEqualTo("frontends/qits-projects-frontend");
         // Framework glue is a lib; the wrapper has no integrations/ directory.
         assertThat(PlatformModel.repoPath("integrations-angular"))
                 .isEqualTo("libs/qits-integrations-angular-jslib");
@@ -238,19 +225,8 @@ class PlatformModelTest {
         expected.put("system", "qits-system-service");
         // The frontends. Both model spellings collapse into one grammar: a client takes its
         // service's component and plane.
-        expected.put("spa-artifacts", "qits-artifacts-frontend");
-        expected.put("spa-ci", "qits-ci-frontend");
-        expected.put("spa-deployments", "qits-deployments-frontend");
-        expected.put("spa-docs", "qits-docs-frontend");
-        expected.put("spa-events", "qits-events-frontend");
-        expected.put("spa-githost", "qits-githost-frontend");
-        expected.put("spa-observability", "qits-observability-frontend");
         expected.put("spa-projects", "qits-projects-frontend");
         expected.put("spa-idp", "qits-idp-frontend");
-        expected.put("spa-maintenance", "qits-maintenance-frontend");
-        expected.put("spa-mirror", "qits-mirror-frontend");
-        expected.put("spa-orchestrator", "qits-orchestrator-frontend");
-        expected.put("spa-system", "qits-system-frontend");
         // The libraries and the image builds, renamed on 2026-08-30.
         expected.put("eventstream", "qits-eventstream-javalib");
         expected.put("containers-driver", "qits-containers-javalib");
@@ -496,26 +472,6 @@ class PlatformModelTest {
         // A bundle directory is the Angular project key, so it moves when the client is renamed —
         // and the service's Dockerfile checks this exact path with `test -f`. A stale spelling here
         // fails the seed build minutes in, which is how the deployments client's rename was found.
-        // The artifacts client is the second rename this assertion has caught: its project key
-        // followed the repository to qits-spa-artifacts on 2026-08-13.
-        assertThat(PlatformModel.seedUiPath("artifacts"))
-                .isEqualTo("service/src/main/webui/dist/qits-spa-artifacts/browser");
-        assertThat(PlatformModel.seedUiPath("deployments"))
-                .isEqualTo("service/src/main/webui/dist/qits-spa-deployments/browser");
-        assertThat(PlatformModel.seedUiPath("ci"))
-                .isEqualTo("service/src/main/webui/dist/qits-spa-ci/browser");
-        // The bus joined the seed on 2026-08-10 and it HAS a client, so it needs one built: its
-        // Dockerfile stops the build with `test -f` on this exact path before the native compile.
-        assertThat(PlatformModel.seedUiPath("events"))
-                .isEqualTo("service/src/main/webui/dist/qits-spa-events/browser");
-        // The last two byte services to grow a client, on 2026-08-11. Both took the prebuilt-dist
-        // Dockerfile, so both now stop their seed build at a `test -f` on these exact paths. The
-        // first segment differs because the repositories do: qits-githost is a reactor whose
-        // application is the `service` module, qits-mirror is one module.
-        assertThat(PlatformModel.seedUiPath("githost"))
-                .isEqualTo("service/src/main/webui/dist/qits-spa-githost/browser");
-        assertThat(PlatformModel.seedUiPath("mirror"))
-                .isEqualTo("src/main/webui/dist/qits-platform-spa-mirror/browser");
         // The idp's login/register client landed on 2026-08-14, prebuilt-dist shape like the rest.
         assertThat(PlatformModel.seedUiPath("idp"))
                 .isEqualTo("service/src/main/webui/dist/qits-platform-spa-idp/browser");
@@ -524,11 +480,14 @@ class PlatformModelTest {
         assertThat(PlatformModel.seedUiPath("projects"))
                 .isEqualTo("service/src/main/webui/dist/qits-spa-projects/browser");
         // No client, and empty is the answer that says so: a seed build must not be made to
-        // require a bundle that does not exist. Two different reasons here. qits-containers serves
-        // machines and has no SPA at all. qits-orchestrator HAS one — its process pages
-        // are qits-platform-spa-orchestrator — but it is not in the seed, so no seed image of it is
-        // ever built and there is nothing to place a bundle for.
+        // require a bundle that does not exist. qits-containers serves machines and has no SPA at
+        // all; qits-orchestrator is not in the seed. The services whose clients were retired with
+        // epic qits-3038 serve none any more either.
         assertThat(PlatformModel.seedUiPath("containers")).isEmpty();
+        for (String retired : List.of("artifacts", "ci", "deployments", "events", "githost",
+                "mirror", "system")) {
+            assertThat(PlatformModel.seedUiPath(retired)).as(retired).isEmpty();
+        }
         assertThat(PlatformModel.seedUiPath("orchestrator")).isEmpty();
         assertThat(PlatformModel.CORE).doesNotContain("orchestrator");
         assertThat(PlatformModel.seedUiPath("edge")).isEmpty();
@@ -542,17 +501,13 @@ class PlatformModelTest {
      */
     @Test
     void aSeedClientIsBuiltFromTheWebuiAboveItsBundle() {
-        assertThat(PlatformModel.seedWebuiPath("ci")).isEqualTo("service/src/main/webui");
-        assertThat(PlatformModel.seedBundlePath("ci")).isEqualTo("dist/qits-spa-ci/browser");
-        assertThat(PlatformModel.seedWebuiPath("mirror")).isEqualTo("src/main/webui");
-        assertThat(PlatformModel.seedBundlePath("mirror"))
-                .isEqualTo("dist/qits-platform-spa-mirror/browser");
+        assertThat(PlatformModel.seedWebuiPath("projects")).isEqualTo("service/src/main/webui");
+        assertThat(PlatformModel.seedBundlePath("projects"))
+                .isEqualTo("dist/qits-spa-projects/browser");
         assertThat(PlatformModel.seedWebuiPath("edge")).isEmpty();
         assertThat(PlatformModel.seedBundlePath("edge")).isEmpty();
-        // Nine seed images carry a client; the edge, the orchestrator's container service,
-        // qits-workspaces (no client since qits-1245) and the postgres image do not.
-        assertThat(PlatformModel.seedClients()).containsExactly("mirror", "artifacts", "githost",
-                "projects", "ci", "deployments", "idp", "events", "system");
+        // Two seed images carry a client since epic qits-3038 retired the rest.
+        assertThat(PlatformModel.seedClients()).containsExactly("projects", "idp");
         assertThat(PlatformModel.seedUiPath("workspaces")).isEmpty();
     }
 
@@ -660,21 +615,6 @@ class PlatformModelTest {
         assertThat(PlatformModel.nameOf("qits-coding-agents")).isEqualTo("coding-agents");
         assertThat(PlatformModel.mavenModule("coding-agents")).isEmpty();
         assertThat(ESTATE.carriesVersionIdentity("coding-agents")).isTrue();
-    }
-
-    /**
-     * The byte plane's two clients, added on 2026-08-11. Seeded like every other frontend — a
-     * checkout, a repository on the git host and a main history — and nothing more: their bundles
-     * ship inside their services' images, so a deploy phase or a release replay for either would
-     * wait on a deployment nobody makes and a tag nobody cut.
-     */
-    @Test
-    void theByteplaneClientsAreSeededAndNeitherDeployedNorReplayed() {
-        assertThat(ESTATE.order().pushes()).contains("spa-githost", "spa-mirror");
-        assertThat(ESTATE.deploys())
-                .doesNotContain("spa-githost", "spa-mirror");
-        assertThat(ESTATE.order().replays())
-                .doesNotContain("spa-githost", "spa-mirror");
     }
 
     /**
@@ -840,20 +780,14 @@ class PlatformModelTest {
                 .isEqualTo("preprod-qits-orchestrator");
         assertThat(PlatformModel.pdNamePrefix("orchestrator", "prod"))
                 .isEqualTo("qits-pd-prod-qits-orchestrator-");
-        // A service and its client, each in the directory its ROLE puts it in, and the Dockerfile
-        // where every service keeps one.
+        // A service in the directory its ROLE puts it in, and the Dockerfile where every service
+        // keeps one.
         assertThat(PlatformModel.repoPath("orchestrator"))
                 .isEqualTo("services/qits-orchestrator-service");
-        assertThat(PlatformModel.repoPath("spa-orchestrator"))
-                .isEqualTo("frontends/qits-orchestrator-frontend");
         assertThat(PlatformModel.dockerfilePath("orchestrator"))
                 .isEqualTo("docker/Dockerfile");
         // Published whole: it has no module a consumer resolves.
         assertThat(PlatformModel.mavenModule("orchestrator")).isEmpty();
-        // The client is seeded like every other frontend and deployed by nobody: its bundle ships
-        // inside the service's own image.
-        assertThat(ESTATE.order().pushes()).contains("spa-orchestrator");
-        assertThat(ESTATE.deploys()).doesNotContain("spa-orchestrator");
     }
 
     /**
@@ -901,21 +835,14 @@ class PlatformModelTest {
                 .isEqualTo("preprod-qits-maintenance");
         assertThat(PlatformModel.pdNamePrefix("maintenance", "prod"))
                 .isEqualTo("qits-pd-prod-qits-maintenance-");
-        // A service and its client, each in the directory its ROLE puts it in.
+        // A service in the directory its ROLE puts it in.
         assertThat(PlatformModel.repoPath("maintenance"))
                 .isEqualTo("services/qits-maintenance-service");
-        assertThat(PlatformModel.repoPath("spa-maintenance"))
-                .isEqualTo("frontends/qits-maintenance-frontend");
         assertThat(PlatformModel.dockerfilePath("maintenance"))
                 .isEqualTo("docker/Dockerfile");
         // Published whole: it has no module a consumer resolves.
         assertThat(PlatformModel.mavenModule("maintenance")).isEmpty();
-        // The client is seeded like every other frontend and deployed by nobody: its bundle ships
-        // inside the service's own image, and it publishes no release for a replay to restore.
-        assertThat(ESTATE.order().pushes()).contains("spa-maintenance");
-        assertThat(ESTATE.deploys()).doesNotContain("spa-maintenance");
-        assertThat(ESTATE.order().replays()).doesNotContain("maintenance",
-                "spa-maintenance");
+        assertThat(ESTATE.order().replays()).doesNotContain("maintenance");
     }
 
     /**
@@ -949,11 +876,10 @@ class PlatformModelTest {
                 "its cutover drops every open terminal");
         deploysBefore("system", "edge", "the edge's cutover takes the door away");
         // A SEED SERVICE since qits-1547, and not for its panels: the localhost target registers
-        // with its targets module before the first release replay. Its client is staged like
-        // every seed service's.
+        // with its targets module before the first release replay. Its console was retired with
+        // epic qits-3038, so its seed image stages no client.
         assertThat(PlatformModel.CORE).contains("system");
-        assertThat(PlatformModel.seedUiPath("system"))
-                .isEqualTo("service/src/main/webui/dist/qits-platform-spa-system/browser");
+        assertThat(PlatformModel.seedUiPath("system")).isEmpty();
         // It carries version identity, so a restoring boot stands it at its newest release.
         assertThat(ESTATE.carriesVersionIdentity("system")).isTrue();
         // A platform service: what it shows is a MACHINE, which has no per-tier half.
@@ -964,20 +890,13 @@ class PlatformModelTest {
                 .isEqualTo("preprod-qits-system");
         assertThat(PlatformModel.pdNamePrefix("system", "prod"))
                 .isEqualTo("qits-pd-prod-qits-system-");
-        // A service and its console, each in the directory its ROLE puts it in.
+        // A service in the directory its ROLE puts it in.
         assertThat(PlatformModel.repoPath("system"))
                 .isEqualTo("services/qits-system-service");
-        assertThat(PlatformModel.repoPath("spa-system"))
-                .isEqualTo("frontends/qits-system-frontend");
         assertThat(PlatformModel.dockerfilePath("system")).isEqualTo("docker/Dockerfile");
         // Published whole: it has no module a consumer resolves.
         assertThat(PlatformModel.mavenModule("system")).isEmpty();
-        // The console is seeded like every other frontend and deployed by nobody: its bundle ships
-        // inside the service's own image, and it publishes no release for a replay to restore.
-        assertThat(ESTATE.order().pushes()).contains("spa-system");
-        assertThat(ESTATE.deploys()).doesNotContain("spa-system");
-        assertThat(ESTATE.order().replays()).doesNotContain("system",
-                "spa-system");
+        assertThat(ESTATE.order().replays()).doesNotContain("system");
     }
 
     /**
@@ -1220,7 +1139,7 @@ class PlatformModelTest {
         assertThat(ESTATE.repos()).doesNotContainAnyElementsOf(
                 PlatformModel.READ_ONLY_REPOS);
         assertThat(PlatformModel.sourceNameOf("qits-landing-app")).isEqualTo("landing-app");
-        assertThat(PlatformModel.sourceNameOf("qits-ci-frontend")).isEqualTo("spa-ci");
+        assertThat(PlatformModel.sourceNameOf("qits-projects-frontend")).isEqualTo("spa-projects");
         assertThat(PlatformModel.sourceNameOf("nowhere-else")).isNull();
         assertThat(ESTATE.sourceRepos()).doesNotContain(PlatformModel.sourceNameOf("qits-nowhere"));
         assertThat(PlatformModel.repo("platform-access-monorepo")).isEqualTo("qits-platform-access-monorepo");

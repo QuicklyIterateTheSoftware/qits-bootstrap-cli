@@ -99,7 +99,7 @@ class BootstrapPlanTest {
         // The repositories are created before the train is planned, and every push it plans comes
         // before every replay and every deploy.
         assertThat(ids(phases)).containsSubsequence(
-                "git-repos", "target-connected", "plan-train", "push-oci", "push-spa-ci",
+                "git-repos", "target-connected", "plan-train", "push-oci", "push-spa-projects",
                 "release-eventstream", "deploy-idp");
         assertThat(ids(phases)).endsWith("deploy-deployments", "summary",
                 "teardown-bootstrap-builder");

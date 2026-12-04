@@ -108,8 +108,7 @@ class BootOrderEstateTest {
         assertThat(order.pushes()).doesNotContainAnyElementsOf(order.deploys());
         assertThat(order.pushes()).as("replays are a subset of pushes")
                 .containsAll(order.replays());
-        assertThat(order.pushes()).contains("oci", "oci-postgresql", "spa-ci", "spa-projects",
-                "spa-system", "spa-maintenance", "spa-orchestrator", "spa-githost", "spa-mirror",
+        assertThat(order.pushes()).contains("oci", "oci-postgresql", "spa-projects",
                 "bootstrap-javalib");
         assertThat(order.pushes())
                 .as("retired with their submodules: workspaces-runner-daemon (qits-1535) and"

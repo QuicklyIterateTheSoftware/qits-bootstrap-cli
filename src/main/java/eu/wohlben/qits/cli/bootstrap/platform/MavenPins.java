@@ -277,8 +277,9 @@ public final class MavenPins {
     /**
      * {@code <qits.<key>.version>} where the key names a contract package — {@code
      * <app>-golden-masters} or {@code <consumer>-pacts-<provider>} — the property every consumer
-     * pins one by. The artifact is {@code qits-<key>}: {@code qits.ci-frontend-pacts-qits-ci-service
-     * .version} pins {@code qits-ci-frontend-pacts-qits-ci-service}.
+     * pins one by. The artifact is {@code qits-<key>}: {@code
+     * qits.projects-frontend-pacts-qits-ci-service.version} pins {@code
+     * qits-projects-frontend-pacts-qits-ci-service}.
      */
     private static final Pattern CONTRACT_PIN = Pattern.compile(
             "<qits\\.([a-z][a-z0-9-]*?(?:-golden-masters|-pacts-[a-z][a-z0-9-]*))\\.version>"

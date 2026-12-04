@@ -245,17 +245,6 @@
         <qits.bootstrap-cli-pacts-qits-projects-service.version>2026.1103.103841</qits.bootstrap-cli-pacts-qits-projects-service.version>
         <qits.ci-service-pacts-qits-projects-service.version>2026.1026.93256</qits.ci-service-pacts-qits-projects-service.version>
         <qits.orchestrator-service-pacts-qits-projects-service.version>2026.1018.172917</qits.orchestrator-service-pacts-qits-projects-service.version>
-        <qits.ci-frontend-pacts-qits-projects-service.version>2026.1103.145359</qits.ci-frontend-pacts-qits-projects-service.version>
-        <qits.docs-frontend-pacts-qits-projects-service.version>2026.1103.140427</qits.docs-frontend-pacts-qits-projects-service.version>
-        <qits.events-frontend-pacts-qits-projects-service.version>2026.1103.172940</qits.events-frontend-pacts-qits-projects-service.version>
-        <qits.githost-frontend-pacts-qits-projects-service.version>2026.1103.140926</qits.githost-frontend-pacts-qits-projects-service.version>
-        <qits.maintenance-frontend-pacts-qits-projects-service.version>2026.1103.172943</qits.maintenance-frontend-pacts-qits-projects-service.version>
-        <qits.artifacts-frontend-pacts-qits-projects-service.version>2026.1103.141143</qits.artifacts-frontend-pacts-qits-projects-service.version>
-        <qits.deployments-frontend-pacts-qits-projects-service.version>2026.1103.172937</qits.deployments-frontend-pacts-qits-projects-service.version>
-        <qits.mirror-frontend-pacts-qits-projects-service.version>2026.1103.172944</qits.mirror-frontend-pacts-qits-projects-service.version>
-        <qits.observability-frontend-pacts-qits-projects-service.version>2026.1103.151444</qits.observability-frontend-pacts-qits-projects-service.version>
-        <qits.orchestrator-frontend-pacts-qits-projects-service.version>2026.1103.172942</qits.orchestrator-frontend-pacts-qits-projects-service.version>
-        <qits.system-frontend-pacts-qits-projects-service.version>2026.1103.172958</qits.system-frontend-pacts-qits-projects-service.version>
         <!-- THE PROVIDERS' GOLDEN MASTERS this repository's OWN consumer pacts read (ticket
              qits-1149): what qits-githost, qits-workspaces, qits-maintenance, qits-events, qits-ci,
              qits-idp, qits-deployments, qits-containers and
@@ -507,83 +496,6 @@
                 <groupId>eu.wohlben.qits</groupId>
                 <artifactId>qits-orchestrator-service-pacts-qits-projects-service</artifactId>
                 <version>${qits.orchestrator-service-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-ci-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.ci-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-docs-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.docs-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-events-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.events-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-githost-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.githost-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-maintenance-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.maintenance-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-artifacts-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.artifacts-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-deployments-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.deployments-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-mirror-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.mirror-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-observability-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.observability-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-orchestrator-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.orchestrator-frontend-pacts-qits-projects-service.version}</version>
-            </dependency>
-            <dependency>
-                <!-- Test scope at every declaration site: a consumer's pact, verified by
-                     ConsumerPactVerificationTest. -->
-                <groupId>eu.wohlben.qits</groupId>
-                <artifactId>qits-system-frontend-pacts-qits-projects-service</artifactId>
-                <version>${qits.system-frontend-pacts-qits-projects-service.version}</version>
             </dependency>
             <dependency>
                 <!-- Test scope at every declaration site. -->
