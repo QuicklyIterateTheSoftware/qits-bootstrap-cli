@@ -38,7 +38,7 @@
         <!-- What a repository declares, read from its files, and the project graph over it
              (qits-3): the library qits-maintenance-service reads the same declarations with.
              Released by qits-bootstrap-javalib; qits-maintenance bumps it. -->
-        <qits.bootstrap-graph.version>2026.1106.215243</qits.bootstrap-graph.version>
+        <qits.bootstrap-graph.version>2026.1204.94440</qits.bootstrap-graph.version>
 
         <!-- Every docker argv and the process host that runs it (qits-2212): the library the
              platform's own docker callers use, so a docker behaviour fix lands once. Released by
