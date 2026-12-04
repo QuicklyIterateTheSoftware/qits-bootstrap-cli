@@ -38,7 +38,7 @@
         <!-- What a repository declares, read from its files, and the project graph over it
              (qits-3): the library qits-maintenance-service reads the same declarations with.
              Released by qits-bootstrap-javalib; qits-maintenance bumps it. -->
-        <qits.bootstrap-graph.version>2026.1106.215243</qits.bootstrap-graph.version>
+        <qits.bootstrap-graph.version>2026.1204.94440</qits.bootstrap-graph.version>
 
         <!-- Every docker argv and the process host that runs it (qits-2212): the library the
              platform's own docker callers use, so a docker behaviour fix lands once. Released by
@@ -58,13 +58,13 @@
              (qits-1149). One pin per provider that publishes golden masters; qits-maintenance
              bumps them, and a changed answer the bootstrap cannot read goes red here before it
              ships. Do not hand-edit them to chase a release. -->
-        <qits.projects-golden-masters.version>2026.1201.221321</qits.projects-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1204.122558</qits.projects-golden-masters.version>
         <qits.events-golden-masters.version>2026.1201.102620</qits.events-golden-masters.version>
         <qits.ci-golden-masters.version>2026.1119.60052</qits.ci-golden-masters.version>
         <qits.deployments-golden-masters.version>2026.1128.140256</qits.deployments-golden-masters.version>
         <qits.idp-golden-masters.version>2026.1202.215958</qits.idp-golden-masters.version>
         <qits.githost-golden-masters.version>2026.1109.41303</qits.githost-golden-masters.version>
-        <qits.artifacts-golden-masters.version>2026.1124.154841</qits.artifacts-golden-masters.version>
+        <qits.artifacts-golden-masters.version>2026.1204.140944</qits.artifacts-golden-masters.version>
         <!-- qits-system's (qits-1535): the targets doors the target-* phases call. The pinned
              release predates the targets module, so every row against it is pending until a
              qits-maintenance bump brings its states. qits-workspaces has no pin any more: the
