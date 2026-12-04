@@ -4013,6 +4013,63 @@ public class SeedPhases {
     }
 
     /**
+     * <b>A send must survive a lossy route, and the host's congestion control decides whether it
+     * does.</b>
+     * <p>
+     * A kernel left at its default runs cubic, and cubic reads every lost packet as congestion: on
+     * a route dropping 1–2% it measured 0.4 MB/s, where BBR moved the same bytes about twenty times
+     * faster. Since Linux 4.15 a new network namespace copies the host's value when it is made, so
+     * the host saying {@code bbr} before docker starts is every container saying it. {@link HostBbr}
+     * is what is written and why each piece is written.
+     * <p>
+     * <b>It APPLIES through the same seam {@link #hostOom} uses</b> — the throwaway privileged
+     * helper in the host's mount and network namespaces, where {@code modprobe} and {@code sysctl}
+     * are the host's own. A container already running keeps the value its namespace was born with
+     * until it is recreated; nothing here reaches into one.
+     * <p>
+     * <b>It WARNS and never stops the boot</b>, for hostOom's reason: the platform comes up on cubic,
+     * it just moves bytes slower over a bad route. A kernel with no BBR, a value that would not
+     * apply, and another sysctl file that spells a different congestion control are each named,
+     * and the last is never edited — it is a person's decision about this machine.
+     */
+    public Phase hostBbr() {
+        return new Phase("host-bbr", "BBR congestion control, so sends survive route loss", ctx -> {
+            if (!boot.config.hostBbr()) {
+                ctx.skip("QITS_HOST_BBR=false");
+            }
+            ctx.status("making BBR the host's TCP congestion control");
+            ProcessResult result = boot.docker.run(Cmd.of(onHost(HostBbr.script())), ctx::log);
+            if (!result.ok()) {
+                ctx.warn("the host's congestion control could not be set (exit "
+                        + result.exitCode() + "), so sends from this host still collapse on a "
+                        + "lossy route. The commands are in the closing report. "
+                        + result.tailText(5));
+                return;
+            }
+            HostBbr.State state = HostBbr.read(result.captured());
+            ctx.log("  " + state.describe());
+            if (!state.available()) {
+                ctx.warn("this host's kernel offers no BBR — " + state.describe() + ". Nothing "
+                        + "was written; the boot goes on");
+                return;
+            }
+            if (!state.conflicts().isEmpty()) {
+                ctx.warn("another sysctl file sets the congestion control: "
+                        + String.join(", ", state.conflicts()) + " — left as it is, and it may "
+                        + "put that value back at the next reboot. The closing report has the "
+                        + "commands; the boot goes on");
+                return;
+            }
+            if (!"bbr".equals(state.live())) {
+                ctx.warn("the host still runs " + state.describe() + " after asking for bbr. The "
+                        + "closing report has the commands; the boot goes on");
+                return;
+            }
+            ctx.note("bbr");
+        });
+    }
+
+    /**
      * <b>Is the platform's own edge already the deployer's?</b> The same question {@code seed-stack}
      * asks of every seed service — see {@code PipelinePhases.seedPlan}: a service under the bare
      * wire alias, or a {@code qits-pd-} container — asked of the edge alone.

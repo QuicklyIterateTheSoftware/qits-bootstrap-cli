@@ -36,6 +36,9 @@ public final class BootstrapPlan {
         // heavy workload on it. It warns rather than stops — the platform comes up either way, it
         // just has no early killer — so nothing after it depends on it.
         phases.add(seed.hostOom());
+        // Before docker's first build and push for the same reason: every container started after
+        // it is born with the host's congestion control. It warns rather than stops too.
+        phases.add(seed.hostBbr());
         // The bootstrap edge is the first public component. It owns the normal public door while
         // the seed is built, and it stays there across worker retries until the edge's seed deploy
         // retires it — the end of the local-build step. A rerun over a deployer-managed edge starts

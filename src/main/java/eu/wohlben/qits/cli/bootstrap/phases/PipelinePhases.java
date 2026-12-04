@@ -3860,6 +3860,19 @@ public class PipelinePhases {
             report.add("             # swap: oomd asks for it — without it a host livelocks faster "
                     + "than oomd reacts");
             report.add("           `oomctl` lists the two rules when it is in place.");
+            report.add("network:   the host-bbr phase makes BBR this host's TCP congestion control, "
+                    + "because cubic");
+            report.add("           collapses on a route that drops 1-2% and BBR does not. A new "
+                    + "container is born");
+            report.add("           with the host's value; a running one keeps its own until it "
+                    + "is recreated. A");
+            report.add("           warning there means it is yours to run:");
+            report.add("             echo tcp_bbr | sudo tee " + HostBbr.MODULES_FILE);
+            report.add("             echo net.ipv4.tcp_congestion_control=bbr | sudo tee "
+                    + HostBbr.SYSCTL_FILE);
+            report.add("             sudo sysctl -w net.ipv4.tcp_congestion_control=bbr");
+            report.add("           and remove any other net.ipv4.tcp_congestion_control line the "
+                    + "phase named.");
             report.add("workloads: " + PlatformModel.wireAlias("containers", env)
                     + " on qits-net — the orchestrator that holds the");
             report.add("           docker socket. No host port and no public route: every caller "

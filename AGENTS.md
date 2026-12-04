@@ -156,6 +156,17 @@ forced. Add to that list rather than deviating quietly.
   an early killer, so a host with no systemd is skipped and a gap is named with the commands in the
   closing report. Everything it writes is written only where it differs, any existing swap is left
   alone, and `vm.swappiness` is appended to `/etc/sysctl.d/99-qits.conf` rather than written over it.
+- **A send must survive a lossy route, so the bootstrap owns the host's congestion control too.**
+  The `host-bbr` phase runs `modprobe tcp_bbr` first, writes `tcp_bbr` to
+  `/etc/modules-load.d/qits-bbr.conf` and `net.ipv4.tcp_congestion_control=bbr` to
+  `/etc/sysctl.d/90-qits-bbr.conf` (each only where it differs), and `sysctl -w`s the running host.
+  Cubic collapsed to 0.4 MB/s on a route dropping 1–2%; BBR moved the same bytes about twenty times
+  faster. Since Linux 4.15 a new network namespace copies the host's value, so setting it before
+  docker starts covers every container created after; a running container keeps its own until it
+  is recreated, and the phase never enters one. Any OTHER sysctl file applied after ours that sets a
+  different value is named and never edited. `net.core.default_qdisc` is left alone — BBR paces in TCP since 4.13.
+  Same helper as `host-oom`, same rule: it **warns rather than stops**, and the closing report
+  prints the commands. `QITS_HOST_BBR=0` turns it off.
 - **Every image this run builds goes through `qits-buildkitd`, and the run does not own it.** The
   first build ensures the container — `moby/buildkit:v0.33.0`, `--privileged`, host network,
   `--restart unless-stopped`, `--oom-score-adj 500`, the 9 GB / 4 cpu bounds the old buildx

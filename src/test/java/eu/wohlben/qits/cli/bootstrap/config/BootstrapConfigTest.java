@@ -68,6 +68,9 @@ class BootstrapConfigTest {
         assertThat(config.pushToken()).isEqualTo("local-dev");
         assertThat(config.machineAuth()).isTrue();
         assertThat(config.skipBuild()).isFalse();
+        // The host settings this program owns are on unless a person says otherwise.
+        assertThat(config.hostOom()).isTrue();
+        assertThat(config.hostBbr()).isTrue();
         // RESTORE IS THE DEFAULT: a boot deploys each deployable's newest release tag, and
         // shipping the local mains takes saying --ship-mains.
         assertThat(config.shipMains()).isFalse();
@@ -99,6 +102,8 @@ class BootstrapConfigTest {
         env.put("QITS_SRC", "/tmp/sources");
         env.put("QITS_ENV_NAME", "preprod");
         env.put("QITS_EVENTS_FEED", "0");
+        env.put("QITS_HOST_OOM", "0");
+        env.put("QITS_HOST_BBR", "0");
 
         BootstrapConfig config = from(env);
 
@@ -114,6 +119,8 @@ class BootstrapConfigTest {
         assertThat(config.shipMains()).isTrue();
         assertThat(config.machineAuth()).isFalse();
         assertThat(config.eventsFeed()).isFalse();
+        assertThat(config.hostOom()).isFalse();
+        assertThat(config.hostBbr()).isFalse();
         assertThat(config.deployTimeout()).isEqualTo(Duration.ofMinutes(10));
         assertThat(config.wrapperDir()).contains("/home/me/code/qits-qits");
         assertThat(config.src()).isEqualTo("/tmp/sources");

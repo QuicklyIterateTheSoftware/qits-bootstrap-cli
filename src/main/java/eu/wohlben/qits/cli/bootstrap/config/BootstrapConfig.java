@@ -215,6 +215,17 @@ public interface BootstrapConfig {
     @WithDefault("true")
     boolean hostOom();
 
+    /**
+     * <b>Whether this run makes BBR the host's TCP congestion control</b> — the module, the sysctl
+     * file and the running value. {@code QITS_HOST_BBR=false} in {@code .env} turns it off, and the
+     * {@code host-bbr} phase then skips.
+     * <p>
+     * On by default because cubic collapses on a route that drops 1–2% of its packets and BBR does
+     * not. Off is for a machine whose network tuning somebody else owns.
+     */
+    @WithDefault("true")
+    boolean hostBbr();
+
     /** 1 = the seed images and the daemon binary exist; skip to compose and the pushes. */
     @WithDefault("false")
     boolean skipBuild();

@@ -102,6 +102,11 @@ public class OverridableConfig implements BootstrapConfig {
     }
 
     @Override
+    public boolean hostBbr() {
+        return base.hostBbr();
+    }
+
+    @Override
     public boolean shipMains() {
         return shipMains != null ? shipMains : base.shipMains();
     }

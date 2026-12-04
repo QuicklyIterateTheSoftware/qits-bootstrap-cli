@@ -94,7 +94,7 @@ class BootstrapPlanTest {
         // name resolves to ::1 and the swarm ingress mesh serves IPv4 only, so a client that meets
         // the landmine hangs rather than failing over.
         assertThat(ids(phases)).startsWith("preflight", "network", "ipv6-loopback", "host-oom",
-                "bootstrap-ingress-prepare", "bootstrap-ingress", "wrapper", "sources",
+                "host-bbr", "bootstrap-ingress-prepare", "bootstrap-ingress", "wrapper", "sources",
                 "recorded-state", "seed-golden-masters", "seed-pacts", "maven-seed");
         // The repositories are created before the train is planned, and every push it plans comes
         // before every replay and every deploy.
