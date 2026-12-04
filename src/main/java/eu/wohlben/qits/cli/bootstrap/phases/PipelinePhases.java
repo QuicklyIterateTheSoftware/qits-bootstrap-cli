@@ -1556,6 +1556,8 @@ public class PipelinePhases {
                 case DOCKER -> boot.artifacts.imagePublished(published.name(), version);
                 case NPM -> boot.artifacts.npmPublished(published.name(), version);
                 case GITLINK -> true;
+                // Never published here: produces reads maven, npm and docker only.
+                case GO -> true;
             };
             if (!held) {
                 missing.add(published.name() + ":" + version);

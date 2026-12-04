@@ -283,6 +283,9 @@ public final class CheckoutProjectSource implements ProjectSource {
             }
             case NPM -> name.startsWith(INTERNAL_NPM_SCOPE);
             case DOCKER -> name.startsWith(INTERNAL_IMAGE_PREFIX);
+            // The graph reads go.mod since qits-3114, but produces reads no go artifact, so a go
+            // pin would be an edge to no producer. Left out, as before the library read them.
+            case GO -> false;
         };
     }
 
