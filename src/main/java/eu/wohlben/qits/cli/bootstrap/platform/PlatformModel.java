@@ -476,21 +476,12 @@ public final class PlatformModel {
             // SERVICE's component and plane, whether the model spelled it spa-<x> or
             // platform-spa-<x>. qits-spa-events and qits-spa-deployments are the pair that shows it
             // — their services moved plane on 2026-08-17 and the clients follow them here.
-            // The model name each of them is keyed by moved for neither.
-            Map.entry("spa-artifacts", "qits-artifacts-frontend"),
-            Map.entry("spa-ci", "qits-ci-frontend"),
-            Map.entry("spa-docs", "qits-docs-frontend"),
-            Map.entry("spa-githost", "qits-githost-frontend"),
-            Map.entry("spa-observability", "qits-observability-frontend"),
+            // The model name each of them is keyed by moved for neither. All but these three retired
+            // with epic qits-3038, when their services stopped serving a client, and left this map
+            // with the wrapper's .gitmodules.
             Map.entry("spa-projects", "qits-projects-frontend"),
             Map.entry("spa-workspaces", "qits-workspaces-frontend"),
-            Map.entry("spa-deployments", "qits-deployments-frontend"),
-            Map.entry("spa-events", "qits-events-frontend"),
-            Map.entry("spa-idp", "qits-idp-frontend"),
-            Map.entry("spa-maintenance", "qits-maintenance-frontend"),
-            Map.entry("spa-mirror", "qits-mirror-frontend"),
-            Map.entry("spa-orchestrator", "qits-orchestrator-frontend"),
-            Map.entry("spa-system", "qits-system-frontend"));
+            Map.entry("spa-idp", "qits-idp-frontend"));
 
     /**
      * <b>The repository this name is hosted and checked out as</b> — the git-host repository, the
@@ -762,36 +753,24 @@ public final class PlatformModel {
      */
     public static String seedUiPath(String name) {
         return switch (name) {
-            // The Angular PROJECT key names this directory, not the repository. The two agreed
-            // again on 2026-08-13, when the project inside qits-spa-artifacts took the repository's
-            // post-split name; they still move separately, so this path follows the project.
-            case "artifacts" -> "service/src/main/webui/dist/qits-spa-artifacts/browser";
-            case "deployments" -> "service/src/main/webui/dist/qits-spa-deployments/browser";
-            case "ci" -> "service/src/main/webui/dist/qits-spa-ci/browser";
-            case "events" -> "service/src/main/webui/dist/qits-spa-events/browser";
-            // THE LAST TWO BYTE SERVICES TO GROW A CLIENT, on 2026-08-11. Both Dockerfiles took
-            // qits-artifacts' prebuilt-dist shape in the same change: Quinoa's install and build
-            // are neutered, the image STAGES a bundle built before it, and a `test -f` on the path
-            // below stops the build rather than shipping a service whose own segment 404s. So a
-            // seed image of either now needs a client built where it needed none the week before.
+            // The Angular PROJECT key names this directory, not the repository; the two move
+            // separately, so this path follows the project.
             //
-            // The two paths differ in their FIRST segment, not by accident: qits-githost is a
-            // reactor and its application is the `service` module, while qits-platform-mirror is
-            // one module and its webui sits at the root.
-            case "githost" -> "service/src/main/webui/dist/qits-spa-githost/browser";
-            case "mirror" -> "src/main/webui/dist/qits-platform-spa-mirror/browser";
-            // The idp grew its login/register client on 2026-08-14, in the prebuilt-dist shape
-            // like the rest — found by the first bare-server boot, whose seed build stopped at
-            // the Dockerfile's `test -f` on this path.
+            // qits-artifacts, qits-ci, qits-deployments, qits-events, qits-githost, qits-mirror and
+            // qits-system had a line here until epic qits-3038: each dropped Quinoa and its webui
+            // gitlink, its Dockerfile stages no bundle, and its client repository was retired — so
+            // a seed image of any of them builds no client.
+            //
+            // The idp grew its login/register client on 2026-08-14 in the prebuilt-dist shape:
+            // Quinoa's install and build are neutered, the image STAGES a bundle built before it,
+            // and a `test -f` on this path stops the build rather than shipping a service whose
+            // own segment 404s — found by the first bare-server boot.
             case "idp" -> "service/src/main/webui/dist/qits-platform-spa-idp/browser";
             // qits-projects joined the seed on 2026-08-21 and it has had a client all along, in the
             // same prebuilt-dist shape: its Dockerfile stops the build with a `test -f` on this path
             // before the native compile, because the bundle depends on @qits/ui-components and a
             // docker build reaches no registry that holds it.
             case "projects" -> "service/src/main/webui/dist/qits-spa-projects/browser";
-            // qits-system joined the seed on 2026-10-23 (qits-1547) with its client in the same
-            // shape; the Angular project inside it still carries the plane-era name.
-            case "system" -> "service/src/main/webui/dist/qits-platform-spa-system/browser";
             // qits-workspaces serves no client since qits-1245 — the workspace pages are
             // qits-landing-app's — so it has no line here and needs none.
             default -> "";

@@ -33,13 +33,13 @@ class RunStateTest {
         RunState state = wrapperDeclaring("""
                 [submodule "qits-ci-service"]
                 	path = components/qits-ci/qits-ci-service
-                [submodule "qits-ci-frontend"]
-                	path = components/qits-ci/qits-ci-frontend
+                [submodule "qits-projects-frontend"]
+                	path = components/qits-projects/qits-projects-frontend
                 """);
 
         assertThat(state.wrapperPath("ci")).isEqualTo("components/qits-ci/qits-ci-service");
-        assertThat(state.wrapperCheckout("spa-ci"))
-                .isEqualTo(temp.resolve("components/qits-ci/qits-ci-frontend"));
+        assertThat(state.wrapperCheckout("spa-projects"))
+                .isEqualTo(temp.resolve("components/qits-projects/qits-projects-frontend"));
         assertThat(state.wrapperDeclares("ci")).isTrue();
         assertThat(state.wrapperDeclares("docs")).isFalse();
     }
@@ -59,15 +59,15 @@ class RunStateTest {
                 	path = components/qits-bootstrap/qits-bootstrap-cli
                 	url = ../qits-bootstrap-cli.git
                 [submodule "renamed-entry"]
-                	path = components/qits-ci/qits-ci-frontend
-                	url = ../qits-ci-frontend.git
+                	path = components/qits-projects/qits-projects-frontend
+                	url = ../qits-projects-frontend.git
                 [submodule "qits-coding-agents"]
                 	path = components/qits-agents/qits-coding-agents
                 	url = ../qits-coding-agents.git
                 """);
 
-        assertThat(state.platformRepos()).containsExactly("spa-ci", "ci", "coding-agents");
-        assertThat(state.sourceRepos()).containsExactly("spa-ci", "ci", "coding-agents",
+        assertThat(state.platformRepos()).containsExactly("ci", "coding-agents", "spa-projects");
+        assertThat(state.sourceRepos()).containsExactly("ci", "coding-agents", "spa-projects",
                 "bootstrap-cli", "landing-app", "platform-access-monorepo");
         RunState none = new RunState();
         none.wrapperDir = temp.resolve("no-wrapper-yet");
@@ -97,7 +97,8 @@ class RunStateTest {
                 	path = components/qits-ci/qits-ci-service
                 """);
 
-        assertThat(state.wrapperPath("spa-docs")).isEqualTo("frontends/qits-docs-frontend");
+        assertThat(state.wrapperPath("spa-projects"))
+                .isEqualTo("frontends/qits-projects-frontend");
 
         RunState bare = new RunState();
         bare.wrapperDir = temp.resolve("not-cloned-yet");

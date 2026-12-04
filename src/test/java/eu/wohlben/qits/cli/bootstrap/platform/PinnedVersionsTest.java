@@ -444,7 +444,7 @@ class PinnedVersionsTest {
     private static String lock(String version) {
         return """
                 {"lockfileVersion":3,"packages":{
-                  "":{"name":"qits-githost-frontend"},
+                  "":{"name":"qits-projects-frontend"},
                   "node_modules/@qits/ui-components":{"version":"%s",
                     "resolved":"http://localhost:8081/artifacts/npm/npm/@qits/ui-components/-/x.tgz"}
                 }}""".formatted(version);
@@ -452,13 +452,13 @@ class PinnedVersionsTest {
 
     private void frontendPinning(String version) {
         releases.put("spa-ui-components", "2026.905.91746");
-        files.put("githost@" + PinnedVersions.HEAD + ":.gitmodules", """
-                [submodule "qits-githost-frontend"]
+        files.put("projects@" + PinnedVersions.HEAD + ":.gitmodules", """
+                [submodule "qits-projects-frontend"]
                 	path = service/src/main/webui
-                	url = ../qits-githost-frontend.git
+                	url = ../qits-projects-frontend.git
                 """);
-        gitlinks.put("githost@" + PinnedVersions.HEAD + ":service/src/main/webui", "052f94e3");
-        files.put("spa-githost@052f94e3:package-lock.json", lock(version));
+        gitlinks.put("projects@" + PinnedVersions.HEAD + ":service/src/main/webui", "052f94e3");
+        files.put("spa-projects@052f94e3:package-lock.json", lock(version));
         files.put("spa-ui-components@" + version + ":package.json", "{}");
     }
 
@@ -474,7 +474,7 @@ class PinnedVersionsTest {
     void anNpmPinIsReadFromTheFrontendLockAtTheGitlink() {
         frontendPinning("2026.902.204627");
 
-        PinnedVersions pins = PinnedVersions.read(List.of("githost"), source, ESTATE_PRODUCERS);
+        PinnedVersions pins = PinnedVersions.read(List.of("projects"), source, ESTATE_PRODUCERS);
 
         assertThat(pins.extraVersions("spa-ui-components")).containsExactly("2026.902.204627");
         assertThat(pins.warnings()).isEmpty();
@@ -485,7 +485,7 @@ class PinnedVersionsTest {
     void anNpmPinOnTheNewestReleaseIsNotAnExtra() {
         frontendPinning("2026.905.91746");
 
-        assertThat(PinnedVersions.read(List.of("githost"), source, ESTATE_PRODUCERS)
+        assertThat(PinnedVersions.read(List.of("projects"), source, ESTATE_PRODUCERS)
                 .extraVersions("spa-ui-components")).isEmpty();
     }
 
@@ -498,7 +498,7 @@ class PinnedVersionsTest {
     void aPrereleasePinIsSkippedWithAWarning() {
         frontendPinning("2026.902.204627-main.geec9f2c");
 
-        PinnedVersions pins = PinnedVersions.read(List.of("githost"), source, ESTATE_PRODUCERS);
+        PinnedVersions pins = PinnedVersions.read(List.of("projects"), source, ESTATE_PRODUCERS);
 
         assertThat(pins.extraVersions("spa-ui-components")).isEmpty();
         assertThat(pins.warnings()).singleElement().asString()
@@ -512,13 +512,13 @@ class PinnedVersionsTest {
     @Test
     void aGitlinkTheFrontendCloneLacksWarnsRatherThanStoppingTheBoot() {
         frontendPinning("2026.902.204627");
-        files.remove("spa-githost@052f94e3:package-lock.json");
+        files.remove("spa-projects@052f94e3:package-lock.json");
 
-        PinnedVersions pins = PinnedVersions.read(List.of("githost"), source, ESTATE_PRODUCERS);
+        PinnedVersions pins = PinnedVersions.read(List.of("projects"), source, ESTATE_PRODUCERS);
 
         assertThat(pins.extraVersions("spa-ui-components")).isEmpty();
         assertThat(pins.warnings()).singleElement().asString()
-                .contains("qits-githost-frontend").contains("052f94e3");
+                .contains("qits-projects-frontend").contains("052f94e3");
     }
 
     /** Both lockfile shapes, and only the @qits packages out of them. */

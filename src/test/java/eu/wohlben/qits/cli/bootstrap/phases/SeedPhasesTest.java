@@ -864,7 +864,7 @@ class SeedPhasesTest {
               <version>2026.1030.40907</version>
               <properties>
                 <qits.idp-golden-masters.version>2026.1027.165632</qits.idp-golden-masters.version>
-                <qits.ci-frontend-pacts-qits-edge-service.version>2026.1021.191659</qits.ci-frontend-pacts-qits-edge-service.version>
+                <qits.projects-frontend-pacts-qits-edge-service.version>2026.1021.191659</qits.projects-frontend-pacts-qits-edge-service.version>
                 <qits.projects-service-pacts-qits-edge-service.version>2026.1028.12758</qits.projects-service-pacts-qits-edge-service.version>
                 <qits.nowhere-app-pacts-qits-edge-service.version>2026.1001.1</qits.nowhere-app-pacts-qits-edge-service.version>
                 <qits.eventstream.version>2026.1018.151251</qits.eventstream.version>
@@ -898,14 +898,14 @@ class SeedPhasesTest {
                         "6dbeb40a release(2026.1028.12758): qits-1690: a rolled-back deployment");
             }
             if (line.contains("ls-tree --name-only 2026.1021.191659:pacts")) {
-                return ScriptedRunner.ok("qits-ci-frontend_qits-ci-service.json",
-                        "qits-ci-frontend_qits-ui-components-jslib_qits-edge-service.json");
+                return ScriptedRunner.ok("qits-projects-frontend_qits-ci-service.json",
+                        "qits-projects-frontend_qits-ui-components-jslib_qits-edge-service.json");
             }
             if (line.contains("ls-tree --name-only 6dbeb40a:pacts")) {
                 return ScriptedRunner.ok("qits-projects-service_qits-edge-service.json");
             }
             if (line.contains("show 2026.1021.191659:.config/qits/release.yml")) {
-                return ScriptedRunner.ok("contracts:", "  application: qits-ci");
+                return ScriptedRunner.ok("contracts:", "  application: qits-projects");
             }
             if (line.contains("ls-tree --name-only 2026.1027.165632:golden-masters")) {
                 return ScriptedRunner.ok("index.json");
@@ -958,9 +958,9 @@ class SeedPhasesTest {
                 .containsSubsequence("-v", "qits-maven-seed:/repo");
         String script = create.getLast();
         assertThat(script)
-                .contains("-DartifactId=qits-ci-frontend-pacts-qits-edge-service"
+                .contains("-DartifactId=qits-projects-frontend-pacts-qits-edge-service"
                         + " -Dversion=2026.1021.191659")
-                .contains("'-DgeneratePom.description=qits-ci pacts with qits-edge-service"
+                .contains("'-DgeneratePom.description=qits-projects pacts with qits-edge-service"
                         + " (contracts)'")
                 .contains("-DartifactId=qits-projects-service-pacts-qits-edge-service"
                         + " -Dversion=2026.1028.12758")
@@ -971,14 +971,14 @@ class SeedPhasesTest {
         // The bytes are archives of the consumers' checkouts at the release — the commit, where
         // the tag is gone, and never the one that merely quotes it.
         assertThat(runner.lines()).anyMatch(line -> line.equals("git -C "
-                + boot.state.repoDir("spa-ci") + " archive --format=tar -o "
+                + boot.state.repoDir("spa-projects") + " archive --format=tar -o "
                 + boot.state.srcDir.resolve(".exports")
-                        .resolve("qits-ci-frontend-pacts-qits-edge-service@2026.1021.191659.tar")
+                        .resolve("qits-projects-frontend-pacts-qits-edge-service@2026.1021.191659.tar")
                 + " 2026.1021.191659 -- pacts"));
         assertThat(runner.lines()).anyMatch(line -> line.startsWith("git -C "
                 + boot.state.repoDir("projects") + " archive") && line.contains(" 6dbeb40a -- pacts"));
         assertThat(runner.lines()).anyMatch(line -> line.startsWith("docker cp ") && line.endsWith(
-                "cid-7:/tmp/qits-ci-frontend-pacts-qits-edge-service@2026.1021.191659.tar"));
+                "cid-7:/tmp/qits-projects-frontend-pacts-qits-edge-service@2026.1021.191659.tar"));
         assertThat(runner.lines()).contains("docker start -a cid-7");
         assertThat(ctx.logs).anyMatch(line -> line.contains("qits-nowhere-app-pacts-qits-edge-service")
                 && line.contains("no repository this boot clones"));

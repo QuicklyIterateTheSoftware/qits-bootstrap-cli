@@ -821,7 +821,7 @@ public class SeedPhases {
     /**
      * <b>Every submodule a source tree declares, pointed back at its twin in the org — but only
      * for a tree the {@code sources} phase cloned out of the wrapper</b> (qits-2516). Such a
-     * clone's origin is a local path, and a relative url ({@code ../qits-ci-frontend.git})
+     * clone's origin is a local path, and a relative url ({@code ../qits-projects-frontend.git})
      * resolves beside it to a directory that does not exist; the org is where it resolved before
      * the url went relative ({@code Git.submodulesShallowCommand}). A tree cloned from the org
      * resolves its relative urls there already and gets nothing here.
