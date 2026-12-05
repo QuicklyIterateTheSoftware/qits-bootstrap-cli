@@ -295,10 +295,12 @@ class SeedPhasesTest {
     void theSeedLibrariesAreEveryJarASeedImageResolves() {
         assertThat(SeedPhases.SEED_LIBRARIES).containsExactly(
                 "userflows", "coding-agents", "integrations-quarkus", "registries", "eventstream",
-                "containers-driver", "githost", "containers");
+                "containers-driver", "containers");
+        // qits-3182: qits-githost-events is not seeded; no consumer pins it.
+        assertThat(SeedPhases.SEED_LIBRARIES).doesNotContain("githost");
         // Dependency order, and every pair is forced by a pom: the blob store is written against
         // qits-db-core (a module of qits-integrations-quarkus) since its DbRetry release,
-        // qits-eventstream against qits-db-core too, qits-githost-events against qits-eventstream,
+        // qits-eventstream against qits-db-core too,
         // and the orchestrator's two libraries against qits-db-core and qits-eventstream both.
         // THE BLOB STORE HAS NO ENTRY, and needs none since 2026-08-30: it is a module of the
         // qits-registries reactor, which is published whole, so the registries entry is what puts
@@ -307,7 +309,7 @@ class SeedPhasesTest {
         assertThat(SeedPhases.SEED_LIBRARIES)
                 .containsSubsequence("integrations-quarkus", "registries");
         assertThat(SeedPhases.SEED_LIBRARIES)
-                .containsSubsequence("integrations-quarkus", "eventstream", "githost");
+                .containsSubsequence("integrations-quarkus", "eventstream");
         assertThat(SeedPhases.SEED_LIBRARIES)
                 .containsSubsequence("integrations-quarkus", "containers");
         assertThat(SeedPhases.SEED_LIBRARIES).containsSubsequence("eventstream", "containers");
@@ -327,13 +329,13 @@ class SeedPhasesTest {
     }
 
     /**
-     * The git host and the orchestrator are seeded by MODULE. Publishing either repository whole
-     * would build its service to hand over a library; {@code -am} is what carries the root pom with
+     * The orchestrator is seeded by MODULE, and the git host not at all (qits-3182). Publishing a
+     * service repository whole would build its service to hand over a library; {@code -am} is what carries the root pom with
      * it, without which the jar resolves nowhere.
      */
     @Test
-    void theGitHostPublishesItsEventVocabularyAndNothingElse() {
-        assertThat(SeedPhases.mavenModuleArgs("githost")).isEqualTo(" -pl githost-events -am");
+    void theOrchestratorPublishesItsClientAndNothingElse() {
+        assertThat(SeedPhases.mavenModuleArgs("githost")).isEmpty();
         assertThat(SeedPhases.mavenModuleArgs("containers")).isEqualTo(" -pl client -am");
         assertThat(SeedPhases.mavenModuleArgs("containers-driver")).isEmpty();
         assertThat(SeedPhases.mavenModuleArgs("eventstream")).isEmpty();
@@ -383,7 +385,7 @@ class SeedPhasesTest {
     void aProtocolBuildCachesAndPurgesTheSameWay() {
         String script = new SeedPhases(
                 new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log"))))
-                .protocolScript("githost", List.of("2026.1.1"));
+                .protocolScript("containers", List.of("2026.1.1"));
 
         assertThat(script).contains("rm -rf /cache/repository/eu/wohlben/qits\n");
         assertThat(script).contains("-Dmaven.repo.local=/cache/repository");
@@ -393,7 +395,7 @@ class SeedPhasesTest {
                 .isLessThan(script.indexOf("rm -rf /cache/repository"));
         assertThat(script.indexOf("rm -rf /cache/repository")).isLessThan(script.indexOf("mvn "));
         // Still by module, and into the file repository only.
-        assertThat(script).contains(" -pl githost-events -am")
+        assertThat(script).contains(" -pl client -am")
                 .contains("-DaltDeploymentRepository=seed::default::file:///repo")
                 .doesNotContain("qits::default::");
     }
@@ -1269,7 +1271,7 @@ class SeedPhasesTest {
                 + " -am");
         // A protocol build keeps the module its consumers resolve.
         assertThat(SeedPhases.mavenModuleArgs("containers")).isEqualTo(" -pl client -am");
-        assertThat(SeedPhases.seedModuleArgs("githost")).isEqualTo(" -pl githost-events -am");
+        assertThat(SeedPhases.seedModuleArgs("githost")).isEmpty();
     }
 
     // --- the runner library (qits-1547) ----------------------------------------------------------

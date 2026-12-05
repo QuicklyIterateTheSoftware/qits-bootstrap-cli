@@ -162,10 +162,10 @@ class PinnedVersionsTest {
     }
 
     /**
-     * <b>The over-approximation the module filter removes.</b> qits-githost's root pom pinned a
-     * qits-blobstore version whose tag lives in a repository that has been retired, and the seed
-     * builds one module of that tag — {@code githost-events}, which depends on qits-eventstream
-     * and nothing else. Reading the root pins alone would chase a version no checkout has and warn
+     * <b>The over-approximation the module filter removes.</b> A root pom pins a qits-blobstore
+     * version whose tag lives in a repository that has been retired, and the seed builds one
+     * module of that tag — qits-containers' {@code client}, here depending on qits-eventstream and
+     * nothing else. Reading the root pins alone would chase a version no checkout has and warn
      * about it on every boot.
      */
     @Test
@@ -173,9 +173,9 @@ class PinnedVersionsTest {
         pom("eventstream", PinnedVersions.HEAD, library("2026.905.25646"));
         pom("eventstream", "2026.817.202549", library("2026.817.202549"));
         pom("registries", PinnedVersions.HEAD, library("2026.905.90028"));
-        pom("githost", PinnedVersions.HEAD, library("2026.905.1"));
-        pom("githost", "2026.820.65553", """
-                <project><artifactId>qits-githost</artifactId><version>2026.820.65553</version>
+        pom("containers", PinnedVersions.HEAD, library("2026.905.1"));
+        pom("containers", "2026.820.65553", """
+                <project><artifactId>qits-containers</artifactId><version>2026.820.65553</version>
                 <properties>
                   <qits.blobstore.version>2026.814.71936</qits.blobstore.version>
                   <qits.eventstream.version>2026.817.202549</qits.eventstream.version>
@@ -189,17 +189,17 @@ class PinnedVersionsTest {
                     <version>${qits.eventstream.version}</version></dependency>
                 </dependencies></dependencyManagement></project>
                 """);
-        module("githost", "2026.820.65553", "githost-events", """
-                <project><artifactId>qits-githost-events</artifactId><dependencies>
+        module("containers", "2026.820.65553", "client", """
+                <project><artifactId>qits-containers-client</artifactId><dependencies>
                   <dependency><groupId>${project.groupId}</groupId>
                     <artifactId>qits-eventstream</artifactId></dependency>
                 </dependencies></project>
                 """);
-        pom("ci", PinnedVersions.HEAD, library("1.0.0", "githost-events", "2026.820.65553"));
+        pom("ci", PinnedVersions.HEAD, library("1.0.0", "containers-client", "2026.820.65553"));
 
         PinnedVersions pins = PinnedVersions.read(List.of("ci"), source, ESTATE_PRODUCERS);
 
-        assertThat(pins.extraVersions("githost")).containsExactly("2026.820.65553");
+        assertThat(pins.extraVersions("containers")).containsExactly("2026.820.65553");
         assertThat(pins.extraVersions("eventstream")).containsExactly("2026.817.202549");
         // The blob store version that tag names is in no repository any more, and the module the
         // seed builds does not depend on it. Nothing chases it and nothing warns.
@@ -213,14 +213,14 @@ class PinnedVersionsTest {
         assertThat(PinnedVersions.PRODUCERS.values())
                 .allSatisfy(producer -> assertThat(EstateFixture.estate().repos())
                         .contains(producer));
-        // The six jars of one reactor, and the two service repositories that publish a library
-        // module each.
+        // The six jars of one reactor, and the service repository that publishes a library module.
+        // qits-githost-events is gone (qits-3182): no consumer pins it.
         assertThat(PinnedVersions.PRODUCERS).containsEntry("db-core", "integrations-quarkus")
                 .containsEntry("auth-core", "integrations-quarkus")
                 .containsEntry("blobstore", "registries")
-                .containsEntry("githost-events", "githost")
                 .containsEntry("containers-client", "containers")
-                .containsEntry("containers-driver", "containers-driver");
+                .containsEntry("containers-driver", "containers-driver")
+                .doesNotContainKey("githost-events");
     }
 
     /** A property nothing publishes is said once rather than chased. */

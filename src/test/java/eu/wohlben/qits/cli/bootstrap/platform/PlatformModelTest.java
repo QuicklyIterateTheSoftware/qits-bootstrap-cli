@@ -601,8 +601,9 @@ class PlatformModelTest {
      * qits-projects consume; the git host's service is not for anyone to resolve.
      */
     @Test
-    void theGitHostIsSeededByItsEventModuleAndEveryOtherRepositoryWhole() {
-        assertThat(PlatformModel.mavenModule("githost")).isEqualTo("githost-events");
+    void theGitHostIsNotSeededByModuleAndEveryOtherRepositoryWhole() {
+        // qits-3182: no consumer pins qits-githost-events any more, so the seed skips it.
+        assertThat(PlatformModel.mavenModule("githost")).isEmpty();
         // The orchestrator's one published LIBRARY, and not its service: consumers pin
         // qits-containers-client, and the service module is a native image nobody resolves. Since
         // qits-796 `core` is no longer a second one — it is an internal module of this reactor with

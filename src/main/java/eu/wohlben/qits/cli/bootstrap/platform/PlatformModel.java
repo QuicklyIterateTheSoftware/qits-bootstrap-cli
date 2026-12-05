@@ -344,15 +344,12 @@ public final class PlatformModel {
      * The maven modules of a repository the seed publishes, comma-separated as maven's own
      * {@code -pl} takes them, or empty when it publishes the repository whole.
      * <p>
-     * <b>qits-githost was the first entry, and the reason is what its {@code githost-events} module
-     * is.</b> That module is a vocabulary: four records and one dependency (qits-eventstream), no
-     * container. qits-ci and qits-projects consume it and nothing else of the git host — so the
-     * seed owes them that jar and none of the rest. Publishing the repository whole would build
-     * the git host's own service to hand over a data module, which is minutes of native-image
-     * work for bytes nobody asked for, and would put a service jar in the registry that only its
-     * own image ever loads.
+     * <b>A service repository publishes the one module its consumers need.</b> Publishing it whole
+     * would build the service itself to hand over a data module: minutes of native-image work for
+     * bytes nobody asked for. qits-githost was the first entry, for its {@code githost-events}
+     * vocabulary, until qits-3182: no consumer pins that module any more, so the seed skips it.
      * <p>
-     * <b>qits-containers is the same shape, one module since qits-796.</b> Its consumers depend on
+     * <b>qits-containers publishes one module since qits-796.</b> Its consumers depend on
      * {@code qits-containers-client} — the wire records and the HttpClient behind them — which is
      * what the seed publishes; its {@code service} module is the deployable, a native image nobody
      * resolves, and the seed leaves it to its own image build, which saves a native compile inside a
@@ -377,7 +374,6 @@ public final class PlatformModel {
      */
     public static String mavenModule(String name) {
         return switch (name) {
-            case "githost" -> "githost-events";
             case "containers" -> "client";
             case "ci-daemon" -> "ci-daemon-protocol";
             case "system-runner-daemon" -> "system-runner-protocol";

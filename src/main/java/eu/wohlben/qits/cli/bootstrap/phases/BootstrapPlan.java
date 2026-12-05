@@ -122,7 +122,7 @@ public final class BootstrapPlan {
             // repository. It has no client bundle to place: the service serves machines and there
             // is no SPA to stand in for.
             phases.add(seed.seedImage("containers"));
-            // THE ALIAS TABLE'S OWNER: its reactor resolves qits-eventstream, qits-githost-events,
+            // THE ALIAS TABLE'S OWNER: its reactor resolves qits-eventstream,
             // qits-auth-core and the qits-containers client out of the file repository. It has a
             // client, so the seed builds it where its Dockerfile's `test -f` looks — see
             // PlatformModel.seedUiPath.

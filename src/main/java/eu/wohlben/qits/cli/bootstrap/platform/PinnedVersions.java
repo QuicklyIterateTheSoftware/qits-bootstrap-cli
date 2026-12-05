@@ -73,8 +73,8 @@ public final class PinnedVersions {
      * Several properties share a producer, and that is the reactor's doing rather than an
      * accident: {@code qits-integrations-quarkus} publishes six jars a consumer pins one at a time,
      * and {@code qits-registries} carries the blob store as a module since 2026-08-30. Two
-     * properties name repositories that are SERVICES and publish one library module each — the git
-     * host's event vocabulary and the orchestrator's client pair. {@link PlatformModel#mavenModule}
+     * properties name a repository that is a SERVICE and publishes library modules — the
+     * orchestrator's client pair. {@link PlatformModel#mavenModule}
      * says which modules, and this reader uses that answer to decide which of a tag's own pins are
      * really needed.
      * <p>
@@ -103,7 +103,6 @@ public final class PinnedVersions {
             // four jars (qits-1547). Its own pins — qits-containers-driver above all — are what
             // this entry brings into the closure; SeedPhases.runnerSeed builds the versions.
             Map.entry("runner", "runner"),
-            Map.entry("githost-events", "githost"),
             Map.entry("containers-client", "containers"),
             Map.entry("containers-core", "containers"),
             Map.entry("ci-daemon-protocol", "ci-daemon"),
@@ -307,8 +306,8 @@ public final class PinnedVersions {
      * <p>
      * A repository the seed publishes WHOLE is built whole, so every root-pom pin counts. A
      * repository published by module ({@link PlatformModel#mavenModule}) is a different question:
-     * qits-githost's root pom manages qits-blobstore, qits-db-core and qits-arch-rules, and its
-     * {@code githost-events} module — the only one the seed builds — depends on qits-eventstream
+     * qits-githost's root pom managed qits-blobstore, qits-db-core and qits-arch-rules, and its
+     * {@code githost-events} module — the only one the seed built, until qits-3182 — depended on qits-eventstream
      * and nothing else. Publishing the root pins of that tag would chase a blob store version that
      * exists in no repository any more.
      * <p>

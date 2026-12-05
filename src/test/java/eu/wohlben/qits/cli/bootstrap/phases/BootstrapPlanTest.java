@@ -435,10 +435,8 @@ class BootstrapPlanTest {
                 "seed-qits-workspace-daemon-protocol", "seed-image-projects",
                 "seed-qits-system-runner-protocol", "seed-image-system", "step-image-ci-base",
                 "step-image-ci-slot", "seed-toolchain", "ci-daemon", "system-runner-image");
-        // The ci image consumes qits-githost-events, which maven-seed builds — and qits-projects
-        // consumes it too, whichever of the two the train deploys first (no cutover rule orders
-        // projects against githost: the git host resolves names from its own index and calls no
-        // qits-projects); the store holds it by then, from store-seed.
+        // The ci image consumes the jars maven-seed builds, and the store holds them by then, from
+        // store-seed.
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-ci", "store-seed",
                 "deploy-projects");
         assertThat(ids).containsSubsequence("store-seed", "deploy-githost");

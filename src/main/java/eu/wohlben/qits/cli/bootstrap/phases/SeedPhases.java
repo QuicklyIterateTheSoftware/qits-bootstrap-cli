@@ -99,11 +99,8 @@ public class SeedPhases {
      *       it as well. This is the edge that broke the 2026-08-11 proving run: the integrations
      *       used to be last, and the day eventstream grew the dependency the seed died the same
      *       way, minutes into the phase.
-     *   <li>qits-githost-events is written against qits-eventstream and follows it.
      *   <li><b>qits-containers-javalib joined on 2026-10-04 (qits-796), on qits-eventstream's own
-     *       terms</b> — it resolves nothing of ours, so nothing above forces an order on it. It goes
-     *       beside eventstream rather than after githost because qits-containers-service, which now
-     *       depends on it, is otherwise unrelated to the git host's module.
+     *       terms</b> — it resolves nothing of ours, so nothing above forces an order on it.
      *   <li>qits-containers' client is written against qits-db-core, qits-eventstream and
      *       qits-containers-driver, so the orchestrator is last.
      *   <li><b>qits-userflows is FIRST and depends on nothing of ours</b> — playwright, jackson,
@@ -119,10 +116,14 @@ public class SeedPhases {
      *       file repository holds every qits jar a seed image could ask for, and a daemon that
      *       becomes a seed image must not be able to turn that into a failed build.
      * </ul>
-     * <b>githost and containers name SERVICE repositories and publish one module of them each</b> —
-     * the git host's event vocabulary, and the orchestrator's client. {@code containers-driver} is
-     * not this shape: it is a library repository of its own, published WHOLE like eventstream. {@link
-     * PlatformModel#mavenModule} says which modules and why.
+     * <b>containers names a SERVICE repository and publishes one module of it</b> — the
+     * orchestrator's client. {@code containers-driver} is not this shape: it is a library repository
+     * of its own, published WHOLE like eventstream. {@link PlatformModel#mavenModule} says which
+     * modules and why.
+     * <p>
+     * <b>qits-githost-events is not seeded any more (qits-3182).</b> No consumer pins it: qits-ci and
+     * qits-projects dropped their unused {@code qits.githost-events.version} pins, and the git host
+     * builds the module inside its own reactor.
      * <p>
      * <b>Each entry is a SET OF VERSIONS, not one.</b> The checkout's own version is published, and
      * so is every version of that library some pom in the estate still pins — see {@link
@@ -134,7 +135,7 @@ public class SeedPhases {
      */
     static final List<String> SEED_LIBRARIES = List.of(
             "userflows", "coding-agents", "integrations-quarkus", "registries", "eventstream",
-            "containers-driver", "githost", "containers");
+            "containers-driver", "containers");
 
     /**
      * <b>The third-party download cache every maven container this program starts shares.</b>
