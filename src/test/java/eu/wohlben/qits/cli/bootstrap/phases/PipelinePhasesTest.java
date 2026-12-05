@@ -183,7 +183,7 @@ class PipelinePhasesTest {
 
     // --- the release the bring-up announces ------------------------------------------------------
 
-    private static final String PROJECT = "b03b84b1-1875-4071-9dbf-854550156258";
+    private static final String PROJECT = PlatformModel.PROJECT;
     private static final String STORAGE_ID = "0045af99-5245-49e7-9260-aba22ddcdb83";
 
     /**
@@ -199,10 +199,23 @@ class PipelinePhasesTest {
                 .isEqualTo("{\"name\":\"SCMRelease\",\"payload\":{"
                         + "\"branch\":\"2026.905.141334\","
                         + "\"commitSha\":\"3b095a54dcd21f8dee0993e0b1a4db03b9b13b8b\","
-                        + "\"projectId\":\"" + PROJECT + "\","
+                        + "\"projectId\":\"qits\","
                         + "\"repository\":\"" + STORAGE_ID + "\","
                         + "\"repositoryName\":\"qits-qits\","
                         + "\"version\":\"2026.905.141334\"}}");
+    }
+
+    /**
+     * <b>The project travels by its SLUG</b> (qits-3213), as the real SCMRelease and qits-ci's
+     * events beside it have since epic qits-2909, and the replay names exactly the slug it is given.
+     */
+    @Test
+    void theProjectIsNamedByItsSlug() {
+        String event = PipelinePhases.releaseEvent(PlatformModel.PROJECT, STORAGE_ID,
+                "qits-qits", "2026.1205.90000", "abc123");
+
+        assertThat(event).contains("\"projectId\":\"qits\"")
+                .doesNotContainPattern("\"projectId\":\"[0-9a-f]{8}-");
     }
 
     /**

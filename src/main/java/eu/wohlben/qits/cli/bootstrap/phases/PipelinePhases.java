@@ -2127,7 +2127,9 @@ public class PipelinePhases {
         // THE COMMIT THE TAG POINTS AT, peeled: a recipe declaring `sha: commitSha` records and
         // builds it, and one that does not is unaffected. Read from the checkout rather than asked
         // of the git host — the tag was pushed from here moments ago.
-        String event = releaseEvent(boot.state.projectId, boot.storageId(name), repo, version,
+        // THE PROJECT BY ITS SLUG, not boot.state.projectId: a real SCMRelease names it so since
+        // qits-2952 (qits-2909), and this replay sits beside those in the event store.
+        String event = releaseEvent(PlatformModel.PROJECT, boot.storageId(name), repo, version,
                 boot.git.commitOf(src, version));
         ctx.status("announcing " + repo + " " + version + " to qits-ci");
         Http.Response answer = null;
@@ -2221,6 +2223,12 @@ public class PipelinePhases {
      * so the shape is pinned here and read out of the live event store rather than guessed:
      * {@code {branch, commitSha, projectId, repository, repositoryName, version}}.
      * <p>
+     * <b>{@code projectId} is the project SLUG, not its UUID</b> (qits-3213). The events name
+     * things by their logical id since epic qits-2909: qits-projects' own SCMRelease and qits-ci's
+     * release and build events carry the slug, and every consumer reads either form. qits-ci's
+     * trigger door does not read the field at all; it scopes by the caller and places a candidate
+     * by its own catalogue.
+     * <p>
      * <b>{@code repository} is the STORAGE UUID, not the name.</b> That is what a real event
      * carries, and it is what qits-ci's platform pass needs: {@code evaluatePlatform} looks the
      * payload's {@code repository} up among its candidates by name FIRST and by id second, and
@@ -2241,7 +2249,7 @@ public class PipelinePhases {
      * checkout:} points it at {@code version}, and one that declares none builds main by
      * convention.
      */
-    static String releaseEvent(String projectId, String repositoryId, String repoName,
+    static String releaseEvent(String projectSlug, String repositoryId, String repoName,
                                String version, String commitSha) {
         // KEYS IN ALPHABETICAL ORDER, which is the order the bus stores them in: qits-eventstream's
         // canonical JSON sorts them, so a payload written this way reads identically to a real one
@@ -2249,7 +2257,7 @@ public class PipelinePhases {
         Map<String, String> payload = new LinkedHashMap<>();
         payload.put("branch", version);
         payload.put("commitSha", commitSha);
-        payload.put("projectId", projectId);
+        payload.put("projectId", projectSlug);
         payload.put("repository", repositoryId);
         payload.put("repositoryName", repoName);
         payload.put("version", version);
