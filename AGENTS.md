@@ -3,7 +3,7 @@
 ## What this repository is
 
 The qits platform's cold bootstrap, as a Quarkus command-mode CLI. It runs as a container on
-`qits-net` with the host's docker socket mounted, shells docker and git, calls the platform's HTTP
+`qits-net` and `qits-private` (qits-2811) with the host's docker socket mounted, shells docker and git, calls the platform's HTTP
 APIs, and shows a live two-region terminal display of what it is doing. Started on the host it puts
 itself in that container: same program, image built from this checkout, exit code relayed. **Every
 docker call goes through qits-containers-driver** (qits-2212): the argv comes from its builders
@@ -90,13 +90,19 @@ forced. Add to that list rather than deviating quietly.
 - **After `edge-ready`, the bearer-only APIs go through the edge, latched** (qits-1430, epic
   qits-428). `EdgeAddresses` (`Boot.addresses`) is the one resolver: qits-ci, qits-projects, the idp
   and qits-artifacts are dialled at their aliases during the cold boot and at
-  `https://<label>.qits.<domain>` once `edge-ready` has proved that name, never back. qits-deployments
+  `https://<label>.qits.<domain>` once `edge-ready` has proved that name, never back — but only a
+  label whose application is PUBLIC moves (`PlatformModel.publicLabel`, qits-2811): today all four
+  are `exposure: private`, so they stay on their aliases over `qits-private` for the whole run, and
+  `EdgeAddresses.proven` is what still gates the registry pushes. qits-deployments
   stays on its alias (its name is projected only after its own self-update), and so do qits-system's
   forwarded-identity doors and git pushes. A new routed client is built with `addresses.route(...)`;
   no phase picks an address for itself. The seed pullers' `config.json` names
   `registry.qits.<domain>` and `mirror.qits.<domain>`. The bullet below describes the cold-boot half.
 - **Every address this CLI dials is a wire alias, and there is no second set.** The run joins
-  `qits-net` in its second phase and reaches the platform the way every other member does:
+  `qits-net` and `qits-private` in its second phase (the `network` phase ensures `qits-private`
+  with the deployer's own argv; every seed twin of a private application is on both networks, so
+  twins and the deployer's qits-private-only successors reach each other, qits-2811) and reaches
+  the platform the way every other member does:
   `<env>-qits-artifacts:8080`, `<env>-qits-platform-mirror:8080`, `<env>-qits-githost:8080`, the
   postgres alias on 5432, `<env>-qits-platform-idp:8080`, and ci and
   the deployer through `<env>-qits-platform-edge:8080` — the edge rather than the service, so the run
@@ -322,11 +328,14 @@ forced. Add to that list rather than deviating quietly.
   `deployment-settings` — the spec is read name-addressed, the manual door deploys nothing without
   a platform environment, and every deployment takes its environment from the settings store.
 - **The door the target dials is proved before it dials it, and a domain boot needs a real
-  certificate.** `edge-ready` polls `https://{system,ci,idp,registry}.qits.<domain>` — the public
+  certificate.** `edge-ready` polls `https://{system,ci,idp,registry,projects}.qits.<domain>` — the
   names the target's runner and the ci-daemon in each CI slot dial (qits-system's target install
   script, qits-ci's readiness, the token endpoint, `/v2/`) — until each answers over a certificate
   the JVM trusts, bounded by
-  `QITS_EDGE_READY_TIMEOUT`. **A boot without a domain can never pass** — the platform is addressed
+  `QITS_EDGE_READY_TIMEOUT`. A private host is probed the way its dialler reaches it: through the
+  resolver edge's VIP (`PrivateEdgeResolvers`, a port of the system-runner's `PrivateEdge`), from a
+  helper container of the payload image on `qits-private` running `api/HttpProbe`; a public one from
+  this JVM. A `421` (a host withdrawn to the private edge) is never served. **A boot without a domain can never pass** — the platform is addressed
   by subdomain and CI reaches it only through its public names — and neither can `QITS_ACME_MODE`
   staging or off, so `BootstrapCommand` refuses both before anything runs
   (`DomainName.missingRefusal`, `Acme.edgeRunnerRefusal`, exit 2) and `edge-ready` again.
@@ -505,8 +514,10 @@ forced. Add to that list rather than deviating quietly.
 - **This host's TARGET holds the socket as a CONTAINER, and never as a deployment.** Every CI run
   is a lease on a qits-system target since qits-1547 (and every workspace one since qits-1535), so
   `target-localhost` declares target `localhost` at `POST /system/api/targets` (reservations: ci from
-  `TargetSlots`, workspace 1, desk 1) and starts the normal `qits/qits-system-runner` image with a
-  plain `docker run` — the install line's container contract, plus the three shared volumes of this
+  `TargetSlots`, workspace 1, desk 1) and starts the normal `qits/qits-system-runner` image the way
+  qits-2775 starts its successor: `docker create` with the resolver edge's VIP and upstreams as
+  `--dns`, `docker network connect qits-private`, `docker start` (qits-2811; no resolver edge fails
+  the phase) — the install line's container contract, plus the three shared volumes of this
   host (`QITS_SYSTEM_RUNNER_CREDENTIAL_VOLUME=qits_shared_dot_claude`, `_M2_VOLUME`,
   `_PNPM_VOLUME`) — and the runner rolls itself over from then on. It runs before the first release
   replay, so qits-system is a seed service. It stays as the platform's own target; nothing
@@ -701,7 +712,7 @@ which the native profile appends to the flag it already carries. Naming
 one config source, so the profile's flag would vanish without a word. Should a native payload ever
 come back, it has to be static against musl, not glibc: a *statically* linked glibc binary resolves
 no names — glibc reaches the name services through `dlopen` — while every address this CLI dials is
-a wire alias on `qits-net`.
+a wire alias on `qits-net` or `qits-private`.
 
 ## Tests
 

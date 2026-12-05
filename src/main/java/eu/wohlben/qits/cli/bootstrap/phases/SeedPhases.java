@@ -3885,7 +3885,8 @@ public class SeedPhases {
      * A client on this host that reaches the edge's port by a {@code *.localhost} name —
      * {@code localhost:<port>} itself, the door a person types — gets {@code ::1} from the
      * resolver FIRST. (The byte plane used to be reached at such names; it is at its public names
-     * over 443 now, qits-1433, so this guards the door rather than every pull.) The edge publishes its port in swarm INGRESS mode and the
+     * over 443 now, qits-1433 — private hosts the host reaches through the private edge,
+     * qits-2830 — so this guards the door rather than every pull.) The edge publishes its port in swarm INGRESS mode and the
      * routing mesh is IPv4-only: the v6 listener accepts the connection and then serves nothing, so
      * curl, docker, git, maven and npm all HANG instead of failing over to IPv4. A host-mode
      * publish never showed this — docker-proxy bound both families — which is why it arrives with

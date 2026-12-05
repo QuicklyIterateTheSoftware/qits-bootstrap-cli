@@ -22,8 +22,12 @@ import java.util.regex.Pattern;
  * there is no pair here beside the bearer and none as a fallback when there is no bearer to present:
  * the call then fails closed, as {@link CiApi}'s do.
  * <p>
- * <b>At the service's own alias on qits-net</b>, because qits-system is not seed-deployed and
- * {@code edge-ready} proves no public name for it.
+ * <b>At the service's own alias, for the whole run</b>, because qits-system is
+ * {@code exposure: private} (qits-2811): the deployer puts it on {@code qits-private} and nowhere
+ * else, and the {@code network} phase joins this run to that network, so the alias keeps
+ * answering. Its public name resolves to the PRIVATE edge, which this run's container does not
+ * resolve through — {@code edge-ready} proves that name for the runner, from a helper on the
+ * resolver edge, and the latch never moves this client onto it.
  * <p>
  * <b>The shapes are qits-system's own.</b> The listing is a bare JSON array of targets. A create
  * or a rotation answers {@code {target, registrationToken, installLine}}: the token is a field of
@@ -145,8 +149,10 @@ public class SystemApi {
 
     /**
      * The install line's {@code QITS_SYSTEM_RUNNER_URL='…'}: where qits-system tells this runner to
-     * dial it, the public {@code https://system.qits.<domain>}. The address carries no secret, so
-     * reading it out of the line is safe where reading the token would not be.
+     * dial it, {@code https://system.qits.<domain>} — a private application's name, which the
+     * runner resolves through the resolver edge's VIP to the private edge (qits-2811), never
+     * through the public one. The address carries no secret, so reading it out of the line is safe
+     * where reading the token would not be.
      */
     public static Optional<String> runnerUrl(String installLine) {
         if (installLine == null) {

@@ -6,6 +6,7 @@ import eu.wohlben.qits.cli.bootstrap.api.CiApi;
 import eu.wohlben.qits.cli.bootstrap.api.EdgeAddresses;
 import eu.wohlben.qits.cli.bootstrap.api.HetznerZone;
 import eu.wohlben.qits.cli.bootstrap.api.Http;
+import eu.wohlben.qits.cli.bootstrap.api.HttpProbe;
 import eu.wohlben.qits.cli.bootstrap.api.Json;
 import eu.wohlben.qits.cli.bootstrap.api.SystemApi;
 import eu.wohlben.qits.cli.bootstrap.config.Acme;
@@ -24,6 +25,7 @@ import eu.wohlben.qits.cli.bootstrap.platform.BootOrder;
 import eu.wohlben.qits.cli.bootstrap.platform.CutoverRules;
 import eu.wohlben.qits.cli.bootstrap.platform.Estate;
 import eu.wohlben.qits.cli.bootstrap.platform.PlatformModel;
+import eu.wohlben.qits.cli.bootstrap.platform.PrivateEdgeResolvers;
 import eu.wohlben.qits.cli.bootstrap.platform.TargetSlots;
 import eu.wohlben.qits.cli.bootstrap.proc.Cmd;
 import eu.wohlben.qits.cli.bootstrap.proc.ProcessResult;
@@ -2664,14 +2666,23 @@ public class PipelinePhases {
     // --- the platform's own door, before the target dials it -------------------------------------
 
     /**
-     * One thing the edge has to answer before the target is started: what, the public label it is
-     * asked at, and how to ask.
+     * One thing the edge has to answer before the target is started: the URL, the public label it
+     * is asked at, and whether it is asked THROUGH THE RESOLVER EDGE — from a helper container
+     * resolving as this host's runner does — or straight from this process, through the public
+     * edge (qits-2811).
      */
-    record EdgeProbe(String what, String label, java.util.function.Supplier<Http.Response> ask) {
+    record EdgeProbe(String what, String label, boolean viaResolverEdge) {
     }
 
+    /** The paths each label is asked at, in the order the probes are listed. */
+    private static final List<String[]> EDGE_PROBES = List.of(
+            new String[] {"system", "/system/api/targets/install.sh"},
+            new String[] {"ci", "/ci/q/health/ready"},
+            new String[] {"idp", "/idp/token"}, new String[] {"registry", "/v2/"},
+            new String[] {Boot.PROJECTS_LABEL, "/projects/q/health/ready"});
+
     /**
-     * <b>What the target and its CI slots are about to dial, asked of the platform's own edge.</b>
+     * <b>What the target and its CI slots are about to dial, asked the way they will dial it.</b>
      * <p>
      * The public names {@code https://<host>.qits.<domain>} — the platform project's applications,
      * with no environment label — each at a path the dialler uses: qits-system's target install
@@ -2679,20 +2690,23 @@ public class PipelinePhases {
      * registry's {@code /v2/} the runner and every CI slot pull from, and qits-ci's readiness,
      * which the ci-daemon inside a slot dials by the same name. The probe of qits-ci's retired
      * runner install script went with that door (qits-1547). And qits-projects' readiness, because
-     * a pass here is also what moves this run's own calls onto the edge
-     * ({@link eu.wohlben.qits.cli.bootstrap.api.EdgeAddresses}): every name this run switches to
-     * has to be one the edge was seen to serve. Over HTTPS with the JVM's own trust
-     * store, so an answer at all is a certificate a machine trusts; a placeholder or a staging
+     * a pass here is also what the latch records ({@link eu.wohlben.qits.cli.bootstrap.api.EdgeAddresses}):
+     * every name it records has to be one the edge was seen to serve. Over HTTPS with the JVM's own
+     * trust store, so an answer at all is a certificate a machine trusts; a placeholder or a staging
      * certificate is a failed handshake, which is no answer.
+     * <p>
+     * <b>A PRIVATE application's name is asked through the resolver edge</b> (qits-2811) — today
+     * that is every one of the five. Its public name resolves to the private edge, which a container
+     * on this host reaches only by resolving through the resolver edge's VIP on
+     * {@code qits-private}; that is how the runner and every lease it starts reach it, so that is
+     * how it is proved ({@link #askThroughResolverEdge}). Only a PUBLIC application's name
+     * ({@link PlatformModel#publicLabel}) is asked of the public edge, from this process.
      */
     List<EdgeProbe> edgeProbes(String domain) {
         List<EdgeProbe> probes = new ArrayList<>();
-        for (String[] entry : List.of(new String[] {"system", "/system/api/targets/install.sh"},
-                new String[] {"ci", "/ci/q/health/ready"},
-                new String[] {"idp", "/idp/token"}, new String[] {"registry", "/v2/"},
-                new String[] {Boot.PROJECTS_LABEL, "/projects/q/health/ready"})) {
-            String url = "https://" + EdgeAddresses.host(entry[0], domain) + entry[1];
-            probes.add(new EdgeProbe(url, entry[0], () -> boot.http.get(url, Map.of())));
+        for (String[] entry : EDGE_PROBES) {
+            probes.add(new EdgeProbe("https://" + EdgeAddresses.host(entry[0], domain) + entry[1],
+                    entry[0], !PlatformModel.publicLabel(entry[0])));
         }
         return probes;
     }
@@ -2701,9 +2715,13 @@ public class PipelinePhases {
      * Did the edge ROUTE this? Any answer of the service's own is: a 401 from a guarded door is the
      * door. No answer is not (with a domain that includes a certificate nobody trusts), a 5xx is a
      * service not up or an edge still projecting, and a 404 is a name the edge does not route yet.
+     * <b>A 421 is not either</b> (qits-2811): it is the PUBLIC edge saying the host was withdrawn to
+     * the private edge (qits-edge-service's {@code EdgeRouter.withdrawnToPrivateEdge}) — the name
+     * is routed, just not on the path that was asked, so it proves nothing a dialler can use.
      */
     static boolean edgeServes(Http.Response answer) {
-        return answer.reached() && answer.status() < 500 && answer.status() != 404;
+        return answer.reached() && answer.status() < 500 && answer.status() != 404
+                && answer.status() != 421;
     }
 
     /**
@@ -2719,14 +2737,23 @@ public class PipelinePhases {
      * has been running since the seed edge came up, so the wait is usually already over — and names
      * each host's last answer while it does.
      * <p>
+     * <b>Private hosts are proved through the resolver edge</b> (qits-2811). Every one of the five
+     * names is a private application's, served by the private edge, which a container here reaches
+     * only through the resolver edge's VIP. So the wait first waits for that resolver edge to
+     * answer the lookup ({@link PrivateEdgeResolvers}, from the same budget) — it comes up at
+     * {@code seed-deploy-edge}, the last seed deploy — and then asks each private name from a
+     * short-lived helper on {@code qits-private} created with {@code --dns <vip> --dns
+     * <upstream>…}, exactly the resolvers {@code target-localhost} starts the runner with.
+     * <p>
      * <b>No domain, or ACME off or on staging, is refused</b>, here and before the boot started
      * ({@link BootstrapConfig#requiredDomain}, {@link Acme#edgeRunnerRefusal}): none can ever pass.
      * <p>
      * <b>A pass is THE edge-ready signal of the run</b>: it latches {@link Boot#addresses} for the
-     * labels it proved, and from the next call on this run dials ci, projects, the idp and the
-     * store at their public names with its own bearer, and never at an alias again. The
-     * deployer is not among them — it is not seed-deployed, so its name is projected only by its
-     * own self-update at the end of the train — and stays on its alias.
+     * labels it proved. Only a PUBLIC application's label then moves this run's calls onto its
+     * public name; a private one — today every one — stays on its alias over {@code qits-private}
+     * for the whole run (see {@link EdgeAddresses}). The deployer is not among them — it is not
+     * seed-deployed, so its name is projected only by its own self-update at the end of the train —
+     * and stays on its alias.
      */
     public Phase edgeReady() {
         return new Phase("edge-ready", "wait for the platform's edge to serve what the target dials",
@@ -2737,7 +2764,22 @@ public class PipelinePhases {
                 throw new IllegalStateException(refusal);
             }
             List<EdgeProbe> probes = edgeProbes(domain);
-            awaitServed(ctx, "the platform's edge", probes);
+            long started = System.currentTimeMillis();
+            Duration budget = boot.config.edgeReadyTimeout();
+            PrivateEdgeResolvers.Resolvers resolvers = null;
+            String image = null;
+            if (probes.stream().anyMatch(EdgeProbe::viaResolverEdge)) {
+                image = boot.probeImage.get();
+                if (image == null || image.isBlank()) {
+                    throw new IllegalStateException("cannot identify this bootstrap payload image,"
+                            + " which the probes of the private hosts run in — edge-ready asks"
+                            + " them from a helper container on " + Boot.PRIVATE_NETWORK);
+                }
+                resolvers = awaitResolverEdge(ctx, budget, "The private hosts' probes");
+            }
+            Duration left = budget.minusMillis(System.currentTimeMillis() - started);
+            awaitServed(ctx, "the platform's edge", probes, resolvers, image,
+                    left.isNegative() ? Duration.ZERO : left);
             List<String> labels = probes.stream().map(EdgeProbe::label).toList();
             boot.addresses.ready(labels);
             // Only a PUBLIC application moves (qits-2811): a private one stays on its alias,
@@ -2757,37 +2799,139 @@ public class PipelinePhases {
     }
 
     /**
-     * Waits, bounded by {@code QITS_EDGE_READY_TIMEOUT}, until the edge serves every probe over a
-     * certificate the JVM trusts — the one wait {@code registry-ready} and {@code edge-ready} share,
-     * so "served" means the same thing in both.
+     * <b>Waits, bounded, for the resolver edge to answer the lookup</b> — the VIP and upstreams a
+     * container on this host needs to reach a private application by its public name. The one
+     * wait {@code edge-ready} and {@code target-localhost} share, so both start what they start
+     * with the same resolvers. A timeout fails the phase naming the lookup's last miss, and never
+     * falls back to a container off the private edge.
+     *
+     * @param forWhat what the resolvers are for, in the failure's words
      */
-    private void awaitServed(PhaseContext ctx, String what, List<EdgeProbe> probes)
-            throws Exception {
-        probes.forEach(probe -> ctx.log("  " + probe.what()));
+    private PrivateEdgeResolvers.Resolvers awaitResolverEdge(PhaseContext ctx, Duration timeout,
+                                                             String forWhat) throws Exception {
         try {
-            Waiter.await(ctx, what, boot.config.edgeReadyTimeout(), boot.config.pollInterval(),
-                    () -> {
-                        List<String> waiting = new ArrayList<>();
-                        for (EdgeProbe probe : probes) {
-                            Http.Response answer = probe.ask().get();
-                            if (!edgeServes(answer)) {
-                                waiting.add(probe.what() + ": " + answer.describe());
-                            }
-                        }
-                        return waiting.isEmpty() ? Waiter.Poll.done("served", "served")
-                                : Waiter.Poll.pending(String.join("; ", waiting));
-                    });
+            PrivateEdgeResolvers.Resolvers resolvers = new PrivateEdgeResolvers(boot.docker)
+                    .await(ctx, timeout, boot.config.pollInterval(), boot.resolvConf);
+            ctx.log("  resolver edge: VIP " + resolvers.vip() + " on " + resolvers.network()
+                    + ", then " + String.join(", ", resolvers.upstreams()));
+            return resolvers;
         } catch (TimeoutException gaveUp) {
-            throw new IllegalStateException(gaveUp.getMessage() + "\nA failed handshake is a "
-                    + "certificate this host does not trust yet: the edge orders it over "
-                    + "DNS-01, so the records have to resolve — rerun once they do.");
+            throw new IllegalStateException(gaveUp.getMessage() + "\n" + forWhat + " need the "
+                    + "resolver edge: a container on this host reaches a private application's "
+                    + "public name only by resolving through its VIP on " + Boot.PRIVATE_NETWORK
+                    + ", and nothing is started without it. It comes up at seed-deploy-edge — "
+                    + "rerun once it is deployed.");
         }
     }
 
-    /** The registry's own probe: {@code https://registry.qits.<domain>/v2/}, edge-ready's entry. */
+    /**
+     * Waits, bounded, until the edge serves every probe over a certificate the JVM trusts — the
+     * one wait {@code registry-ready} and {@code edge-ready} share, so "served" means the same
+     * thing in both. Each poll asks the public probes from this process and every private probe
+     * in ONE helper container ({@link #askThroughResolverEdge}).
+     *
+     * @param resolvers the resolver edge's, or null when no probe goes through it
+     * @param image     the helper's image, or null when no probe goes through it
+     */
+    private void awaitServed(PhaseContext ctx, String what, List<EdgeProbe> probes,
+                             PrivateEdgeResolvers.Resolvers resolvers, String image,
+                             Duration timeout) throws Exception {
+        probes.forEach(probe -> ctx.log("  " + probe.what()
+                + (probe.viaResolverEdge() ? "  (through the resolver edge)" : "")));
+        List<String> privateUrls = probes.stream().filter(EdgeProbe::viaResolverEdge)
+                .map(EdgeProbe::what).toList();
+        if (!privateUrls.isEmpty()) {
+            ctx.log("  $ " + String.join(" ", resolverEdgeProbe(resolvers, image, privateUrls)));
+        }
+        try {
+            Waiter.await(ctx, what, timeout, boot.config.pollInterval(), () -> {
+                Map<String, Http.Response> answers = privateUrls.isEmpty() ? Map.of()
+                        : askThroughResolverEdge(resolvers, image, privateUrls);
+                List<String> waiting = new ArrayList<>();
+                for (EdgeProbe probe : probes) {
+                    Http.Response answer = probe.viaResolverEdge() ? answers.get(probe.what())
+                            : boot.http.get(probe.what(), Map.of());
+                    if (!edgeServes(answer)) {
+                        waiting.add(probe.what() + ": " + answer.describe());
+                    }
+                }
+                return waiting.isEmpty() ? Waiter.Poll.done("served", "served")
+                        : Waiter.Poll.pending(String.join("; ", waiting));
+            });
+        } catch (TimeoutException gaveUp) {
+            throw new IllegalStateException(gaveUp.getMessage() + "\nA failed handshake is a "
+                    + "certificate this host does not trust yet: the edge orders it over "
+                    + "DNS-01, so the records have to resolve — rerun once they do. A 421 is the "
+                    + "public edge naming a host it withdrew to the private edge.");
+        }
+    }
+
+    /** {@code edge-ready}'s registry probe only, for registry-ready's wait. */
+    private void awaitServed(PhaseContext ctx, String what, List<EdgeProbe> probes)
+            throws Exception {
+        awaitServed(ctx, what, probes, null, null, boot.config.edgeReadyTimeout());
+    }
+
+    /** How long one helper round may take: every private host in turn, each with its own budget. */
+    static final Duration PROBE_HELPER_TIMEOUT = Duration.ofMinutes(2);
+
+    /** The JVM heap the helper is given: one HTTP client at a time, nothing else. */
+    static final String PROBE_HELPER_HEAP = "-Xmx96m";
+
+    /**
+     * <b>The helper that asks the private hosts where the runner stands</b> (qits-2811):
+     * {@code docker run --rm --network qits-private --dns <vip> --dns <upstream>… --entrypoint java
+     * <payload image> -Xmx96m -cp /opt/qits/app/* …HttpProbe <url>…}. On {@code qits-private}, so
+     * the VIP is reachable; with the resolver edge first, so the private names resolve to the
+     * private edge's overlay address; and in the payload image, whose JVM and trust store answered
+     * every probe before — see {@link HttpProbe}.
+     */
+    static List<String> resolverEdgeProbe(PrivateEdgeResolvers.Resolvers resolvers, String image,
+                                          List<String> urls) {
+        HostRunSpec.Builder spec = HostRunSpec.removed(image).network(resolvers.network());
+        resolvers.dns().forEach(spec::dns);
+        List<String> args = new ArrayList<>(List.of(PROBE_HELPER_HEAP, "-cp", HttpProbe.CLASSPATH,
+                HttpProbe.class.getName()));
+        args.addAll(urls);
+        return Docker.argv(spec.entrypoint("java").args(args).build());
+    }
+
+    /**
+     * One helper round: every private URL's answer, by URL. A helper that did not run — a missing
+     * image, the network gone, its deadline — is no answer for each of them, carrying docker's own
+     * last words; a URL the helper printed nothing for is no answer naming that.
+     */
+    private Map<String, Http.Response> askThroughResolverEdge(
+            PrivateEdgeResolvers.Resolvers resolvers, String image, List<String> urls) {
+        ProcessResult ran = boot.docker.run(Cmd.of(resolverEdgeProbe(resolvers, image, urls))
+                .timeout(PROBE_HELPER_TIMEOUT), null);
+        Map<String, Http.Response> read = ran.ok() ? HttpProbe.read(ran.captured()) : Map.of();
+        Map<String, Http.Response> answers = new LinkedHashMap<>();
+        for (String url : urls) {
+            Http.Response answer = read.get(url);
+            if (answer == null) {
+                String why = ran.ok() ? "the probe helper printed no answer for it"
+                        : "the probe helper " + (ran.timedOut() ? "did not finish in "
+                                + PROBE_HELPER_TIMEOUT : "exited " + ran.exitCode())
+                                + (ran.tailText(1).isBlank() ? "" : ": " + ran.tailText(1).strip());
+                answer = new Http.Response(0, why);
+            }
+            answers.put(url, answer);
+        }
+        return answers;
+    }
+
+    /**
+     * The registry's own probe: {@code https://registry.qits.<domain>/v2/}, edge-ready's entry —
+     * but asked from THIS process through the public edge, never through the resolver edge.
+     * {@code registry-ready} runs before the seed images are pushed, long before
+     * {@code seed-deploy-edge} brings the resolver edge up, and what it proves is the name the
+     * HOST's daemon pushes to; how the host's daemon reaches a private registry is qits-2830's.
+     */
     List<EdgeProbe> registryProbes(String domain) {
         return edgeProbes(domain).stream()
-                .filter(probe -> Boot.REGISTRY_LABEL.equals(probe.label())).toList();
+                .filter(probe -> Boot.REGISTRY_LABEL.equals(probe.label()))
+                .map(probe -> new EdgeProbe(probe.what(), probe.label(), false)).toList();
     }
 
     /**
@@ -2804,7 +2948,8 @@ public class PipelinePhases {
      * {@code QITS_EDGE_READY_TIMEOUT}, because it is the first half of the same wait.
      * <p>
      * No phase before this one dials a name in the zone: everything up to here dials wire aliases
-     * on qits-net, and a {@code docker tag} under the registry host is a local name, not a dial.
+     * on qits-net and qits-private, and a {@code docker tag} under the registry host is a local
+     * name, not a dial.
      */
     public Phase dnsRecords() {
         return new Phase("dns-records",
@@ -2864,9 +3009,11 @@ public class PipelinePhases {
      * deploy pulls {@code registry.qits.<domain>/qits/<app>:<version>} through this same name, so
      * a push that reached the store any earlier would only have waited here for its puller.
      * <p>
-     * A pass latches the {@code registry} label in {@link Boot#addresses}: from here on the store
-     * is read at its public name with the bootstrap's bearer, and {@link Boot#registryHost()}'s
-     * pushes are allowed.
+     * A pass latches the {@code registry} label in {@link Boot#addresses} as PROVEN: from here on
+     * {@link Boot#registryHost()}'s pushes are allowed. The store is still READ at its alias, over
+     * qits-private — qits-artifacts is private (qits-2811). Probed from this process through the
+     * public edge, because the resolver edge does not exist yet; how the host's daemon reaches the
+     * private registry for those pushes is qits-2830's.
      */
     public Phase registryReady() {
         return new Phase("registry-ready",
@@ -2883,7 +3030,7 @@ public class PipelinePhases {
                     registryProbes(domain));
             boot.addresses.ready(List.of(Boot.REGISTRY_LABEL));
             ctx.log("  every push of this run goes to " + boot.registryHost()
-                    + ", and the store is read there with the bootstrap's bearer");
+                    + "; the store is still read at its alias over " + Boot.PRIVATE_NETWORK);
             ctx.note(boot.registryHost() + " served");
         });
     }
@@ -2960,10 +3107,14 @@ public class PipelinePhases {
         Issued read(JsonNode answer, String what);
     }
 
-    /** The container's whole {@code docker run}, as that runner's install line starts it. */
+    /**
+     * The container's whole {@code docker create}, as that runner's install line starts it plus one
+     * {@code --dns} per entry of {@code dns} — the resolver edge first (qits-2811).
+     */
     @FunctionalInterface
     interface RunCommand {
-        Cmd of(String runnerId, String version, String image, int slots, String token, String url);
+        Cmd of(String runnerId, String version, String image, int slots, String token, String url,
+               List<String> dns);
     }
 
     /**
@@ -2983,7 +3134,7 @@ public class PipelinePhases {
      * @param rotate        a fresh registration token
      * @param issued        what a rotation's answer hands over
      * @param deleteAdvice  how a person deletes a row whose credential is gone for good
-     * @param run           its {@code docker run}
+     * @param run           its {@code docker create}
      */
     record RunnerKind(String noun, String processLabel, String stateDir,
                       java.util.function.UnaryOperator<String> stateVolume,
@@ -2998,7 +3149,10 @@ public class PipelinePhases {
      * resumed in, once the row is known to be ours:
      * <ul>
      *   <li>A container labelled with the runner's id exists — this run's, or a successor the
-     *       runner started itself: it is started if it is stopped and otherwise left alone.
+     *       runner started itself: it is started if it is stopped and otherwise left alone. One that
+     *       was CREATED and never started is removed first and counts as none: a run that died
+     *       between the create and the start may have left it unjoined to {@code qits-private},
+     *       and starting it would be the bridge-only runner this phase never starts (qits-2811).
      *   <li>No container, and the row never registered: a fresh token unless this run was just
      *       handed one (the first one's value was answered once, to whichever run asked), the
      *       volume's stale client removed, and the container started with it.
@@ -3006,20 +3160,36 @@ public class PipelinePhases {
      *       volume still holds. A registered row with no volume is a runner whose credential is
      *       gone for good, which no rerun can mend; it stops the boot and names the row.
      * </ul>
+     * Every container this starts is started the way qits-2775 starts the runner's own successor
+     * ({@link #createJoinStart}): created with the resolver edge's {@code --dns} list, joined to
+     * {@code qits-private}, then started.
      *
-     * @param issued what the create answered, or nothing when the row was found rather than made
+     * @param issued    what the create answered, or nothing when the row was found rather than made
+     * @param resolvers the resolver edge's, from {@code target-localhost}'s own lookup
      * @return the container the runner runs as
      */
     private String startOrResume(PhaseContext ctx, RunnerKind kind, String id, boolean registered,
-                                 Issued issued, String version, String image, int slots)
+                                 Issued issued, String version, String image, int slots,
+                                 PrivateEdgeResolvers.Resolvers resolvers)
             throws IOException {
         String token = issued.token();
         String url = issued.url();
         ProcessResult found = boot.docker.psAll(
                 List.of("label=" + kind.processLabel() + "=" + id), "{{.Names}} {{.State}}");
         Boot.must(found, "listing the " + kind.noun() + "'s containers failed");
-        List<String> containers = found.captured().stream().map(String::strip)
-                .filter(line -> !line.isBlank()).toList();
+        List<String> containers = new ArrayList<>();
+        for (String line : found.captured().stream().map(String::strip)
+                .filter(line -> !line.isBlank()).toList()) {
+            if (line.endsWith(" created")) {
+                String leftover = name(line);
+                ctx.log("  " + leftover + " was created and never started — removed, so the "
+                        + kind.noun() + " is created again on " + resolvers.network());
+                Boot.must(boot.docker.removeContainer(leftover, ctx::log),
+                        "removing the never-started " + leftover + " failed");
+            } else {
+                containers.add(line);
+            }
+        }
         if (!containers.isEmpty()) {
             // The newest is first. One that runs is the runner; otherwise the newest is
             // what a reboot or a stop left behind.
@@ -3077,10 +3247,49 @@ public class PipelinePhases {
         if (url == null) {
             url = kind.defaultUrl().apply(boot.config.requiredDomain());
         }
-        ctx.log("  " + container + ": dialling " + url);
-        Boot.must(boot.docker.run(kind.run().of(id, version, image, slots, token, url),
-                ctx::log), "the " + kind.noun() + " container did not start");
+        ctx.log("  " + container + ": dialling " + url + ", resolving through "
+                + String.join(", ", resolvers.dns()));
+        createJoinStart(ctx, kind,
+                kind.run().of(id, version, image, slots, token, url, resolvers.dns()),
+                resolvers.network());
         return container;
+    }
+
+    /** A container id as {@code docker create} prints one. */
+    private static final java.util.regex.Pattern CONTAINER_ID =
+            java.util.regex.Pattern.compile("[0-9a-f]{12,64}");
+
+    /**
+     * <b>The runner's start, in qits-2775's three steps</b> (qits-runner-toolkit
+     * {@code SelfUpdate.startSuccessor}): {@code docker create} — the contract plus the resolver
+     * edge's {@code --dns} list, primary network the default bridge — then
+     * {@code docker network connect qits-private <id>}, then {@code docker start <id>}, so the
+     * runner's process never runs before it can reach the private edge. By the id the create
+     * printed, as the toolkit does: a runner's name carries its version's dots, which the
+     * driver's connect refuses. A join or a start that fails removes what was created, so no
+     * restart policy brings an unjoined runner up behind the boot's back.
+     */
+    private void createJoinStart(PhaseContext ctx, RunnerKind kind, Cmd create, String network) {
+        ProcessResult created = boot.docker.run(create, ctx::log);
+        Boot.must(created, "the " + kind.noun() + " container could not be created");
+        String id = created.captured().stream().map(String::strip)
+                .filter(line -> !line.isBlank() && !line.startsWith("$ "))
+                .reduce((first, second) -> second).orElse("");
+        if (!CONTAINER_ID.matcher(id).matches()) {
+            throw new IllegalStateException("docker create of the " + kind.noun()
+                    + " printed no container id (" + (id.isBlank() ? "nothing" : id) + ")");
+        }
+        ProcessResult joined = boot.docker.networkConnect(network, id, ctx::log);
+        if (!joined.ok()) {
+            boot.docker.removeContainer(id, ctx::log);
+            Boot.must(joined, "joining the " + kind.noun() + " container to " + network
+                    + " failed — it was removed unstarted");
+        }
+        ProcessResult started = boot.docker.start(id, ctx::log);
+        if (!started.ok()) {
+            boot.docker.removeContainer(id, ctx::log);
+            Boot.must(started, "the " + kind.noun() + " container did not start — it was removed");
+        }
     }
 
     // --- the platform host's target ---------------------------------------------------------------
@@ -3194,8 +3403,9 @@ public class PipelinePhases {
 
     /**
      * Where the runner dials qits-system when no answer has just said so — composed as qits-system
-     * composes it ({@code TargetAddresses.serviceBase}): the public
-     * {@code https://system.qits.<domain>}, the only address a runner has.
+     * composes it ({@code TargetAddresses.serviceBase}): {@code https://system.qits.<domain>}, the
+     * only address a runner has. qits-system is private, so that name resolves to the private edge
+     * — through the resolver edge's VIP the runner is started with, never through the public edge.
      */
     static String targetUrl(String domain) {
         return "https://system." + PlatformModel.PROJECT + "." + domain;
@@ -3204,7 +3414,9 @@ public class PipelinePhases {
     /**
      * {@code registry.qits.<domain>/qits/qits-system-runner:<pin>} — the reference qits-system
      * hands every runner it tells to upgrade, so the container this boot starts is already named
-     * the way its successor will be. Pulled by the HOST's daemon over the public name, by hairpin.
+     * the way its successor will be. Pulled by the HOST's daemon by that name; the registry is
+     * private, so how the host's daemon reaches it once the edge has withdrawn it is qits-2830's
+     * (the bootstrap joining the platform host as a node peer), not this phase's.
      */
     static String targetRunnerImage(String domain, String version) {
         return publicRegistryHost(domain) + "/" + SeedPhases.SYSTEM_RUNNER_IMAGE + ":" + version;
@@ -3242,9 +3454,16 @@ public class PipelinePhases {
      * docker's restart policy is the supervisor, the socket is how the runner starts its leases and
      * its own successor, the volume holds its client, the two labels are what a rollover finds its
      * predecessor by. The three values go in the template's order and the token after them, by
-     * NAME; then the page's tuning in the page's order — the three shared volumes of this host. No
-     * network: docker's default bridge, from which the runner reaches
-     * {@code https://system.qits.<d>} and {@code https://idp.qits.<d>} by the host's hairpin.
+     * NAME; then the page's tuning in the page's order — the three shared volumes of this host.
+     * <p>
+     * <b>A {@code docker create}, with the resolver edge's {@code --dns} list</b> (qits-2811) —
+     * qits-2775's successor shape, which {@link #createJoinStart} joins to {@code qits-private} and
+     * then starts. No {@code --network}: the primary network stays docker's default bridge, as the
+     * install line's. qits-system, the idp and the registry are all {@code exposure: private}, so
+     * {@code https://system.qits.<d>} answers {@code 100.96.0.1}, inside the private edge's
+     * WireGuard interface; the runner reaches it only because its first resolver is the resolver
+     * edge's VIP on {@code qits-private}, which answers those names with the private edge's overlay
+     * address. The upstreams after the VIP answer every other name.
      * <p>
      * The registration token is an environment NAME here and a value only in the process's own
      * environment, masked: never on the command line, never in a log. A registered runner is
@@ -3252,10 +3471,12 @@ public class PipelinePhases {
      *
      * @param token the registration token, or null for a runner that needs none
      * @param url   where the runner dials qits-system — see {@link #targetUrl}
+     * @param dns   the resolver edge's VIP, then the upstreams — {@link PrivateEdgeResolvers.Resolvers#dns()}
      */
     Cmd targetRunCommand(String targetId, String version, String image, int slots, String token,
-                         String url) {
-        HostRunSpec.Builder spec = HostRunSpec.detached(targetContainerName(targetId, version), image)
+                         String url, List<String> dns) {
+        HostRunSpec.Builder spec = HostRunSpec.created(image)
+                .name(targetContainerName(targetId, version))
                 .restart("unless-stopped")
                 .label(TARGET_PROCESS_LABEL, targetId)
                 .label(TARGET_VERSION_LABEL, version)
@@ -3270,6 +3491,7 @@ public class PipelinePhases {
         for (String[] shared : TARGET_SHARED_VOLUMES) {
             spec.env(shared[0], shared[1]);
         }
+        dns.forEach(spec::dns);
         Cmd run = Cmd.of(Docker.argv(spec.build()));
         if (token != null) {
             run.env(TARGET_TOKEN_ENV, token).mask(token);
@@ -3325,7 +3547,13 @@ public class PipelinePhases {
      * <b>After the seed deploys</b>, which is where qits-system comes up — with its database, its
      * outbox and its idp client, all three provisioned by this boot because no deployer exists yet
      * to do it — and after {@code edge-ready}, because the runner dials
-     * {@code https://system.qits.<domain>} and the idp through the platform's own edge.
+     * {@code https://system.qits.<domain>} and the idp through the platform's own PRIVATE edge,
+     * which it reaches through the resolver edge (qits-2811): the runner is created with that
+     * resolver edge's VIP and upstreams as its {@code --dns}, joined to {@code qits-private} and
+     * only then started ({@link #createJoinStart}). <b>No resolver edge, no runner</b>: the lookup
+     * is awaited (bounded by {@code QITS_EDGE_READY_TIMEOUT}) before anything is declared, and a
+     * miss fails the phase naming what is missing — never a bridge-only runner that could not
+     * reach qits-system.
      * <p>
      * <b>{@link #targetDecision} is asked first</b>, and a listing that is not ours ends the phase
      * there.
@@ -3384,6 +3612,10 @@ public class PipelinePhases {
                 Boot.must(boot.docker.ensureVolume(shared[1], null),
                         "creating the shared volume " + shared[1] + " failed");
             }
+            // Before anything is declared: nothing is declared for a runner that cannot reach
+            // the private edge.
+            PrivateEdgeResolvers.Resolvers resolvers = awaitResolverEdge(ctx,
+                    boot.config.edgeReadyTimeout(), "This host's target runner and its leases");
             int minCi = boot.config.ciConcurrentBuildsEffective();
             int slots = TargetSlots.targetSlotsFor(TargetSlots.hostMemoryBytes(), minCi,
                     TARGET_MIN_WORKSPACE + TARGET_MIN_DESK);
@@ -3425,7 +3657,7 @@ public class PipelinePhases {
             }
 
             String container = startOrResume(ctx, targetKind(), id, registered, issued, version,
-                    image, slots);
+                    image, slots, resolvers);
             boot.state.targetId = id;
             boot.state.targetContainer = container;
             ctx.note(container);
@@ -3469,7 +3701,8 @@ public class PipelinePhases {
             }
             Boot.must(boot.docker.run(pull, ctx::log), "the pull of " + reference + " failed — "
                     + "the host's daemon reaches the registry by its public name, "
-                    + registryHost);
+                    + registryHost + ", which is private: the daemon needs the private edge "
+                    + "(qits-2830)");
         } finally {
             Files.deleteIfExists(config.resolve("config.json"));
             Files.deleteIfExists(config);
@@ -3752,7 +3985,12 @@ public class PipelinePhases {
                     + "their own: each is");
             report.add("           reached at its public name below, through the edge over TLS. "
                     + "EVERY method on");
-            report.add("           those three names needs a bearer, reads included.");
+            report.add("           those three names needs a bearer, reads included. All three "
+                    + "are private: their");
+            report.add("           names resolve to the private edge, which this host's daemon "
+                    + "reaches as a node");
+            report.add("           peer (qits-2830); containers resolve them through the "
+                    + "resolver edge.");
             report.add("apps:      EVERY SERVICE HAS A HOST OF ITS OWN: " + appHost + "/ serves");
             report.add("           that service's UI at / and its wire routes beside it — idp, "
                     + "ci, projects,");
@@ -3793,17 +4031,19 @@ public class PipelinePhases {
                     + " then restart");
             report.add("           the daemon:");
             report.add("             " + registryMirrorsLine(apex));
-            report.add("           Both names are the edge's public names over its real "
-                    + "certificate, so no");
-            report.add("           insecure-registries entry is needed — or wanted.");
+            report.add("           Both names are the edge's, over its real certificate, so no");
+            report.add("           insecure-registries entry is needed — or wanted. Both are "
+                    + "private hosts, which");
+            report.add("           the daemon reaches only as a node peer of the private edge "
+                    + "(qits-2830).");
             report.add("login:     a PULL needs a credential now as much as a PUSH, and a person's "
                     + "is COMMISSIONED —");
             report.add("           the idp issues one per context, so no static pair is handed "
                     + "out. Ask for yours");
-            report.add("           from a container, because the idp answers on qits-net and has "
-                    + "no public route:");
-            report.add("             docker run --rm --network qits-net curlimages/curl -s "
-                    + "-u <client>:<secret> \\");
+            report.add("           from a container, because the idp is private and answers at "
+                    + "its alias on " + Boot.PRIVATE_NETWORK + ":");
+            report.add("             docker run --rm --network " + Boot.PRIVATE_NETWORK
+                    + " curlimages/curl -s -u <client>:<secret> \\");
             report.add("               -H 'Content-Type: application/json' \\");
             report.add("               -d '{\"contextKind\":\"workstation\",\"contextId\":\""
                     + "<hostname>\"}' \\");

@@ -184,9 +184,10 @@ public class BootstrapCommand implements Callable<Integer> {
             return 2;
         }
 
-        // The host half. Every address the phases dial is a wire alias on qits-net, so they only
-        // ever run inside the payload image — this builds it and runs this same program in it, and
-        // relays whatever exit code comes back.
+        // The host half. Every address the phases dial is a wire alias on qits-net or, for a
+        // private application, on qits-private (qits-2811), so they only ever run inside the
+        // payload image — this builds it and runs this same program in it, and relays whatever
+        // exit code comes back.
         if (!effective.inContainer()) {
             return HostLauncher.run(effective, List.of(args), System.out);
         }

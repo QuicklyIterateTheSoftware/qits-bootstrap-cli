@@ -106,7 +106,9 @@ public final class ComposeTemplate {
             # the host's docker daemon and a person's git both arrive at the edge on 443, which is
             # where this platform's authentication lives: since 2026-08-14 EVERY method on all
             # three names needs a bearer, reads included. On qits-net they are not aliases of the
-            # edge (qits-1434): a container dials the public names too.
+            # edge (qits-1434). All three are exposure: private, so their names resolve to the
+            # PRIVATE edge (qits-2811): a container reaches them by alias on qits-private, or by
+            # name only through the resolver edge's VIP; the host's daemon needs qits-2830.
             #
             # TLS, so the daemon needs no `insecure-registries` entry; preflight asks the DAEMON
             # whether its registry-mirrors names https://mirror.qits.<domain>. The way in when the
@@ -993,8 +995,8 @@ public final class ComposeTemplate {
                   # QITS_CI_IN_PROCESS_EXECUTOR_ENABLED are gone with it, and this seed container
                   # never calls qits-containers. Every run of this boot is executed by the
                   # `localhost` runner the bootstrap starts as a plain container on the default
-                  # bridge, no platform network (qits-588), over the public edge — see the
-                  # QITS_DOMAIN note below.
+                  # bridge, joined to qits-private and resolving through the resolver edge's VIP,
+                  # so it reaches the private edge (qits-2811) — see the QITS_DOMAIN note below.
                   # NO QITS_PLATFORM_DEPLOYMENTS_INTAKE_URL. ci's direct POST to the deployer was retired
                   # on 2026-08-10: a green build is announced on the BUS now, ci -> outbox ->
                   # ${ALIAS_EVENTS} -> the deployer's durable subscriber. qits-ci reads no such key

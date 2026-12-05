@@ -23,7 +23,7 @@ import java.util.function.Supplier;
 public class ProjectsApi {
 
     private final Http http;
-    /** Asked per call: the alias before the edge is ready, the public name after — {@link EdgeAddresses}. */
+    /** Asked per call: the alias, or a PUBLIC application's name once the edge proved it — {@link EdgeAddresses}. */
     private final Supplier<String> base;
     /** The bootstrap's own bearer, read per call — see {@link #headers()}. */
     private final Supplier<String> bearer;

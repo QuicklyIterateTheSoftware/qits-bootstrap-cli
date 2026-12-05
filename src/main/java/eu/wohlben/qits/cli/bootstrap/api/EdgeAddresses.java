@@ -11,18 +11,20 @@ import java.util.function.Supplier;
 /**
  * <b>WHERE THIS RUN DIALS A PLATFORM SERVICE, and it changes once per run.</b>
  * <p>
- * Every platform call goes through the public edge, {@code https://<label>.qits.<domain>} — with
- * one exception, and this class is it. During a COLD BOOT there is no edge to go through yet: the
- * seed edge starts with a placeholder certificate and the deployed one comes last of the seed
- * deploys. So until the edge is ready this run dials what it always has, the service's own alias
- * on qits-net ({@code <env>-qits-<app>:8080}). From the moment {@code edge-ready} has proved the
- * edge serves a name, every call to that service goes to its public name instead, with the
- * bootstrap's own bearer, and stays there for the rest of the run: the switch is a LATCH. Nothing
- * here can flip a service back, because nothing here is allowed to.
+ * This run dials a platform service at its own alias ({@code <env>-qits-<app>:8080}) — on qits-net,
+ * or on qits-private for a private application. A PUBLIC application may move onto its public
+ * name {@code https://<label>.qits.<domain>} once the edge serves it, and this class is where that
+ * is decided. During a COLD BOOT there is no edge to go through yet: the seed edge starts with a
+ * placeholder certificate and the deployed one comes last of the seed deploys. From the moment
+ * {@code edge-ready} has proved the edge serves a public application's name, every call to that
+ * service goes to the name instead, with the bootstrap's own bearer, and stays there for the rest
+ * of the run: the switch is a LATCH. Nothing here can flip a service back, because nothing here is
+ * allowed to. A private application never moves — see the last paragraph.
  * <p>
  * <b>The signal is the {@code edge-ready} phase passing</b>, and only for the names it proved.
  * That phase asks the edge over HTTPS with the JVM's own trust store, at each public name, for a
- * path the service answers; a pass is a certificate this program trusts and a route the edge
+ * path the service answers — a private one from a helper resolving through the resolver edge, as
+ * the runner does; a pass is a certificate this program trusts and a route the edge
  * serves. Anything weaker (the edge's own health on its alias) would prove the process is up, not
  * that its certificate is real or that it routes a given name — and a name the edge does not route
  * yet would turn every call into a 404 or 503 from then on. So a service whose name the phase did
@@ -35,7 +37,8 @@ import java.util.function.Supplier;
  * <b>Proven is not routed: only a PUBLIC application moves</b> (qits-2811). A private
  * application's public name resolves to the private edge, at an address that exists only inside
  * the WireGuard tunnel and behind the resolver edge's VIP — neither of which this run's container
- * resolves through — while its wire alias keeps answering on {@code qits-private}, which the
+ * resolves through ({@code edge-ready} proves it from a helper that does) — while its wire alias
+ * keeps answering on {@code qits-private}, which the
  * {@code network} phase joins. So the latch records every name {@code edge-ready} proved
  * ({@link #proven}, which is what gates the host daemon's registry pushes), but {@link #base}
  * moves a label onto its public name only when the predicate it was built with says its

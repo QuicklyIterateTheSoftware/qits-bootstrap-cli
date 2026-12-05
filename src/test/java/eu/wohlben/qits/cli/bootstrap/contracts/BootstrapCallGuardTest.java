@@ -81,9 +81,10 @@ class BootstrapCallGuardTest {
                     "row: qits-deployments-service softwareReleased 401"),
             Map.entry("/containers/api/containers/",
                     "row: qits-containers-service listOwnerContainers 401"),
-            Map.entry("new EdgeProbe(url",
+            Map.entry("http.get(probe.what()",
                     "excluded: edge-ready asks whether a public name answers over TLS at all —"
-                            + " any status is an answer, so no service's API is read"),
+                            + " any status is an answer, so no service's API is read. Its private"
+                            + " hosts are asked the same way by api/HttpProbe, in a helper"),
             Map.entry("postJson(certs",
                     "excluded: the edge's Quarkus management interface reloading its certificate"
                             + " (:9000/q/lets-encrypt/certs), framework-owned and no API"));

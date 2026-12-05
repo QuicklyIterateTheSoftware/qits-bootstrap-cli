@@ -27,9 +27,11 @@ import java.util.stream.Collectors;
  * The host half: the same program, started outside a container, putting itself inside one.
  * <p>
  * <b>Every phase runs in a container, and this is how it gets there.</b> The phases dial the
- * platform at its wire aliases on qits-net, which resolve for members of that network and for
- * nobody else, so there is no host-addressed mode to fall back to — a run that stayed on the host
- * would fail on its first poll. This half therefore has exactly three jobs: check what only the
+ * platform at its wire aliases — on qits-net, and for every {@code exposure: private} application
+ * on qits-private, the only network the deployer puts one on (qits-2811) — which resolve for
+ * members of those networks and for nobody else, so there is no host-addressed mode to fall back
+ * to — a run that stayed on the host would fail on its first poll. The {@code network} phase joins
+ * the payload container to both. This half therefore has exactly three jobs: check what only the
  * host can check, build the payload image, and run it.
  * <p>
  * <b>It grows no configuration of its own.</b> It reads the same {@link BootstrapConfig} the phases

@@ -26,6 +26,7 @@ import eu.wohlben.qits.cli.bootstrap.platform.Estate;
 import eu.wohlben.qits.cli.bootstrap.platform.GitModules;
 import eu.wohlben.qits.cli.bootstrap.platform.PinnedVersions;
 import eu.wohlben.qits.cli.bootstrap.platform.PlatformModel;
+import eu.wohlben.qits.cli.bootstrap.platform.PrivateEdgeResolvers;
 import eu.wohlben.qits.cli.bootstrap.proc.ProcessResult;
 import eu.wohlben.qits.cli.bootstrap.proc.ProcessRunner;
 import eu.wohlben.qits.cli.bootstrap.proc.RunLog;
@@ -99,6 +100,23 @@ public class Boot {
     private Estate estate;
     /** The checkouts the estate is derived from, at a ref; a test hands in a fixture instead. */
     private Function<String, CheckoutProjectSource.Checkouts> estateCheckouts = this::checkoutsAt;
+    /**
+     * The resolv.conf text the resolver edge's upstreams are read from (qits-2811): this
+     * container's own, whose {@code # ExtServers:} line names the host's real upstreams — the right
+     * ones for a container started on this host. A test hands in its own text.
+     */
+    Supplier<String> resolvConf = PrivateEdgeResolvers::ownResolvConf;
+    /**
+     * The image {@code edge-ready}'s private probes run in (qits-2811): the payload image this run
+     * is executing from, the one image the boot holds for certain — see
+     * {@link eu.wohlben.qits.cli.bootstrap.api.HttpProbe}. Null outside a container. A test hands in
+     * a name.
+     */
+    Supplier<String> probeImage = this::payloadImage;
+
+    private String payloadImage() {
+        return docker.selfImage();
+    }
 
     public Boot(BootstrapConfig config, RunLog log) {
         this(config, log, new ProcessRunner(log));
@@ -135,9 +153,10 @@ public class Boot {
         this.addresses = new EdgeAddresses(() -> DomainName.of(config), PlatformModel::publicLabel);
         // EVERY CLIENT BELOW THAT SENDS ONLY THE BOOTSTRAP'S BEARER is routed: the alias before
         // the edge is ready, its public name after — when its application is public. Every one of
-        // them is private today (qits-2811), so all of them stay on their aliases. Two are not: qits-system, which is not
-        // seed-deployed and so has no public name edge-ready proves (see SystemApi), and the git
-        // host, reached by the git transport, whose address Boot.gitUrl decides.
+        // them is private today (qits-2811), so all of them stay on their aliases, which answer on
+        // qits-private. Two are not routed at all: qits-system, private and on its alias for good
+        // (see SystemApi), and the git host, reached by the git transport, whose address
+        // Boot.gitUrl decides — its alias too, githost being private.
         this.artifacts = new ArtifactsApi(http,
                 addresses.route(REGISTRY_LABEL, config.artifactsUrl()),
                 this::storeReadAuthorization);

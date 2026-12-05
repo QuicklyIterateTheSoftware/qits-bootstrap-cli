@@ -17,10 +17,12 @@ import java.util.concurrent.TimeoutException;
 
 /**
  * The platform's HTTP, spoken directly with java.net.http. <b>Everything the bootstrap calls is a
- * wire alias on qits-net</b>, which the run joins before it dials anything: qits-platform-artifacts
- * (the registry, the git host and the artifacts API), qits-ci and qits-deployments through
- * qits-platform-edge, and qits-platform-idp, which publishes no host port
- * at all.
+ * wire alias</b> — on qits-net, or on qits-private for every {@code exposure: private} application
+ * (qits-2811) — and the run joins both before it dials anything: qits-artifacts (the registry and
+ * the artifacts API), qits-githost, qits-ci, qits-deployments and the idp, which publishes no host
+ * port at all. The one public-name exception is a PUBLIC application the edge has proved
+ * ({@link EdgeAddresses}); a private host's public name is probed only from a helper that resolves
+ * through the resolver edge ({@link HttpProbe}).
  * <p>
  * That last one is why this class is now the only HTTP there is. The idp used to be reached by
  * running a throwaway curl container on qits-net — a network position borrowed per call, because

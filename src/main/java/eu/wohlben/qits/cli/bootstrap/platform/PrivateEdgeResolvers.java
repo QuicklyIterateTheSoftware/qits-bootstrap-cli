@@ -8,6 +8,7 @@ import eu.wohlben.qits.containers.driver.docker.SwarmArgv;
 import eu.wohlben.qits.containers.driver.spec.ContainersIdentifiers;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
@@ -169,12 +170,29 @@ public final class PrivateEdgeResolvers {
     public Lookup lookup() {
         String text;
         try {
-            text = Files.readString(RESOLV_CONF, StandardCharsets.UTF_8);
-        } catch (IOException | RuntimeException e) {
-            return Lookup.miss(RESOLV_CONF + " could not be read (" + e.getMessage()
-                    + "), so there is no upstream resolver to follow the edge's VIP");
+            text = ownResolvConf();
+        } catch (RuntimeException e) {
+            return Lookup.miss(unreadable(e));
         }
         return lookup(text);
+    }
+
+    /**
+     * This container's own {@link #RESOLV_CONF}, as {@link #lookup()} reads it — the source a phase
+     * hands {@link #await} by default. An unreadable file throws {@link UncheckedIOException};
+     * {@link #await} reports it as the poll's miss.
+     */
+    public static String ownResolvConf() {
+        try {
+            return Files.readString(RESOLV_CONF, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String unreadable(RuntimeException e) {
+        return RESOLV_CONF + " could not be read (" + e.getMessage()
+                + "), so there is no upstream resolver to follow the edge's VIP";
     }
 
     /** The class javadoc's steps, with the upstreams read from {@code resolvConf}. Never throws. */
@@ -205,7 +223,13 @@ public final class PrivateEdgeResolvers {
                            Supplier<String> resolvConf, Waiter.Clock clock,
                            Waiter.Sleeper sleeper) throws Exception {
         return Waiter.await(ctx, "the resolver edge on " + network, timeout, interval, () -> {
-            Lookup lookup = lookup(resolvConf.get());
+            String text;
+            try {
+                text = resolvConf.get();
+            } catch (RuntimeException e) {
+                return Waiter.Poll.pending(unreadable(e));
+            }
+            Lookup lookup = lookup(text);
             return lookup.found()
                     ? Waiter.Poll.done(lookup.resolvers(), "VIP " + lookup.resolvers().vip())
                     : Waiter.Poll.pending(lookup.why());

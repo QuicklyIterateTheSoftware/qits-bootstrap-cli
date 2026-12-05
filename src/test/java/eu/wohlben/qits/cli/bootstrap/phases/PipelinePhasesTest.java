@@ -1630,7 +1630,59 @@ class PipelinePhasesTest {
         // credential with it, gate on or off.
         boot.state.bootstrapClientId = "prod-qits-bootstrap";
         boot.state.bootstrapSecret = "boot";
+        // The resolver edge's upstreams come from this text, never the test host's own file, and
+        // the private probes' helper is named rather than read off /etc/hostname.
+        boot.resolvConf = () -> RESOLV_CONF;
+        boot.probeImage = () -> PAYLOAD_IMAGE;
         return boot;
+    }
+
+    // --- the resolver edge, as docker answers its lookup (qits-2811) -----------------------------
+
+    /** docker on a user-defined network: the embedded resolver, and the host's upstreams. */
+    private static final String RESOLV_CONF = """
+            nameserver 127.0.0.11
+            options ndots:0
+            # ExtServers: [host(127.0.0.53) 1.1.1.1 9.9.9.9]
+            """;
+
+    private static final String EDGE_VIP = "10.231.0.5";
+
+    /** The runner's and the probe helper's {@code --dns} list: the VIP, then the upstreams. */
+    private static final List<String> EDGE_DNS = List.of(EDGE_VIP, "1.1.1.1", "9.9.9.9");
+
+    private static final String PAYLOAD_IMAGE = "qits-bootstrap:0123abcd";
+
+    /** What {@code docker create} prints: the id the join and the start are addressed by. */
+    private static final String CREATED_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+    /**
+     * The resolver edge's lookup, answered: qits-private and its subnet, one qits-edge-overlay
+     * service and its VIP on the overlay. Null for any other command.
+     */
+    private static ProcessResult resolverEdge(String line) {
+        if (line.startsWith("docker network inspect --format {{.Id}} qits-private")) {
+            return ScriptedRunner.ok("ovl0123456789");
+        }
+        if (line.startsWith("docker network inspect --format {{range .IPAM.Config}}")) {
+            return ScriptedRunner.ok("10.231.0.0/20 ");
+        }
+        if (line.startsWith("docker service ls -q --filter label="
+                + "qits.platform.deployments.app-name=qits-edge-overlay")) {
+            return ScriptedRunner.ok("svcoverlay01");
+        }
+        if (line.startsWith("docker service inspect")) {
+            return ScriptedRunner.ok("ovl0123456789 " + EDGE_VIP + "/20");
+        }
+        return null;
+    }
+
+    /** {@link #resolverEdge}, and a {@code docker create} that prints {@link #CREATED_ID}. */
+    private static ProcessResult edgeAndCreate(String line) {
+        if (line.startsWith("docker create ")) {
+            return ScriptedRunner.ok(CREATED_ID);
+        }
+        return resolverEdge(line);
     }
 
     /**
@@ -2190,10 +2242,35 @@ class PipelinePhasesTest {
             "javax.net.ssl.SSLHandshakeException: PKIX path building failed";
 
     private Boot edgeBoot(CannedHttp http, Map<String, String> env) throws Exception {
+        return edgeBoot(http, env, true);
+    }
+
+    /**
+     * The edge-ready boot: the resolver edge deployed or not, and the private probes' helper
+     * answered by asking each of its URLs of the canned http — so a test names the answer a private
+     * host gives exactly as it names a public one, and {@code http.calls} lists both.
+     */
+    private Boot edgeBoot(CannedHttp http, Map<String, String> env, boolean resolverEdgeUp)
+            throws Exception {
         Map<String, String> config = new java.util.HashMap<>(env);
         config.put("QITS_POLL_INTERVAL", "PT0.001S");
         config.putIfAbsent("QITS_EDGE_READY_TIMEOUT", "PT0.3S");
-        return runnerBoot(new ScriptedRunner(command -> ScriptedRunner.ok()), http, config);
+        return runnerBoot(new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            // Without the resolver edge, qits-private is there and no edge service is.
+            ProcessResult edge = resolverEdge(line);
+            if (edge != null && (resolverEdgeUp || line.startsWith("docker network"))) {
+                return edge;
+            }
+            int probe = command.indexOf(eu.wohlben.qits.cli.bootstrap.api.HttpProbe.class.getName());
+            if (line.startsWith("docker run --rm") && probe > 0) {
+                return ScriptedRunner.ok(command.subList(probe + 1, command.size()).stream()
+                        .map(url -> eu.wohlben.qits.cli.bootstrap.api.HttpProbe.line(url,
+                                http.get(url, Map.of())))
+                        .toArray(String[]::new));
+            }
+            return ScriptedRunner.ok();
+        }), http, config);
     }
 
     /**
@@ -2347,6 +2424,87 @@ class PipelinePhasesTest {
         assertThat(boot.projects.base()).isEqualTo(boot.config.projectsUrl());
         assertThat(boot.registryHost()).isEqualTo("registry.qits.qits-dev.eu");
         assertThat(boot.registryCertificateProven()).isFalse();
+    }
+
+    /**
+     * <b>A private host is asked where its real dialler stands</b> (qits-2811): every one of the
+     * five names is a private application's, so none is asked from this process. One helper per
+     * poll asks them all, on qits-private, resolving through the resolver edge's VIP and then the
+     * upstreams — the runner's own {@code --dns} list — in the payload image, whose JVM and trust
+     * store answered these probes before. The lookup comes first.
+     */
+    @Test
+    void thePrivateHostsAreProbedFromAHelperResolvingThroughTheResolverEdge() throws Exception {
+        CannedHttp http = new CannedHttp();
+        PUBLIC_NAMES.forEach(name -> http.answer(name, 401, ""));
+        Boot boot = edgeBoot(http, DOMAIN);
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(boot).edgeReady().action().run(ctx);
+
+        ScriptedRunner runner = (ScriptedRunner) boot.runner;
+        List<String> helper = new ArrayList<>(List.of("docker", "run", "--rm",
+                "--network", "qits-private",
+                "--dns", EDGE_VIP, "--dns", "1.1.1.1", "--dns", "9.9.9.9",
+                "--entrypoint", "java", PAYLOAD_IMAGE,
+                "-Xmx96m", "-cp", "/opt/qits/app/*", "eu.wohlben.qits.cli.bootstrap.api.HttpProbe"));
+        PUBLIC_NAMES.forEach(name -> helper.add(name.substring("GET ".length())));
+        assertThat(runner.argv.stream().filter(command -> command.contains("--rm")))
+                .singleElement().isEqualTo(helper);
+        assertThat(runner.lines().getFirst())
+                .isEqualTo("docker network inspect --format {{.Id}} qits-private");
+        assertThat(http.calls).containsExactlyElementsOf(PUBLIC_NAMES);
+        assertThat(ctx.logs).anyMatch(line -> line.contains(
+                "resolver edge: VIP 10.231.0.5 on qits-private, then 1.1.1.1, 9.9.9.9"));
+        assertThat(ctx.logs).anyMatch(line -> line.contains(
+                "https://system.qits.qits-dev.eu/system/api/targets/install.sh  (through the"
+                        + " resolver edge)"));
+    }
+
+    /**
+     * <b>A 421 is never served</b> (qits-2811): it is the public edge naming a host it withdrew to
+     * the private edge, which proves nothing a dialler can use.
+     */
+    @Test
+    void a421IsNeverServed() throws Exception {
+        assertThat(PipelinePhases.edgeServes(new Http.Response(421, "Misdirected Request")))
+                .isFalse();
+        assertThat(PipelinePhases.edgeServes(new Http.Response(401, ""))).isTrue();
+        CannedHttp http = new CannedHttp();
+        PUBLIC_NAMES.forEach(name -> http.answer(name, 401, ""));
+        http.answer(PUBLIC_NAMES.get(0), 421, "Misdirected Request");
+        Boot boot = edgeBoot(http, DOMAIN);
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("https://system.qits.qits-dev.eu/system/api/targets/install.sh"
+                        + ": 421: Misdirected Request");
+        assertThat(boot.addresses.edgeReady()).isFalse();
+    }
+
+    /**
+     * <b>No resolver edge, no probe</b> (qits-2811): the wait for it is bounded by the same
+     * timeout, and its end names the lookup's last miss — no private host is asked, and no address
+     * is latched.
+     */
+    @Test
+    void withoutAResolverEdgeEdgeReadyFailsNamingTheMiss() throws Exception {
+        CannedHttp http = new CannedHttp();
+        PUBLIC_NAMES.forEach(name -> http.answer(name, 401, ""));
+        Boot boot = edgeBoot(http, DOMAIN, false);
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no resolver edge is deployed yet")
+                .hasMessageContaining("qits-edge-overlay")
+                .hasMessageContaining("seed-deploy-edge")
+                .hasMessageContaining("The private hosts' probes need the resolver edge");
+        assertThat(http.calls).isEmpty();
+        assertThat(((ScriptedRunner) boot.runner).lines())
+                .noneMatch(line -> line.startsWith("docker run"));
+        assertThat(boot.addresses.edgeReady()).isFalse();
     }
 
     // --- dns-records: the registry's record is in the zone before anything looks it up -----------
@@ -2602,6 +2760,10 @@ class PipelinePhasesTest {
     private static ScriptedRunner docker(List<String> containers, boolean image, boolean volume) {
         return new ScriptedRunner(command -> {
             String line = String.join(" ", command);
+            ProcessResult edge = edgeAndCreate(line);
+            if (edge != null) {
+                return edge;
+            }
             if (line.startsWith("docker ps -a")) {
                 return ScriptedRunner.ok(containers.toArray(new String[0]));
             }
@@ -2632,9 +2794,10 @@ class PipelinePhasesTest {
         return boot;
     }
 
+    /** The runner's {@code docker create} — its whole container contract — or null for none. */
     private static List<String> runOf(ScriptedRunner runner) {
-        return runner.argv.stream().filter(command -> command.size() > 2
-                && command.get(1).equals("run") && command.get(2).equals("-d")).findFirst()
+        return runner.argv.stream().filter(command -> command.size() > 1
+                && command.get(1).equals("create")).findFirst()
                 .orElse(null);
     }
 
@@ -2759,17 +2922,19 @@ class PipelinePhasesTest {
     /**
      * <b>THE CONTAINER IS THE INSTALL LINE'S, element for element</b> — the toolkit template's
      * {@code docker run} as qits-system renders it: the three values in the template's order, the
-     * token by NAME, then the Targets page's three shared volumes. No network, no builder: nothing
-     * the line does not set.
+     * token by NAME, then the Targets page's three shared volumes. <b>Made a {@code create} with
+     * the resolver edge's {@code --dns} list</b>, the VIP first (qits-2811) — qits-2775's successor
+     * shape. No {@code --network}: the primary network stays the default bridge, and qits-private
+     * is joined after the create. No builder: nothing else the line does not set.
      */
     @Test
     void theTargetRunnerContainerIsTheInstallLinesOwn() throws Exception {
         Boot boot = runnerPhaseBoot(docker(List.of(), true, true), new CannedHttp(), Map.of());
         Cmd run = new PipelinePhases(boot).targetRunCommand(RUNNER_ID, TG_PIN,
-                TG_IMAGE_REF, 3, TOKEN, "https://system.qits.qits-dev.eu");
+                TG_IMAGE_REF, 3, TOKEN, "https://system.qits.qits-dev.eu", EDGE_DNS);
 
         List<String> expected = new ArrayList<>(List.of(
-                "docker", "run", "-d",
+                "docker", "create",
                 "--name", TG_CONTAINER,
                 "--restart", "unless-stopped",
                 "--label", "qits.system.runner.process=" + RUNNER_ID,
@@ -2781,6 +2946,7 @@ class PipelinePhasesTest {
                 "-e", "QITS_SYSTEM_RUNNER_URL=https://system.qits.qits-dev.eu",
                 "-e", "QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN"));
         expected.addAll(TG_SHARED);
+        expected.addAll(List.of("--dns", EDGE_VIP, "--dns", "1.1.1.1", "--dns", "9.9.9.9"));
         expected.add(TG_IMAGE_REF);
         assertThat(run.command()).containsExactlyElementsOf(expected);
         assertThat(run.command()).doesNotContain("--network")
@@ -2791,7 +2957,7 @@ class PipelinePhasesTest {
         assertThat(run.maskText("refused " + TOKEN)).isEqualTo("refused ***");
 
         Cmd registered = new PipelinePhases(boot).targetRunCommand(RUNNER_ID, TG_PIN,
-                TG_IMAGE_REF, 3, null, "https://system.qits.qits-dev.eu");
+                TG_IMAGE_REF, 3, null, "https://system.qits.qits-dev.eu", EDGE_DNS);
         assertThat(registered.command())
                 .doesNotContain("QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN")
                 .containsSubsequence(TG_SHARED);
@@ -2834,6 +3000,10 @@ class PipelinePhasesTest {
         List<String> configs = new ArrayList<>();
         ScriptedRunner runner = new ScriptedRunner(command -> {
             String line = String.join(" ", command);
+            ProcessResult edge = edgeAndCreate(line);
+            if (edge != null) {
+                return edge;
+            }
             if (line.startsWith("docker ps -a") || line.startsWith("docker image inspect")
                     || line.startsWith("docker volume inspect")) {
                 return line.startsWith("docker ps -a") ? ScriptedRunner.ok()
@@ -2881,7 +3051,7 @@ class PipelinePhasesTest {
                 String.join(" ", runOf(runner)));
 
         List<String> expected = new ArrayList<>(List.of(
-                "docker", "run", "-d",
+                "docker", "create",
                 "--name", TG_CONTAINER,
                 "--restart", "unless-stopped",
                 "--label", "qits.system.runner.process=" + RUNNER_ID,
@@ -2893,8 +3063,14 @@ class PipelinePhasesTest {
                 "-e", "QITS_SYSTEM_RUNNER_URL=https://system.qits.qits-dev.eu",
                 "-e", "QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN"));
         expected.addAll(TG_SHARED);
+        expected.addAll(List.of("--dns", EDGE_VIP, "--dns", "1.1.1.1", "--dns", "9.9.9.9"));
         expected.add(TG_IMAGE_REF);
         assertThat(runOf(runner)).containsExactlyElementsOf(expected);
+        // qits-2775's three steps, by the id the create printed: joined to qits-private BEFORE
+        // the runner's process ever runs, then started.
+        assertThat(runner.lines()).containsSubsequence(String.join(" ", runOf(runner)),
+                "docker network connect qits-private " + CREATED_ID,
+                "docker start " + CREATED_ID);
         assertThat(runner.lines()).containsSubsequence(
                 "docker run --rm --entrypoint rm -v qits-system-runner-state-7c1d2f0e:"
                         + "/var/lib/qits-system-runner " + TG_IMAGE_REF
@@ -2959,6 +3135,10 @@ class PipelinePhasesTest {
                 new java.util.concurrent.atomic.AtomicBoolean();
         ScriptedRunner runner = new ScriptedRunner(command -> {
             String line = String.join(" ", command);
+            ProcessResult edge = edgeAndCreate(line);
+            if (edge != null) {
+                return edge;
+            }
             if (line.startsWith("docker tag ")) {
                 tagged.set(true);
             }
@@ -3020,7 +3200,7 @@ class PipelinePhasesTest {
         new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
 
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker start")
-                || line.startsWith("docker run -d"));
+                || line.startsWith("docker create"));
         assertThat(boot.state.targetContainer).isEqualTo(successor);
     }
 
@@ -3174,6 +3354,102 @@ class PipelinePhasesTest {
         assertThat(run.environment())
                 .containsEntry("QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN", "qits_tok_rotated789");
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits_tok_rotated789"));
+    }
+
+    /**
+     * <b>No resolver edge, no runner — and nothing declared for one</b> (qits-2811): the lookup is
+     * awaited, bounded, before the target is declared, and its miss is the phase's failure. Never
+     * a bridge-only runner that could not reach qits-system.
+     */
+    @Test
+    void withoutAResolverEdgeTheTargetPhaseFailsNamingTheMissAndDeclaresNothing() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker image inspect")) {
+                return ScriptedRunner.ok("sha256:abc");
+            }
+            ProcessResult edge = line.startsWith("docker service") ? null : edgeAndCreate(line);
+            return edge != null ? edge : ScriptedRunner.ok();
+        });
+        CannedHttp http = new CannedHttp().answer("GET " + TARGETS, 200, tgListing())
+                .answer("POST " + TARGETS, 201, tgRegistration(RUNNER_ID, TOKEN));
+        Boot boot = runnerPhaseBoot(runner, http, Map.of("QITS_EDGE_READY_TIMEOUT", "PT0.2S",
+                "QITS_POLL_INTERVAL", "PT0.001S"));
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("no resolver edge is deployed yet")
+                .hasMessageContaining("qits-edge-overlay").hasMessageContaining("qits-edge-private")
+                .hasMessageContaining("This host's target runner and its leases need the resolver"
+                        + " edge");
+        assertThat(tgCalls(http)).containsExactly("GET " + TARGETS);
+        assertThat(runOf(runner)).isNull();
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker run -d")
+                || line.startsWith("docker start") || line.startsWith("docker network connect"));
+        assertThat(temp.resolve(".qits-bootstrap.env")).doesNotExist();
+    }
+
+    /**
+     * A runner a dead run CREATED and never started may never have been joined to qits-private: it
+     * is removed, never started as it is, and the runner is created, joined and started afresh.
+     */
+    @Test
+    void aRunnerCreatedAndNeverStartedIsRemovedAndStartedAfresh() throws Exception {
+        Files.writeString(temp.resolve(".qits-bootstrap.env"),
+                "LOCALHOST_TARGET_ID=" + RUNNER_ID + "\n", StandardCharsets.UTF_8);
+        ScriptedRunner runner = docker(List.of(TG_CONTAINER + " created"), true, true);
+        CannedHttp http = new CannedHttp().answer("GET " + TARGETS, 200, tgListing(
+                tgRow(RUNNER_ID, "localhost", true, false, "2026-10-23T10:00:00Z", null)));
+        Boot boot = tgPhaseBoot(runner, http);
+
+        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+
+        List<String> lines = runner.lines();
+        int removed = lines.indexOf(lines.stream().filter(line -> line.startsWith("docker rm ")
+                && line.endsWith(" " + TG_CONTAINER)).findFirst().orElseThrow());
+        assertThat(lines.subList(removed, lines.size())).containsSubsequence(
+                String.join(" ", runOf(runner)),
+                "docker network connect qits-private " + CREATED_ID,
+                "docker start " + CREATED_ID);
+        assertThat(lines).doesNotContain("docker start " + TG_CONTAINER);
+        assertThat(boot.state.targetContainer).isEqualTo(TG_CONTAINER);
+    }
+
+    /**
+     * A join that fails starts nothing: the created container is removed, so its restart policy
+     * never brings an unjoined runner up behind the boot's back.
+     */
+    @Test
+    void aRunnerThatCannotJoinQitsPrivateIsRemovedUnstarted() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker network connect")) {
+                return ScriptedRunner.failed("Error response from daemon: network qits-private"
+                        + " not found");
+            }
+            ProcessResult edge = edgeAndCreate(line);
+            if (edge != null) {
+                return edge;
+            }
+            if (line.startsWith("docker image inspect")) {
+                return ScriptedRunner.ok("sha256:abc");
+            }
+            return line.startsWith("docker volume inspect") ? ScriptedRunner.failed("absent")
+                    : ScriptedRunner.ok();
+        });
+        CannedHttp http = new CannedHttp().answer("GET " + TARGETS, 200, tgListing())
+                .answer("POST " + TARGETS, 201, tgRegistration(RUNNER_ID, TOKEN));
+        Boot boot = tgPhaseBoot(runner, http);
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("joining the target container to qits-private failed");
+        assertThat(runner.lines()).anyMatch(line -> line.startsWith("docker rm ")
+                && line.endsWith(" " + CREATED_ID));
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker start"));
+        assertThat(runner.lines()).noneMatch(line -> line.contains(TOKEN));
     }
 
     /**

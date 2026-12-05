@@ -49,8 +49,9 @@ public interface BootstrapConfig {
      * <b>The host's one HTTP port, bound by qits-platform-edge, and now the door of the whole
      * platform.</b> The edge publishes it beside 443, where every public name —
      * {@code registry.qits.<domain>}, {@code mirror.qits.<domain>}, {@code githost.qits.<domain>}
-     * included — is served over TLS. Seed calls use their fixed service aliases on qits-net;
-     * neither those services nor the byte plane publishes another host port.
+     * included — is served over TLS (the private ones by the private edge, qits-2811). Seed calls
+     * use their fixed service aliases on qits-net and qits-private; neither those services nor
+     * the byte plane publishes another host port.
      */
     @WithDefault("8080")
     int port();
@@ -469,7 +470,9 @@ public interface BootstrapConfig {
      * qits-artifacts on qits-net: the platform's OWN packages — the hosted Maven repository, the
      * hosted npm registry, the hosted OCI registry, the daemon binaries and the docs bundles.
      * <p>
-     * <b>Every address below is a wire alias, because this CLI runs on qits-net.</b> They were
+     * <b>Every address below is a wire alias, because this CLI runs on qits-net and qits-private</b>
+     * — the second for every {@code exposure: private} application, which the deployer puts there
+     * and nowhere else (qits-2811). They were
      * {@code 127.0.0.1:<published port>} while it ran on the host. There is no switch between the
      * two: the run joins the network before it dials anything, so the in-network address is the
      * only one there is and nothing has to decide which shape to use.
@@ -596,8 +599,9 @@ public interface BootstrapConfig {
      * qits-ci is handed as {@code QITS_CI_PROJECTS_URL}, and that reader appends
      * {@code /projects/api/repositories} itself.
      * <p>
-     * <b>Its own alias until the edge is ready</b>, then its public name ({@code EdgeAddresses});
-     * every call presents the bootstrap's own bearer alone.
+     * <b>Its own alias, for the whole run</b>: qits-projects is private, so the latch never moves
+     * it onto its public name ({@code EdgeAddresses}, qits-2811) and the alias answers on
+     * qits-private. Every call presents the bootstrap's own bearer alone.
      * <p>
      * It is dialled from {@code seed-health} on, because qits-projects is a seed service: the
      * alias table has to answer before this run creates the first repository, not after that
