@@ -65,8 +65,16 @@ class SeedPhasesTest {
     // --- network: qits-net and qits-private (qits-2811) ------------------------------------------
 
     /** A boot on a scripted daemon; the phase reads this process's own /etc/hostname for itself. */
-    private Boot networkBoot(ScriptedRunner runner) {
-        return new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
+    /**
+     * A boot whose own container name is a fixed short id, not the machine's /etc/hostname: a
+     * workstation's host name need not be a valid container name.
+     */
+    private Boot networkBoot(ScriptedRunner runner) throws IOException {
+        Path self = temp.resolve("hostname");
+        Files.writeString(self, "0123456789ab\n");
+        Boot boot = new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
+        boot.docker.withSelfFile(self);
+        return boot;
     }
 
     /**
@@ -89,7 +97,6 @@ class SeedPhasesTest {
         });
         Boot boot = networkBoot(runner);
         String self = boot.docker.selfName();
-        org.junit.jupiter.api.Assumptions.assumeTrue(self != null, "no /etc/hostname to read");
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
         new SeedPhases(boot).joinNetwork().action().run(ctx);
@@ -129,7 +136,6 @@ class SeedPhasesTest {
         });
         Boot boot = networkBoot(runner);
         String self = boot.docker.selfName();
-        org.junit.jupiter.api.Assumptions.assumeTrue(self != null, "no /etc/hostname to read");
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
         new SeedPhases(boot).joinNetwork().action().run(ctx);
@@ -143,7 +149,7 @@ class SeedPhasesTest {
 
     /** Any other refusal to join stops the phase: every alias of the run depends on it. */
     @Test
-    void aJoinDockerRefusesForAnyOtherReasonStopsThePhase() {
+    void aJoinDockerRefusesForAnyOtherReasonStopsThePhase() throws Exception {
         ScriptedRunner runner = new ScriptedRunner(command -> {
             String line = String.join(" ", command);
             if (line.startsWith("docker network inspect")) {
@@ -158,7 +164,6 @@ class SeedPhasesTest {
             return ScriptedRunner.ok();
         });
         Boot boot = networkBoot(runner);
-        org.junit.jupiter.api.Assumptions.assumeTrue(boot.docker.selfName() != null);
 
         assertThatThrownBy(() -> new SeedPhases(boot).joinNetwork().action()
                 .run(new CiLogStreamTest.Recorder()))
