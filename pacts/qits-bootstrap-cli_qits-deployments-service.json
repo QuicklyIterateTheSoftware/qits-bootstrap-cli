@@ -145,6 +145,62 @@
         "references": {
           "qits-call": {
             "app": "qits-deployments-service",
+            "operationId": "putSetting"
+          },
+          "qits-trigger": {
+            "app": "qits-bootstrap-cli",
+            "command": "qits-bootstrap bootstrap: deployment-settings",
+            "kind": "command"
+          }
+        }
+      },
+      "description": "qits-bootstrap bootstrap: deployment-settings: putSetting",
+      "key": "91386cfa",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "an application with settings in an environment",
+          "params": {
+            "application": "contract-app-00000001",
+            "environment": "contract-00000001",
+            "key": "LOG_LEVEL"
+          }
+        }
+      ],
+      "request": {
+        "body": {
+          "content": {
+            "secret": false,
+            "value": "debug"
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/deployments/api/settings/${application}/${environment}/${key}",
+            "type": "ProviderState"
+          }
+        },
+        "headers": {
+          "content-type": [
+            "application/json"
+          ]
+        },
+        "method": "PUT",
+        "path": "/deployments/api/settings/contract-app-00000001/contract-00000001/LOG_LEVEL"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-deployments-service",
             "operationId": "createEnvironment"
           },
           "qits-trigger": {

@@ -127,6 +127,8 @@ public class Docker {
      */
     private Path buildScratch = Path.of(System.getProperty("java.io.tmpdir", "/tmp"));
 
+    private Path selfFile = SELF;
+
     public Docker(ProcessRunner runner) {
         this.runner = runner;
     }
@@ -134,6 +136,12 @@ public class Docker {
     /** Where a build's scratch directories go: a path the host daemon knows by the same name. */
     public Docker withBuildScratch(Path directory) {
         this.buildScratch = directory;
+        return this;
+    }
+
+    /** Where {@link #selfName()} reads this container's name. Tests point it at their own file. */
+    public Docker withSelfFile(Path file) {
+        this.selfFile = file;
         return this;
     }
 
@@ -259,7 +267,7 @@ public class Docker {
      */
     public String selfName() {
         try {
-            String name = Files.readString(SELF).trim();
+            String name = Files.readString(selfFile).trim();
             return name.isBlank() ? null : name;
         } catch (IOException e) {
             return null;

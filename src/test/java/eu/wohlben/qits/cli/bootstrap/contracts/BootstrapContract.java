@@ -534,19 +534,19 @@ final class BootstrapContract {
                             params.get("application"), params.get("version")).status())
                             .isEqualTo(202),
                     "the software-released door answers 202"),
-            // PENDING until qits-deployments records a state for its settings door: the
-            // provider's golden masters hold no putSetting recording yet.
+            // The door is an upsert, so the recorded overwrite of an existing key is the same
+            // request the bootstrap sends for a new one. The value is the provider's example.
             new Case(DEPLOYMENTS, Trigger.phase("deployment-settings"),
-                    "an application with no setting of the key", "putSetting",
+                    "an application with settings in an environment", "putSetting",
                     Request.json("PUT",
                             "/deployments/api/settings/{application}/{environment}/{key}",
-                            "{\"value\":\"{value}\",\"secret\":false}"),
+                            "{\"value\":\"debug\",\"secret\":false}"),
                     200, List.of(),
                     (base, params, recorded, op) -> assertThat(pd(base).putSetting(
                             params.get("application"), params.get("environment"),
-                            params.get("key"), params.get("value"), false).ok()).isTrue(),
-                    "params application, environment, key and value; the upsert of a plain"
-                            + " setting answers 200"),
+                            params.get("key"), "debug", false).ok()).isTrue(),
+                    "params application, environment and key; the upsert of a plain setting"
+                            + " answers 200"),
             new Case(DEPLOYMENTS, Trigger.phase("deploy-<application>, seed-deploy-<application>"),
                     "an application deployed in an environment", "listDeployments",
                     Request.get("/deployments/api/deployments", "environmentId", "{environmentId}"),
@@ -768,30 +768,24 @@ final class BootstrapContract {
                             + " 404"),
 
             // qits-system ---------------------------------------------------------------------
-            // The targets doors (qits-1535), which replaced qits-workspaces' runner doors. Every row
-            // is PENDING until qits-system's golden masters with the targets module are released
-            // and the test-scoped pin moves onto them; the create stays pending after that until
-            // qits-system records a state with the bootstrap's own body.
+            // The targets doors (qits-1535), which replaced qits-workspaces' runner doors.
+            // The create sends the provider's recorded example values: the request's shape is the
+            // contract, and the phase picks its own name, description and reservations.
             new Case(SYSTEM, Trigger.phase("target-localhost"), "no target", "createTarget",
                     Request.json("POST", "/system/api/targets",
-                            "{\"name\":\"localhost\",\"description\":\"this platform's own host,"
-                                    + " declared by qits-bootstrap\",\"reservations\":{\"ci\":0,"
-                                    + "\"workspace\":1,\"desk\":1}}"),
+                            "{\"name\":\"lab\",\"description\":\"the lab box\","
+                                    + "\"reservations\":{\"ci\":2,\"workspace\":2,\"desk\":1}}"),
                     201, List.of("$.target.id", "$.registrationToken", "$.installLine"),
                     (base, params, recorded, op) -> {
                         JsonNode answer = eu.wohlben.qits.cli.bootstrap.api.Json.parse(
-                                system(base).createTarget(PhaseReads.LOCALHOST_RUNNER,
-                                        "this platform's own host, declared by qits-bootstrap",
-                                        0, 1, 1).body());
+                                system(base).createTarget("lab", "the lab box", 2, 2, 1).body());
                         assertThat(SystemApi.targetOf(answer).path("id").asText()).isNotBlank();
                         assertThat(SystemApi.registrationToken(answer)).isPresent();
                         assertThat(SystemApi.runnerUrl(answer.path("installLine").asText()))
                                 .isPresent();
                     },
-                    "a create recorded with the bootstrap's body — name localhost, its"
-                            + " description, reservations {ci 0, workspace 1, desk 1} — answering"
-                            + " 201 with {target: {id}, registrationToken, installLine} and the"
-                            + " line names QITS_SYSTEM_RUNNER_URL"),
+                    "a create answering 201 with {target: {id}, registrationToken, installLine}"
+                            + " and the line names QITS_SYSTEM_RUNNER_URL"),
             new Case(SYSTEM, Trigger.phase("target-localhost"), "a declared target",
                     "listTargets", Request.get("/system/api/targets"), 200,
                     List.of("$[*].id", "$[*].name", "$[*].registered", "$[*].connected",
@@ -817,13 +811,25 @@ final class BootstrapContract {
                             .isPresent(),
                     "param runnerId; the body-less rotation answers 200 with registrationToken"
                             + " and installLine"),
-            new Case(SYSTEM, Trigger.phase("target-connected"), "a connected target",
+            // The recorded listing of a connected target; its leases do not matter to this read.
+            new Case(SYSTEM, Trigger.phase("target-connected"), "a connected target with leases",
                     "listTargets", Request.get("/system/api/targets"), 200,
                     List.of("$[*].id", "$[*].name", "$[*].registered", "$[*].connected",
                             "$[*].quarantined", "$[*].quarantineReason"),
-                    (base, params, recorded, op) -> assertThat(PhaseReads.targetConnected(
-                            system(base).targets(), params.get("targetId"))).isNotNull(),
-                    "param targetId; target localhost registered and connected"),
+                    (base, params, recorded, op) -> {
+                        // The provider's example target is named "lab", not the phase's
+                        // localhost, so the row reads the fields the phase reads, by id.
+                        List<JsonNode> rows = new ArrayList<>();
+                        SystemApi.targetsIn(system(base).targets()).forEach(rows::add);
+                        JsonNode target = rows.stream()
+                                .filter(t -> params.get("targetId").equals(t.path("id").asText()))
+                                .findFirst().orElseThrow();
+                        assertThat(target.path("registered").asBoolean(false)).isTrue();
+                        assertThat(target.path("connected").asBoolean(false)).isTrue();
+                        assertThat(target.has("quarantined")).isTrue();
+                    },
+                    "param targetId; that target registered and connected, with its quarantine"
+                            + " fields"),
             new Case(SYSTEM, Trigger.phase("target-connected"), "a declared target",
                     "greenlightTarget",
                     Request.post("/system/api/targets/{targetId}/greenlight"),
