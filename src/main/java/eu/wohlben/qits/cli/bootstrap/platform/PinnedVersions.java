@@ -215,6 +215,7 @@ public final class PinnedVersions {
         Map<String, String> imageHead = new LinkedHashMap<>();
         Set<String> tagPublishers = new LinkedHashSet<>(producers.images().values());
         tagPublishers.addAll(producers.npm().values());
+        tagPublishers.addAll(producers.go().values());
         for (String producer : tagPublishers) {
             String version = sources.releaseVersion(producer);
             if (version != null && !version.isBlank()) {
@@ -239,6 +240,8 @@ public final class PinnedVersions {
                     pending, sources, producers.images());
             queueNpm(npmPins(repository, HEAD, sources, warnings, producers.npm().keySet()),
                     imageHead, found, warnings, unknown, sources, producers.npm());
+            queueGo(goPins(repository, HEAD, sources, warnings), imageHead, found, warnings,
+                    unknown, sources, producers.go());
         }
         while (!pending.isEmpty()) {
             String[] at = pending.removeFirst();
@@ -260,6 +263,7 @@ public final class PinnedVersions {
         found.forEach((producer, versions) -> extra.put(producer, List.copyOf(versions)));
         for (String name : unknown) {
             warnings.add(name.startsWith("qits/") || name.startsWith("@qits/")
+                    || name.startsWith("qits-")
                     ? "no release publisher publishes " + name + " — pins of it are ignored"
                     : "no repository publishes qits-" + name + " — pins of it are ignored");
         }
@@ -358,19 +362,87 @@ public final class PinnedVersions {
      * {@code release.yml} ({@link Estate#producers}), so a publisher that grows an image gets an
      * entry by saying so once, in the place that already says what its release publishes.
      */
-    public record Producers(Map<String, String> images, Map<String, String> npm) {
+    public record Producers(Map<String, String> images, Map<String, String> npm,
+                            Map<String, String> go) {
 
         public Producers {
             images = Map.copyOf(images);
             npm = Map.copyOf(npm);
+            go = Map.copyOf(go);
         }
 
-        /** The estate's docker and npm replays. */
+        /** Images and npm packages only: no Go module publisher. */
+        public Producers(Map<String, String> images, Map<String, String> npm) {
+            this(images, npm, Map.of());
+        }
+
+        /** The estate's docker, npm and Go replays (Go since qits-3155). */
         public static Producers of(Estate estate) {
             return new Producers(
                     estate.producers(eu.wohlben.qits.bootstrap.graph.Ecosystem.DOCKER),
-                    estate.producers(eu.wohlben.qits.bootstrap.graph.Ecosystem.NPM));
+                    estate.producers(eu.wohlben.qits.bootstrap.graph.Ecosystem.NPM),
+                    estate.producers(eu.wohlben.qits.bootstrap.graph.Ecosystem.GO));
         }
+    }
+
+    /** The module file a Go build obeys. */
+    static final String GO_MOD = "go.mod";
+
+    /**
+     * <b>Every platform Go module version one ref's {@code go.mod} requires</b> (qits-3155), by the
+     * name its {@code release.yml} declares and at the release its Go version names. A tidy
+     * {@code go.mod} lists every module of the build, indirect ones included, so this is the whole
+     * set a release build downloads from the store.
+     */
+    static Map<String, String> goPins(String repository, String ref, Sources sources,
+                                      List<String> warnings) {
+        String goMod = sources.at(repository, ref, GO_MOD);
+        Map<String, String> pins = new LinkedHashMap<>();
+        if (goMod == null) {
+            return pins;
+        }
+        try {
+            for (GoSeed.Module module : GoSeed.modules(goMod)) {
+                pins.put(GoSeed.declaredName(module.path()), module.release());
+            }
+        } catch (IllegalStateException e) {
+            warnings.add(PlatformModel.repo(repository) + " " + ref + ": " + e.getMessage());
+        }
+        return pins;
+    }
+
+    /**
+     * {@link #queueNpm}'s Go arm: a pinned version of a Go library is replayed when it is not the
+     * producer's newest release, and its own {@code go.mod} at that tag is the next hop.
+     */
+    private static void queueGo(Map<String, String> pins, Map<String, String> head,
+                                Map<String, TreeSet<String>> found, List<String> warnings,
+                                Set<String> unknown, Sources sources,
+                                Map<String, String> goProducers) {
+        pins.forEach((module, version) -> {
+            String producer = goProducers.get(module);
+            if (producer == null) {
+                unknown.add(module);
+                return;
+            }
+            if (version.equals(head.get(producer))) {
+                return;
+            }
+            TreeSet<String> versions =
+                    found.computeIfAbsent(producer, p -> new TreeSet<>(VERSION_ORDER));
+            if (versions.contains(version)) {
+                return;
+            }
+            if (sources.at(producer, version, GO_MOD) == null) {
+                warnings.add(PlatformModel.repo(producer) + " has no " + version + " in its "
+                        + "checkout — the " + module + " pin is skipped, and a build that "
+                        + "downloads it will fail");
+                return;
+            }
+            versions.add(version);
+            queueGo(goPins(producer, version, sources, warnings), head, found, warnings, unknown,
+                    sources, goProducers);
+        });
     }
 
     /**
