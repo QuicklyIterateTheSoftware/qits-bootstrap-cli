@@ -171,6 +171,59 @@ class SeedDockerfileTest {
         }
     }
 
+    // --- the Go seed build (qits-3155) -----------------------------------------------------------
+
+    private static final List<GoSeed.Module> GO_MODULES = GoSeed.modules("""
+            module qits.wohlben.eu/qits-githost-goservice
+
+            require (
+            	github.com/jackc/pgx/v5 v5.13.0
+            	qits.wohlben.eu/qits-eventstream-golib v0.20261204.201138
+            	qits.wohlben.eu/qits-integrations-golib v0.20261205.92344
+            )
+            """);
+
+    /**
+     * The Go git host's real Dockerfile: its download RUN is replaced by one that points the
+     * platform's modules at the volume and asks proxy.golang.org for the rest, and its build RUN
+     * gets the volume and the same edit, because {@code COPY . .} puts the committed go.mod back.
+     */
+    @Test
+    void theGoGitHostResolvesThePlatformsModulesFromTheVolume() {
+        String origin = "qits-githost-goservice/docker/Dockerfile";
+        String seed = SeedDockerfile.localGo(SeedDockerfile.rewrite(
+                fixture("qits-githost-goservice.Dockerfile")), origin, GO_MODULES);
+        String edit = "go mod edit"
+                + " -replace=qits.wohlben.eu/qits-eventstream-golib="
+                + "/qits-m2/go/qits-eventstream-golib@2026.1204.201138"
+                + " -replace=qits.wohlben.eu/qits-integrations-golib="
+                + "/qits-m2/go/qits-integrations-golib@2026.1205.92344";
+
+        assertThat(buildLines(seed)).noneMatch(line -> line.contains("registry.qits.")
+                || line.contains("mirror.qits."));
+        assertThat(seed).contains("FROM docker.io/library/golang:")
+                .contains("FROM registry.access.redhat.com/ubi9/ubi-minimal:");
+        assertThat(count(seed, "--mount=type=bind,from=qits-m2,target=/qits-m2")).isEqualTo(2);
+        assertThat(count(seed, edit)).isEqualTo(2);
+        assertThat(seed).contains("GOPROXY=https://proxy.golang.org,off go mod download")
+                .contains(edit + " && \\\n    GOPROXY=off go build")
+                .doesNotContain("qits-netrc");
+        // Everything else of the file is as committed.
+        assertThat(seed).contains("COPY go.mod go.sum ./").contains("COPY . .")
+                .contains("microdnf install");
+    }
+
+    /** A Go Dockerfile that downloads nothing is a shape the rewrite does not know. */
+    @Test
+    void aGoDockerfileWithoutADownloadIsRefused() {
+        assertThatThrownBy(() -> SeedDockerfile.localGo("""
+                FROM golang:1 AS build
+                RUN go build -o /out/x .
+                """, "x/docker/Dockerfile", GO_MODULES))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("go mod download");
+    }
+
     /** Every line a build would execute or fetch from, comments left out. */
     private static List<String> buildLines(String dockerfile) {
         return dockerfile.lines().filter(line -> !line.strip().startsWith("#")).toList();

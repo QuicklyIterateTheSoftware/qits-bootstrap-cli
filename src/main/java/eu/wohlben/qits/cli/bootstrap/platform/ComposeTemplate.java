@@ -156,10 +156,10 @@ public final class ComposeTemplate {
               # images have no mount point left to give it. Where /data holds files as well, the volume
               # stays and only the datasource left it.
               #
-              # THE BYTE PLANE HAS NO VOLUME AT ALL, and it used to have three. All three stores keep
-              # their blob bytes in postgres now — qits-artifacts in qits_artifacts,
-              # qits-mirror in qits_platform_mirror, qits-githost in qits_githost — so all
-              # three are stateless containers with nothing to mount. What each one stores is
+              # TWO OF THE BYTE PLANE'S THREE HAVE NO VOLUME. qits-artifacts and qits-mirror keep
+              # their blob bytes in postgres (qits_artifacts, qits_platform_mirror), so both are
+              # stateless containers with nothing to mount. qits-githost kept its packs there too
+              # until the Go service (qits-3155), which stores bare repositories on a volume. What each one stores is
               # unchanged: the platform's OWN packages (npm, maven, OCI, the daemon binaries, the docs
               # bundles), what the caches pulled from upstream, and the repositories as packs and
               # reftables — a git repository on this platform was never a directory anywhere, and now
@@ -183,6 +183,7 @@ public final class ComposeTemplate {
                 name: qits-oci-postgresql-data
               # Each one holds FILES that no database replaced: qits-projects' git mirrors and the
               # credentials beside them, qits-workspaces' per-repository trees, qits-stt's models.
+              # qits-githost's repositories joined them with the Go service (qits-3155).
               #
               # qits-projects' and qits-workspaces' are ALSO mounted by seed services below, and each
               # is the same volume the deployed container gets: the seed clones mirrors into it,
@@ -192,6 +193,10 @@ public final class ComposeTemplate {
                 name: qits-projects-data
               qits-workspaces-data:
                 name: qits-workspaces-data
+              # qits-githost's repositories (qits-3155): bare repositories on disk, named by the Go
+              # service's own deployments.yml.
+              ${GITHOST_VOLUME}:
+                name: ${GITHOST_VOLUME}
               qits-stt-data:
                 name: qits-stt-data${LETSENCRYPT_VOLUME}
 
@@ -720,9 +725,9 @@ public final class ComposeTemplate {
                     condition: any
                     delay: 5s
 
-              # THE GIT HOST. A service of its own since the byte-plane split: a repository was never an
-              # artifact, it only shared the storage — packs, pack indexes and reftables are ordinary
-              # content-addressed blobs, which is why this service needs a store and not a directory.
+              # THE GIT HOST: qits-githost-goservice, the Go service, since qits-3155. It keeps every
+              # repository as a plain bare repository on a volume and serves it with git http-backend;
+              # its database holds only metadata (the name index, protection overrides, line counts).
               #
               # An ENVIRONMENT service, because every one of its consumers already was one: qits-ci,
               # qits-projects, qits-workspaces, the daemons and the workspace containers.
@@ -731,12 +736,9 @@ public final class ComposeTemplate {
               # repository nothing hosts, and every repository this platform has is created here minutes
               # from now.
               #
-              # NO PUBLISHED PORT, and the host-side git door stayed open: it is
-              # https://githost.qits.<domain>/git/<projectId>/<repo>.git through the edge. A person clones and pushes from the workstation, which is not on qits-net, and
-              # the url has moved three times — localhost:8081/artifacts/git/<repo> while
-              # the routes lived in the store, then a port of its own after the split, then a name,
-              # and now the project-scoped pair. /git/<repoId> is the STORAGE scheme underneath it,
-              # qits-projects' internal address for the same bare, and no person ever holds one.
+              # NO PUBLISHED PORT: people reach it as https://githost.qits.<domain>/git/<projectId>/<repo>.git
+              # through the edge. /git/<repoId> is the STORAGE scheme underneath it, qits-projects'
+              # internal address for the same bare, and no person ever holds one.
               #
               # EVERY METHOD NEEDS A BEARER HERE, reads included: this is not a registry and there is
               # no anonymous half. `curl -u <client>:<secret> .../token`, then git with the header —
@@ -747,64 +749,60 @@ public final class ComposeTemplate {
               ${ENV_NAME}-qits-githost:
                 image: qits/githost:latest
                 environment:
-                  # TWO STORES, TWO TRIPLES, the same shape ci's block carries and for the same reason:
-                  # this service's own pack catalog and the outbox of the eventstream library are two
-                  # Flyway lineages and cannot share one database. The library reads the `eventstream`
-                  # name in its own shipped defaults, so that spelling is not a choice made here.
+                  # TWO STORES, TWO TRIPLES: the metadata and the outbox of the eventstream library are
+                  # two migration lineages and cannot share one database. Their NAMES are the Go
+                  # service's own deployments.yml's (SeedPhases.githostDeclaration), so the deployer
+                  # hands the release the same two databases this container migrated.
                   #
                   # SPELLED HERE, AND ONLY HERE: the seed stack starts this container before any deployer
-                  # exists. Later deployments are handed the same six by qits-platform-deployments from
-                  # `resources: postgresql:db, postgresql:eventstream:qits_githost_eventstream`.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_githost
-                  QITS_RESOURCE_DB_USERNAME: qits_githost
+                  # exists. Later deployments are handed the same six from its `resources:` line.
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/${GITHOST_DATABASE}
+                  QITS_RESOURCE_DB_USERNAME: ${GITHOST_DATABASE}
                   QITS_RESOURCE_DB_PASSWORD: "${PG_GITHOST_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_githost_eventstream
-                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_githost_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/${GITHOST_EVENTSTREAM_DATABASE}
+                  QITS_RESOURCE_EVENTSTREAM_USERNAME: ${GITHOST_EVENTSTREAM_DATABASE}
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_GITHOST_EVENTSTREAM_PASSWORD}"
-                  # WHERE THE REPOSITORIES LIVE: the first of those two databases, and nowhere else.
-                  # Packs, pack indexes and reftables are rows in qits_githost, so there is no blobs
-                  # directory to spell and no volume to mount — this container is stateless like the
-                  # other two byte services.
+                  # ITS OWN IDP CLIENT, as the resource triple. The Go service refuses to start without
+                  # it: it mints the bearer for its events from this client and finds the issuer
+                  # through the url. See the edge's block for why a credential this program creates is
+                  # spelled the way the deployer will inject it.
+                  QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_GITHOST}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_GITHOST}"
+                  # WHERE THE REPOSITORIES LIVE: the volume below, at the path the image owns.
+                  QITS_GITHOST_DATA_DIR: ${GITHOST_DATA_PATH}
                   # WHAT A PUSH BECOMES. SCMPublishCommit, SCMPublishTag and the two deletes go through
                   # the eventstream outbox to the bus, where qits-ci's durable listener turns a commit
-                  # into a run and qits-projects' turns it into a backup. It REPLACES the post-receive
-                  # HTTP fan-out, which retried in memory for three minutes and then lost the event —
-                  # twice on this platform, both times during a consumer's redeploy. Stated rather than
-                  # left to the jar's shipped qits-events:8080, which the bus's move to the platform
-                  # plane finally made a resolvable name: the value follows the wire alias, so the
-                  # repository rename ahead of us moves this line with it.
+                  # into a run and qits-projects' turns it into a backup. Stated rather than derived
+                  # from the domain, because the bus's public name is not served yet.
                   QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
                   # WHAT TURNS /git/:projectId/:repoName INTO A REPOSITORY, AND NO VARIABLE SPELLS IT.
-                  # The git host keeps (projectId, repoName) -> repository in its own database now;
-                  # qits-projects states it there with PUT /git/{repoId}/names after every name
-                  # change (create, adopt, rename, alias) and reconciles the whole table every five
-                  # minutes, so there is nothing to configure on this side. The public url serves as
-                  # soon as qits-projects has registered (adopted) the repository — normally within
-                  # that same call — and qits-projects is a seed service since 2026-08-21, which is
-                  # what lets every push of this boot be name-addressed.
-                  # NO qits.githost.storage-client HERE, AND THE ABSENCE IS THE STAGING.
-                  # Set, that key closes /git/<repoId> to qits-projects' client and to nothing else —
-                  # which is right for the platform this run leaves behind and impossible for the run
-                  # itself. The bootstrap CREATES every repository on this seed service, over that
-                  # exact scheme, with its own credential, and that credential is the BOOTSTRAP's —
-                  # never qits-projects'. Seeding qits-projects did not change it: what the guard
-                  # demands is one client's self-role, and the party creating the bares holds a
-                  # different one. So the seed serves the compat arm and the guard arrives with the
-                  # git host's OWN deployment, which leaves the guard at the image's default, by which
-                  # time `git-repos` has given every repository a name and this run addresses nothing
-                  # else.
+                  # The git host keeps (projectId, repoName) -> repository in its own database;
+                  # qits-projects states it there with PUT /git/{repoId}/names after every name change
+                  # and reconciles the whole table every five minutes. qits-projects is a seed service,
+                  # which is what lets every push of this boot be name-addressed.
+                  #
+                  # THE STORAGE SCHEME /git/<repoId> belongs to qits-projects' client, and the Go
+                  # service has no open arm: it refuses to start without a storage client. The
+                  # bootstrap creates every bare over that scheme all the same, because its own token
+                  # holds qits:system, which the Go service admits to every API (owner ruling).
+                  QITS_GITHOST_STORAGE_CLIENT: ${ALIAS_PROJECTS}
                   # NO QITS_BOOTSTRAP_INGRESS_GIT_*: the bootstrap ingress serves the progress page
                   # alone, so the git host's /bootstrap-git route keeps its shipped default — off.
-                  # The default branch's escape hatch: a push carrying -o qits.token=<this> is let through
-                  # even when protection is on. Unset would mean no value matches and nothing overrides —
-                  # which is the shipped default, and which this bootstrap cannot live with (it pushes
-                  # main many times before a release endpoint exists to go through).
+                  # The default branch's escape hatch: a qits:system push carrying -o qits.token=<this>
+                  # is let through even when protection is on. Unset, no value matches — which this
+                  # bootstrap cannot live with (it pushes main many times before a release endpoint
+                  # exists to go through).
                   QITS_REPOSITORIES_GIT_PUSH_TOKEN: "${PUSH_TOKEN}"
                   # Protection stays ON: the bootstrap's own pushes carry the token above, and a rerun
-                  # that silently disarmed the seatbelt would be the quiet failure. The service ships it
-                  # FALSE, because it is the git host that serves its own redeploy.
+                  # that silently disarmed the seatbelt would be the quiet failure.
                   QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH: "true"
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
+                # THE SAME VOLUME THE DEPLOYED CONTAINER GETS: <application>-<name> from the Go
+                # service's `volumes: private:<name>:<path>`. The repositories are files on it, so a
+                # cutover onto another volume would start the release with none.
+                volumes:
+                  - ${GITHOST_VOLUME}:${GITHOST_DATA_PATH}
                 # Private, so on qits-private as well — see qits-idp's block above.
                 ${SEED_NETWORKS_GITHOST}
                 deploy:

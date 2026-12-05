@@ -213,6 +213,78 @@ public final class SeedDockerfile {
     }
 
     /**
+     * Where a Go seed build fetches third-party modules: proxy.golang.org itself, the upstream
+     * qits-mirror caches, as Maven Central is for a Maven seed build. {@code off} after it, as in
+     * the committed Dockerfiles: nothing else is asked.
+     */
+    static final String UPSTREAM_GOPROXY = "https://proxy.golang.org,off";
+
+    /** A Go command that builds, and so resolves modules. */
+    private static final Pattern GO_BUILD = Pattern.compile("\\bgo\\s+(build|install|vet|test|generate|list|run)\\b");
+
+    /**
+     * <b>A Go seed image's build, with the platform's modules out of the qits-maven-seed volume</b>
+     * (qits-3155). See {@link GoSeed} for why a module is replaced by its source rather than fetched.
+     * <p>
+     * The {@code RUN} that downloads the modules is replaced whole. What it does in the committed
+     * file is turn the build's credential into a netrc and fetch through the two platform hosts; a
+     * seed build has neither a credential nor the hosts. The replacement points every platform
+     * module at its directory in the volume with {@code go mod edit -replace} and downloads the
+     * rest from proxy.golang.org. Every later {@code RUN} that runs a Go build gets the volume and
+     * the same edit again, because {@code COPY . .} puts the committed {@code go.mod} back.
+     *
+     * @param modules what {@link GoSeed#modules} found in the repository's {@code go.mod}
+     * @param origin  what to name in a refusal — the Dockerfile's path
+     * @throws IllegalStateException when no {@code RUN} runs {@code go mod download}, when a Go
+     *                               build {@code RUN} is in exec form, or when a platform host is
+     *                               still reached afterwards
+     */
+    public static String localGo(String dockerfile, String origin, List<GoSeed.Module> modules) {
+        StringBuilder edit = new StringBuilder();
+        for (GoSeed.Module module : modules) {
+            edit.append(edit.isEmpty() ? "go mod edit" : "").append(" -replace=")
+                    .append(module.path()).append('=').append(module.seen(SEED_M2_TARGET));
+        }
+        List<String> out = new ArrayList<>();
+        int downloads = 0;
+        for (String instruction : instructions(dockerfile)) {
+            if (!isInstruction(instruction, "RUN")) {
+                out.add(instruction);
+                continue;
+            }
+            int at = keywordAt(instruction);
+            int run = at + "RUN".length();
+            if (instruction.contains("go mod download")) {
+                out.add(instruction.substring(0, at) + "RUN " + SEED_M2_MOUNT + " \\\n"
+                        + "    set -eu; \\\n"
+                        + (edit.isEmpty() ? "" : "    " + edit + "; \\\n")
+                        + "    GOPROXY=" + UPSTREAM_GOPROXY + " go mod download\n");
+                downloads++;
+            } else if (GO_BUILD.matcher(instruction.substring(run)).find()) {
+                if (instruction.substring(run).strip().startsWith("[")) {
+                    throw new IllegalStateException(origin + " runs a Go build in exec form ("
+                            + instruction.strip() + "), which the seed rewrite cannot prefix with "
+                            + "its go mod edit. Teach SeedDockerfile.localGo about it");
+                }
+                out.add(edit.isEmpty() ? instruction
+                        : instruction.substring(0, run) + " " + SEED_M2_MOUNT + " \\\n    " + edit
+                                + " && \\\n   " + instruction.substring(run));
+            } else {
+                out.add(instruction);
+            }
+        }
+        if (downloads == 0) {
+            throw new IllegalStateException(origin + " has no RUN that runs `go mod download`, so "
+                    + "the seed build cannot point the platform's Go modules at the qits-maven-seed "
+                    + "volume. The Dockerfile changed shape: teach SeedDockerfile.localGo the new one "
+                    + "rather than let the build fetch them from the live registry");
+        }
+        String result = String.join("", out);
+        refuseServers(result, origin);
+        return result;
+    }
+
+    /**
      * <b>The musl builder's two {@code ADD $<NAME>_URL <dest>}, as copies out of the local file
      * repository.</b>
      * <p>

@@ -6,6 +6,7 @@ import eu.wohlben.qits.cli.bootstrap.ingress.BootstrapIngressMode;
 import eu.wohlben.qits.cli.bootstrap.engine.PhaseContext;
 import eu.wohlben.qits.cli.bootstrap.engine.PhaseSkipped;
 import eu.wohlben.qits.cli.bootstrap.platform.MuslToolchain;
+import eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration;
 import eu.wohlben.qits.cli.bootstrap.platform.PlatformModel;
 import eu.wohlben.qits.cli.bootstrap.proc.RunLog;
 import eu.wohlben.qits.cli.bootstrap.proc.ScriptedRunner;
@@ -169,6 +170,40 @@ class SeedPhasesTest {
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("joining qits-private failed");
+    }
+
+    /**
+     * A boot whose sources hold the Go git host's deployments.yml, which {@code tokens()} reads
+     * the seed git host's storage from (qits-3155).
+     */
+    private Boot withGithostCheckout(Boot boot) {
+        try {
+            boot.state.srcDir = temp.resolve("src");
+            Path file = boot.state.repoDir("githost").resolve(GithostDeclaration.PATH);
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Files.writeString(file, "application: qits-githost\n"
+                    + "resources: postgresql:db, postgresql:eventstream:qits_githost_go_eventstream,"
+                    + " idp:client\nvolumes: private:data:/data\n");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return boot;
+    }
+
+    /** The seed git host is started on the storage its own deployments.yml names (qits-3155). */
+    @Test
+    void theSeedGitHostTakesItsStorageFromItsDeclaration() {
+        Boot boot = new Boot(TestConfig.from(Map.of("QITS_ENV_NAME", "prod",
+                "QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7")),
+                new RunLog(temp.resolve("run.log")));
+        boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
+
+        Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
+
+        assertThat(tokens).containsEntry("GITHOST_DATABASE", "qits_githost")
+                .containsEntry("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_go_eventstream")
+                .containsEntry("GITHOST_VOLUME", "qits-githost-data")
+                .containsEntry("GITHOST_DATA_PATH", "/data");
     }
 
     // --- which source one repository is built from ------------------------------------------------
@@ -1252,11 +1287,15 @@ class SeedPhasesTest {
                 .contains("  qits-bom:2:pom (import, pom.xml)");
     }
 
-    /** Only the seed images that are Maven builds are checked: the database image is a FROM line. */
+    /**
+     * Only the seed images that are Maven builds are checked: the database image is a FROM line,
+     * and the git host a Go build (qits-3155).
+     */
     @Test
-    void theMavenSeedImagesAreTheCoreLessTheDatabase() {
+    void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
         assertThat(SeedPhases.mavenSeedImages()).containsExactlyElementsOf(
-                PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql")).toList());
+                PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
+                        .filter(name -> !name.equals("githost")).toList());
     }
 
     /**
@@ -1572,7 +1611,7 @@ class SeedPhasesTest {
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
         boot.state.serviceClientSecrets.put(PlatformModel.application("edge"), "s3cr3t");
 
-        Map<String, String> tokens = new SeedPhases(boot).tokens();
+        Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
         assertThat(tokens).containsEntry("IDP_CLIENT_SECRET_EDGE", "s3cr3t");
         // And the id beside it is the WIRE ALIAS, which the model already answers: there is no
@@ -1606,7 +1645,7 @@ class SeedPhasesTest {
                 new RunLog(temp.resolve("run.log")));
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
 
-        Map<String, String> tokens = new SeedPhases(boot).tokens();
+        Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
         // The BARE domain. Not a door, not an origin, not an authority with a port: the
         // derivations are the consuming services' and each needs the unqualified value. The
@@ -1632,7 +1671,7 @@ class SeedPhasesTest {
                 new RunLog(temp.resolve("run.log")));
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
 
-        Map<String, String> tokens = new SeedPhases(boot).tokens();
+        Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
         assertThat(tokens.get("EDGE_SEED_TLS_PORTS")).contains("published: 443")
                 .contains("target: 8443").contains("mode: host");

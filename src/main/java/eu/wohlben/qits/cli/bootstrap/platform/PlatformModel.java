@@ -249,12 +249,16 @@ public final class PlatformModel {
      *   <li>{@code qits-platform-access-monorepo} is a pact consumer too, and the producer of
      *       {@code qits-platform-access-cli-binary}, which qits-ci COMPILES against (the pin of the
      *       {@code qits} binary its release steps download).
+     *   <li>{@code qits-githost-service}, the Java git host, model name {@code githost-java}
+     *       (qits-3155). The Go service replaced it as the git host, but consumers may still pin
+     *       the golden masters it released ({@code qits-githost-golden-masters}), so it is read for
+     *       those and never hosted, deployed or replayed.
      * </ul>
      * Kept out of the platform's repositories on purpose: those get a git-host repository,
      * a main push and an inventory row, and none of these is this platform's to host.
      */
     public static final List<String> READ_ONLY_REPOS =
-            List.of("bootstrap-cli", "landing-app", "platform-access-monorepo");
+            List.of("bootstrap-cli", "landing-app", "platform-access-monorepo", "githost-java");
 
     /**
      * The model name of a repository, by its repository name — {@link #nameOf} for the pipeline's
@@ -333,6 +337,27 @@ public final class PlatformModel {
      * be a literal in {@code SeedPhases.seedImage}, where the first repository that spelled it
      * differently would have failed with "no such file" minutes into a run.
      */
+    /**
+     * <b>The seed images whose build is a Go build</b> (qits-3155): their Dockerfile resolves Go
+     * modules, not jars, so the seed points them at {@code GoSeed}'s sources rather than at the
+     * Maven file repository, and no pom of theirs is read.
+     */
+    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of("githost");
+
+    /**
+     * <b>The repository that released a provider's golden masters before this one did</b>, or
+     * null. {@code githost}'s are {@code githost-java}'s (the Java git host) up to the Go
+     * service's cutover (qits-3155), and a consumer may still pin a version from then.
+     */
+    public static String earlierProvider(String name) {
+        return "githost".equals(name) ? "githost-java" : null;
+    }
+
+    /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
+    public static boolean goSeedImage(String name) {
+        return GO_SEED_IMAGES.contains(name);
+    }
+
     public static String dockerfilePath(String name) {
         return switch (name) {
             case "oci-postgresql" -> "Dockerfile";
@@ -449,7 +474,11 @@ public final class PlatformModel {
             Map.entry("ci", "qits-ci-service"),
             Map.entry("containers", "qits-containers-service"),
             Map.entry("docs", "qits-docs-service"),
-            Map.entry("githost", "qits-githost-service"),
+            // THE GIT HOST IS THE GO SERVICE (qits-3155). A cold boot builds, seeds and deploys
+            // qits-githost-goservice as qits-githost. The Java githost it replaced is read for one
+            // thing only, the golden masters it released, under the next name.
+            Map.entry("githost", "qits-githost-goservice"),
+            Map.entry("githost-java", "qits-githost-service"),
             Map.entry("observability", "qits-observability-service"),
             Map.entry("projects", "qits-projects-service"),
             Map.entry("stt", "qits-stt-service"),
@@ -911,8 +940,13 @@ public final class PlatformModel {
      * nothing to do for it. This list is only for the applications that speak to a peer, or BECOME
      * the deployer, before any deployer-managed creation path could answer for them.
      */
+    /*
+     * qits-githost joined on 2026-12-05 (qits-3155) with the Go service: it refuses to start without
+     * its QITS_RESOURCE_IDP_* triple, which it mints the bearer for its events from.
+     */
     public static final List<String> SEED_IDP_CLIENT_APPS =
-            List.of("projects", "ci", "containers", "deployments", "edge", "system", "workspaces");
+            List.of("projects", "ci", "containers", "deployments", "edge", "system", "workspaces",
+                    "githost");
 
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is

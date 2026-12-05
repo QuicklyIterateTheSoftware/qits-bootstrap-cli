@@ -37,7 +37,7 @@ class PlatformModelTest {
                 .isEqualTo("libs/qits-registries-javalib");
         assertThat(PlatformModel.repoPath("mirror"))
                 .isEqualTo("services/qits-mirror-service");
-        assertThat(PlatformModel.repoPath("githost")).isEqualTo("services/qits-githost-service");
+        assertThat(PlatformModel.repoPath("githost")).isEqualTo("services/qits-githost-goservice");
         assertThat(PlatformModel.repoPath("docs")).isEqualTo("services/qits-docs-service");
         // The container orchestrator: a service, so services/ and docker/Dockerfile, and its wire
         // alias carries the tier — one orchestrator per tier, holding that host's socket.
@@ -262,7 +262,9 @@ class PlatformModelTest {
         expected.put("ci", "qits-ci-service");
         expected.put("containers", "qits-containers-service");
         expected.put("docs", "qits-docs-service");
-        expected.put("githost", "qits-githost-service");
+        // The Go service since qits-3155; the Java one is read for its events jar alone.
+        expected.put("githost", "qits-githost-goservice");
+        assertThat(PlatformModel.repo("githost-java")).isEqualTo("qits-githost-service");
         expected.put("observability", "qits-observability-service");
         expected.put("projects", "qits-projects-service");
         expected.put("stt", "qits-stt-service");
@@ -331,7 +333,7 @@ class PlatformModelTest {
         assertThat(ESTATE.repos())
                 .filteredOn(name -> !name.equals(OUT_OF_GRAMMAR))
                 .allSatisfy(name -> assertThat(PlatformModel.repo(name)).as(name)
-                        .matches(".*-(service|frontend|daemon|oci|cli|javalib|jslib)$"));
+                        .matches(".*-(service|goservice|frontend|daemon|oci|cli|javalib|jslib)$"));
         // And the spellings the renames replaced are gone: a name that resolves to no repository on
         // the git host creates one, pushes to it, and waits an hour for a build nobody asked for.
         assertThat(ESTATE.repos().stream().map(PlatformModel::repo))
@@ -984,22 +986,22 @@ class PlatformModelTest {
                 .map(app -> PlatformModel.wireAlias(app, "prod")).toList())
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
                         "prod-qits-deployments", "prod-qits-edge", "prod-qits-system",
-                        "prod-qits-workspaces");
+                        "prod-qits-workspaces", "prod-qits-githost");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
-                        "preprod-qits-edge", "preprod-qits-system", "preprod-qits-workspaces");
+                        "preprod-qits-edge", "preprod-qits-system", "preprod-qits-workspaces",
+                        "preprod-qits-githost");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
         // placeholder cannot be spelled with an environment name the template does not know yet.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
-                        "qits-edge", "qits-system", "qits-workspaces");
-        // The two other byte services hold no client at all: the mirror has no auth surface, and
-        // the git host validates and mints nothing.
-        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS)
-                .doesNotContain("mirror", "githost");
+                        "qits-edge", "qits-system", "qits-workspaces", "qits-githost");
+        // The mirror holds no client at all: it has no auth surface. The git host does since the
+        // Go service (qits-3155), which mints the bearer for its events from it.
+        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).doesNotContain("mirror");
     }
 
     /**
@@ -1187,7 +1189,8 @@ class PlatformModelTest {
     @Test
     void theReadOnlyRepositoriesAreClonedButNeverHosted() {
         assertThat(PlatformModel.READ_ONLY_REPOS)
-                .containsExactly("bootstrap-cli", "landing-app", "platform-access-monorepo");
+                .containsExactly("bootstrap-cli", "landing-app", "platform-access-monorepo",
+                        "githost-java");
         assertThat(ESTATE.sourceRepos()).containsAll(ESTATE.repos())
                 .containsAll(PlatformModel.READ_ONLY_REPOS);
         assertThat(ESTATE.repos()).doesNotContainAnyElementsOf(

@@ -59,6 +59,11 @@ class ComposeTemplateTest {
         // The idp derives its own issuer from QITS_DOMAIN now (qits-730); IDP_DIAL is still what
         // every consumer dials.
         values.put("IDP_DIAL", "http://" + ENV + "-qits-idp:8080/idp");
+        // The Go git host's storage, as its deployments.yml names it (qits-3155).
+        values.put("GITHOST_DATABASE", "qits_githost");
+        values.put("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_eventstream");
+        values.put("GITHOST_VOLUME", "qits-githost-data");
+        values.put("GITHOST_DATA_PATH", "/data");
         values.put("PUSH_TOKEN", "local-dev");
         values.put("MACHINE_REQUIRED", "true");
         values.put("DOCKER_GID", "988");
@@ -241,6 +246,8 @@ class ComposeTemplateTest {
         // qits-workspaces joined on 2026-10-30 (qits-889): its deployments.yml declares
         // idp:client, and every peer call it makes carries a bearer minted from it.
         byService.put(ENV + "-qits-workspaces", ENV + "-qits-workspaces");
+        // qits-githost joined with the Go service (qits-3155), which refuses to start without it.
+        byService.put(ENV + "-qits-githost", ENV + "-qits-githost");
         byService.forEach((service, client) -> assertThat(serviceBlock(compose, service))
                 .as("the idp client of %s", service)
                 .contains("QITS_RESOURCE_IDP_URL: " + issuer)
@@ -719,9 +726,9 @@ class ComposeTemplateTest {
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
                 .doesNotContain("volumes:");
 
-        // The git host: two databases, because the outbox is a lineage of its own — and the packs
-        // and reftables are rows in the first of them, so this container is stateless as well. It
-        // was the last blob store on a volume.
+        // The git host: two databases, because the outbox is a lineage of its own, and the
+        // repositories on a volume — the Go service keeps them as bare repositories on disk
+        // (qits-3155), on the volume its successor mounts too.
         assertThat(compose).contains("image: qits/githost:latest");
         assertThat(githost).doesNotContain("ports:")
                 .contains("QITS_RESOURCE_DB_URL: "
@@ -729,7 +736,8 @@ class ComposeTemplateTest {
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
                         + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_eventstream")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
-                .doesNotContain("volumes:")
+                .contains("QITS_GITHOST_DATA_DIR: /data")
+                .contains("- qits-githost-data:/data")
                 // A push is a durable event now, not an HTTP call to two consumers.
                 .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
                 .doesNotContain("QITS_CI_INTAKE_URL")
@@ -1353,11 +1361,11 @@ class ComposeTemplateTest {
                 .doesNotContain("qits-idp-data:")
                 .doesNotContain("qits-events-data:")
                 .doesNotContain("qits-deployments-data:")
-                // THE WHOLE BYTE PLANE. All three stores are databases now, so none of the three
-                // declares or mounts anything.
+                // TWO OF THE BYTE PLANE'S THREE. Their stores are databases, so neither declares or
+                // mounts anything. The Go git host keeps bare repositories on a volume (qits-3155).
                 .doesNotContain("qits-artifacts-data")
-                .doesNotContain("qits-mirror-data")
-                .doesNotContain("qits-githost-data");
+                .doesNotContain("qits-mirror-data");
+        assertThat(compose).contains("name: qits-githost-data");
         // What is left is FILES that no database replaced, plus the postgres those databases are in
         // — which is what proves the sweep took the byte plane and not every volume in the file.
         assertThat(compose).contains("qits-projects-data:")
@@ -1632,17 +1640,18 @@ class ComposeTemplateTest {
     // --- the identity seam: which side of the cutover each key is delivered on ---------------------
 
     /**
-     * <b>THE GUARD IS STAGED, and the staging IS the placement of one key.</b>
-     * {@code qits.githost.storage-client} closes {@code /git/<repoId>} to qits-projects' client and
-     * to nothing else — right for the platform the boot leaves behind, impossible for the boot
-     * itself, which creates every repository over that exact scheme with its own credential before
-     * qits-projects has been deployed to hold a client at all. So the SEED serves the compat arm and
-     * the guard arrives with the git host's own deployment.
+     * <b>THE GUARD IS ON FROM THE SEED.</b> {@code QITS_GITHOST_STORAGE_CLIENT} closes
+     * {@code /git/<repoId>} to qits-projects' client. The Java git host's seed left it open,
+     * because the boot creates every repository over that scheme with its own credential. The Go
+     * service has no open arm and admits {@code qits:system} to every API, which the bootstrap's
+     * token holds, so the seed names the same client the deployment does.
      */
     @Test
-    void theStorageClientGuardIsNotOnTheSeed() {
+    void theStorageClientGuardIsOnTheSeed() {
+        // The Go git host has no open arm (qits-3155): it refuses to start without a storage
+        // client, and the bootstrap's qits:system token opens the scheme all the same.
         assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-githost"))
-                .doesNotContain("QITS_GITHOST_STORAGE_CLIENT");
+                .contains("QITS_GITHOST_STORAGE_CLIENT: " + ENV + "-qits-projects");
         // And it names the projects service's own client id, which is the only one qits-idp ever
         // stamps clients/<that> into. Naming anything else would close the scheme to everybody.
         // That id is the wire alias, which is also what the seed block hands the service as its

@@ -18,6 +18,8 @@ import eu.wohlben.qits.cli.bootstrap.platform.ComposeTemplate;
 import eu.wohlben.qits.cli.bootstrap.platform.Docker;
 import eu.wohlben.qits.cli.bootstrap.platform.DomainTokens;
 import eu.wohlben.qits.cli.bootstrap.platform.Estate;
+import eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration;
+import eu.wohlben.qits.cli.bootstrap.platform.GoSeed;
 import eu.wohlben.qits.cli.bootstrap.platform.MavenPins;
 import eu.wohlben.qits.cli.bootstrap.platform.MuslToolchain;
 import eu.wohlben.qits.cli.bootstrap.platform.NpmSeed;
@@ -885,6 +887,10 @@ public class SeedPhases {
 
             Path dockerfilePath = repo.resolve(PlatformModel.dockerfilePath(name));
             String origin = PlatformModel.repo(name) + "/" + PlatformModel.dockerfilePath(name);
+            if (PlatformModel.goSeedImage(name)) {
+                goSeedImage(ctx, name, repo, dockerfilePath, origin);
+                return;
+            }
             // An image repository (qits-oci-postgresql) is its Dockerfile and nothing else; every
             // other seed image is a Quarkus service whose build RUN resolves the platform's jars.
             boolean imageRepository = "Dockerfile".equals(PlatformModel.dockerfilePath(name));
@@ -913,6 +919,84 @@ public class SeedPhases {
                     dockerfile, repo, List.of(), contexts, ctx::log);
             Boot.must(result, "build of qits/" + name + " failed");
         });
+    }
+
+    /**
+     * <b>A Go seed image</b> (qits-3155): the platform's Go modules out of the qits-maven-seed
+     * volume, at the releases the service's {@code go.mod} pins, and everything else from
+     * proxy.golang.org. See {@link GoSeed} and {@link SeedDockerfile#localGo}.
+     * <p>
+     * Each module's source is its repository's tree at that release — the tag, or its
+     * {@code release(<version>):} commit where the tag is gone — copied into
+     * {@code go/<repository>@<release>} of the volume. A pin this boot cannot find stops the phase,
+     * by name, before the build: a build against another version would not be the release's
+     * binary.
+     */
+    private void goSeedImage(PhaseContext ctx, String name, Path repo, Path dockerfilePath,
+                             String origin) throws IOException {
+        if ("githost".equals(name)) {
+            githostDeclaration().requireSeedApplication();
+        }
+        List<GoSeed.Module> modules = GoSeed.modules(
+                Files.readString(repo.resolve("go.mod"), StandardCharsets.UTF_8));
+        String dockerfile = SeedDockerfile.localGo(SeedDockerfile.read(dockerfilePath), origin,
+                modules);
+        if (!modules.isEmpty()) {
+            ctx.status("copying qits-" + name + "'s platform Go modules into " + SEED_REPO_VOLUME);
+            goSources(ctx, modules);
+        }
+        ctx.status("Go build of qits/" + name);
+        ProcessResult result = boot.docker.buildFromStdin("qits/" + name + ":latest", dockerfile,
+                repo, List.of(), Map.of(SeedDockerfile.SEED_M2_CONTEXT, SEED_REPO_VOLUME), ctx::log);
+        Boot.must(result, "build of qits/" + name + " failed");
+    }
+
+    /** Every module's release tree into {@link GoSeed#VOLUME_DIR} of the seed volume. */
+    private void goSources(PhaseContext ctx, List<GoSeed.Module> modules) {
+        Map<GoSeed.Module, String> refs = new LinkedHashMap<>();
+        StringBuilder script = new StringBuilder("set -eu\nmkdir -p /repo/" + GoSeed.VOLUME_DIR
+                + "\n");
+        java.util.Set<String> trees = new java.util.LinkedHashSet<>();
+        for (GoSeed.Module module : modules) {
+            String source = PlatformModel.sourceNameOf(module.repository());
+            if (source == null || !boot.state.sourceRepos().contains(source)) {
+                throw new IllegalStateException(module.path() + " " + module.version()
+                        + " is released from " + module.repository()
+                        + ", which this boot does not clone");
+            }
+            String ref = boot.git.releaseRef(boot.state.repoDir(source), module.release());
+            if (ref == null) {
+                throw new IllegalStateException(module.path() + " " + module.version() + " — "
+                        + module.repository() + " has neither the tag " + module.release()
+                        + " nor a release(" + module.release() + ") commit");
+            }
+            if (trees.add(module.tree())) {
+                refs.put(module, ref);
+                String staged = "/" + module.tree().replace('/', '-');
+                script.append("rm -rf /repo/").append(module.tree()).append("\ncp -a ")
+                        .append(staged).append(" /repo/").append(module.tree()).append("\n");
+            }
+        }
+        String cid = create(ctx, temporary("alpine:3").user("root").entrypoint("sh")
+                .volume(SEED_REPO_VOLUME + ":/repo").args("-c", script.toString()));
+        refs.forEach((module, ref) -> copyTag(ctx, PlatformModel.sourceNameOf(module.repository()),
+                ref, cid, "/" + module.tree().replace('/', '-')));
+        startAndReap(ctx, cid, "copying the Go module sources into " + SEED_REPO_VOLUME + " failed");
+    }
+
+    /**
+     * The Go git host's storage, as its checkout declares it — see {@link GithostDeclaration}.
+     * Read where it is used, from the tree the boot stands at, so it is never another ref's answer.
+     */
+    GithostDeclaration githostDeclaration() {
+        Path file = boot.state.repoDir("githost").resolve(GithostDeclaration.PATH);
+        try {
+            return GithostDeclaration.parse(Files.readString(file, StandardCharsets.UTF_8),
+                    PlatformModel.repo("githost"));
+        } catch (IOException e) {
+            throw new IllegalStateException("cannot read " + file
+                    + ": the seed git host is started with the storage it declares", e);
+        }
     }
 
     // --- the seed clients and the @qits packages they pin ----------------------------------------
@@ -1919,11 +2003,13 @@ public class SeedPhases {
 
     /**
      * The seed images whose build is a Maven build: every {@link PlatformModel#CORE} entry but an
-     * image repository, which is its Dockerfile and nothing else.
+     * image repository, which is its Dockerfile and nothing else, and a Go service.
      */
     static List<String> mavenSeedImages() {
         return PlatformModel.CORE.stream()
                 .filter(name -> !"Dockerfile".equals(PlatformModel.dockerfilePath(name)))
+                // A Go build has no pom (qits-3155).
+                .filter(name -> !PlatformModel.goSeedImage(name))
                 .toList();
     }
 
@@ -2041,9 +2127,24 @@ public class SeedPhases {
                         + " is no repository this boot clones, so it is not packed");
                 return;
             }
-            Path repo = boot.state.repoDir(source);
             for (String version : versions) {
+                String from = source;
+                Path repo = boot.state.repoDir(source);
                 String ref = boot.git.releaseRef(repo, version);
+                // A golden-masters version the Go git host never released is a Java one
+                // (qits-3155): its consumers may still pin qits-githost-golden-masters from before
+                // the cutover, and the Java repository is read for exactly that.
+                String earlier = pacts ? null : PlatformModel.earlierProvider(source);
+                if (ref == null && earlier != null
+                        && boot.estate().sourceRepos().contains(earlier)) {
+                    Path earlierRepo = boot.state.repoDir(earlier);
+                    String earlierRef = boot.git.releaseRef(earlierRepo, version);
+                    if (earlierRef != null) {
+                        from = earlier;
+                        repo = earlierRepo;
+                        ref = earlierRef;
+                    }
+                }
                 if (ref == null) {
                     ctx.warn(artifactId + " " + version + " — " + PlatformModel.repo(source)
                             + " has neither the tag nor a release(" + version + ") commit, so it"
@@ -2061,7 +2162,7 @@ public class SeedPhases {
                         ? contractApplication(boot.git.fileAt(repo, ref, RELEASE_YML), parties[0])
                                 + " pacts with " + parties[1] + " (contracts)"
                         : PlatformModel.application(app) + " golden masters (contracts)";
-                jars.add(new ContractJar(artifactId, version, source, ref,
+                jars.add(new ContractJar(artifactId, version, from, ref,
                         pacts ? parties[1] : null, description));
             }
         });
@@ -2562,6 +2663,12 @@ public class SeedPhases {
         }
         NpmSeed.jslibs(estate).forEach(pkg ->
                 built.put(NpmSeed.producer(pkg, estate), "@qits packages into " + NpmSeed.VOLUME));
+        // The Go libraries' sources, at the releases a Go seed image pins (qits-3155).
+        for (String name : estate.repos()) {
+            if (name.endsWith("-golib")) {
+                built.put(name, "Go module sources into " + SEED_REPO_VOLUME);
+            }
+        }
         built.put("oci", "the step images and qits/build-images/node-browser-base");
         built.put("ci-daemon", "the ci-daemon binary and qits-ci-daemon-protocol");
         built.put("system-runner-daemon", "qits/qits-system-runner and its protocol");
@@ -3481,9 +3588,11 @@ public class SeedPhases {
             events = registry.getOrDefault("qits_events", events);
             artifacts = registry.getOrDefault("qits_artifacts", artifacts);
             platformMirror = registry.getOrDefault("qits_platform_mirror", platformMirror);
-            githost = registry.getOrDefault("qits_githost", githost);
-            githostEventstream =
-                    registry.getOrDefault("qits_githost_eventstream", githostEventstream);
+            // The Go git host's two databases are named by its own deployments.yml (qits-3155).
+            GithostDeclaration githostStorage = githostDeclaration();
+            githost = registry.getOrDefault(githostStorage.database(), githost);
+            githostEventstream = registry.getOrDefault(githostStorage.eventstreamDatabase(),
+                    githostEventstream);
             projects = registry.getOrDefault("qits_projects", projects);
             epics = registry.getOrDefault("qits_epics", epics);
             projectsEventstream =
@@ -3608,8 +3717,9 @@ public class SeedPhases {
                 // records what it set. The CLI opens the door once and never touches it again.
                 provision(ctx, admin, "qits_artifacts", artifacts, false);
                 provision(ctx, admin, "qits_platform_mirror", platformMirror, false);
-                provision(ctx, admin, "qits_githost", githost, false);
-                provision(ctx, admin, "qits_githost_eventstream", githostEventstream, false);
+                provision(ctx, admin, githostStorage.database(), githost, false);
+                provision(ctx, admin, githostStorage.eventstreamDatabase(), githostEventstream,
+                        false);
                 // THE ALIAS TABLE'S OWNER, a seed service since 2026-08-21 and a THREE-database one
                 // — the only one here. Its own store, the epics store beside it and the eventstream
                 // outbox are three Flyway lineages, and its deployments.yml declares all three
@@ -4586,6 +4696,13 @@ public class SeedPhases {
         values.put("PG_EVENTS_PASSWORD", orEmpty(boot.state.pgEventsPassword));
         values.put("PG_ARTIFACTS_PASSWORD", orEmpty(boot.state.pgArtifactsPassword));
         values.put("PG_PLATFORM_MIRROR_PASSWORD", orEmpty(boot.state.pgPlatformMirrorPassword));
+        // THE GO GIT HOST'S STORAGE, as its own deployments.yml names it (qits-3155): the seed
+        // container has to use what the deployer hands its successor.
+        GithostDeclaration githost = githostDeclaration().requireSeedApplication();
+        values.put("GITHOST_DATABASE", githost.database());
+        values.put("GITHOST_EVENTSTREAM_DATABASE", githost.eventstreamDatabase());
+        values.put("GITHOST_VOLUME", githost.volume());
+        values.put("GITHOST_DATA_PATH", githost.dataPath());
         values.put("PG_GITHOST_PASSWORD", orEmpty(boot.state.pgGithostPassword));
         values.put("PG_GITHOST_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgGithostEventstreamPassword));

@@ -211,7 +211,7 @@ class PinnedVersionsTest {
     @Test
     void everyPinPropertyNamesARepositoryTheBootHas() {
         assertThat(PinnedVersions.PRODUCERS.values())
-                .allSatisfy(producer -> assertThat(EstateFixture.estate().repos())
+                .allSatisfy(producer -> assertThat(EstateFixture.estate().sourceRepos())
                         .contains(producer));
         // The six jars of one reactor, and the service repository that publishes a library module.
         // qits-githost-events is gone (qits-3182): no consumer pins it.
