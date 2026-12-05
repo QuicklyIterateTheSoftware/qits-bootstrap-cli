@@ -60,9 +60,9 @@ class ComposeTemplateTest {
         // every consumer dials.
         values.put("IDP_DIAL", "http://" + ENV + "-qits-idp:8080/idp");
         // The Go git host's storage, as its deployments.yml names it (qits-3155).
-        values.put("GITHOST_DATABASE", "qits_githost");
-        values.put("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_eventstream");
-        values.put("GITHOST_VOLUME", "qits-githost-data");
+        values.put("GITHOST_DATABASE", "qits_githost_goservice");
+        values.put("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_goservice_eventstream");
+        values.put("GITHOST_VOLUME", "qits-githost-goservice-data");
         values.put("GITHOST_DATA_PATH", "/data");
         values.put("PUSH_TOKEN", "local-dev");
         values.put("MACHINE_REQUIRED", "true");
@@ -247,7 +247,7 @@ class ComposeTemplateTest {
         // idp:client, and every peer call it makes carries a bearer minted from it.
         byService.put(ENV + "-qits-workspaces", ENV + "-qits-workspaces");
         // qits-githost joined with the Go service (qits-3155), which refuses to start without it.
-        byService.put(ENV + "-qits-githost", ENV + "-qits-githost");
+        byService.put(ENV + "-qits-githost-goservice", ENV + "-qits-githost-goservice");
         byService.forEach((service, client) -> assertThat(serviceBlock(compose, service))
                 .as("the idp client of %s", service)
                 .contains("QITS_RESOURCE_IDP_URL: " + issuer)
@@ -521,7 +521,7 @@ class ComposeTemplateTest {
         String compose = ComposeTemplate.compose(tokens());
 
         for (String service : List.of(ENV + "-qits-artifacts", ENV + "-qits-mirror",
-                ENV + "-qits-githost")) {
+                ENV + "-qits-githost-goservice")) {
             assertThat(serviceBlock(compose, service)).as("ports of %s", service)
                     .doesNotContain("ports:");
         }
@@ -697,7 +697,7 @@ class ComposeTemplateTest {
         String compose = ComposeTemplate.compose(tokens());
         String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
         String mirror = serviceBlock(compose, ENV + "-qits-mirror");
-        String githost = serviceBlock(compose, ENV + "-qits-githost");
+        String githost = serviceBlock(compose, ENV + "-qits-githost-goservice");
 
         // The hosted store, behind the edge like the other two: no port of its own since
         // unify-ingress. Its store is one database — metadata and blob bytes both — so the
@@ -729,15 +729,15 @@ class ComposeTemplateTest {
         // The git host: two databases, because the outbox is a lineage of its own, and the
         // repositories on a volume — the Go service keeps them as bare repositories on disk
         // (qits-3155), on the volume its successor mounts too.
-        assertThat(compose).contains("image: qits/githost:latest");
+        assertThat(compose).contains("image: qits/githost-goservice:latest");
         assertThat(githost).doesNotContain("ports:")
                 .contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_goservice")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_eventstream")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_goservice_eventstream")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
                 .contains("QITS_GITHOST_DATA_DIR: /data")
-                .contains("- qits-githost-data:/data")
+                .contains("- qits-githost-goservice-data:/data")
                 // A push is a durable event now, not an HTTP call to two consumers.
                 .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
                 .doesNotContain("QITS_CI_INTAKE_URL")
@@ -1041,7 +1041,7 @@ class ComposeTemplateTest {
     @Test
     void everyGitAddressIsTheGitHostsOwn() {
         String compose = ComposeTemplate.compose(tokens());
-        String host = "http://prod-qits-githost:8080";
+        String host = "http://prod-qits-githost-goservice:8080";
 
         // ci itself uses the direct bearer route; its untrusted step containers are told the git
         // host's PUBLIC name instead, composed by ci from QITS_DOMAIN — the internal step-address
@@ -1064,7 +1064,7 @@ class ComposeTemplateTest {
         String deployer = serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-deployments");
 
         for (String pair : List.of(
-                "QITS_PLATFORM_DEPLOYMENTS_GIT_HOST_URL: http://prod-qits-githost:8080",
+                "QITS_PLATFORM_DEPLOYMENTS_GIT_HOST_URL: http://prod-qits-githost-goservice:8080",
                 "QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH: \"true\"")) {
             assertThat(deployer).contains(pair);
         }
@@ -1365,7 +1365,7 @@ class ComposeTemplateTest {
                 // mounts anything. The Go git host keeps bare repositories on a volume (qits-3155).
                 .doesNotContain("qits-artifacts-data")
                 .doesNotContain("qits-mirror-data");
-        assertThat(compose).contains("name: qits-githost-data");
+        assertThat(compose).contains("name: qits-githost-goservice-data");
         // What is left is FILES that no database replaced, plus the postgres those databases are in
         // — which is what proves the sweep took the byte plane and not every volume in the file.
         assertThat(compose).contains("qits-projects-data:")
@@ -1465,7 +1465,7 @@ class ComposeTemplateTest {
         // this service refuses to open a socket to the git host without a bearer, so a seed on the
         // shipped client-enabled=false could create no wrapper and therefore no project.
         assertThat(block)
-                .contains("QITS_GITHOST_URL: http://" + ENV + "-qits-githost:8080")
+                .contains("QITS_GITHOST_URL: http://" + ENV + "-qits-githost-goservice:8080")
                 .contains("QITS_RESOURCE_IDP_URL: http://prod-qits-idp:8080/idp")
                 .contains("QITS_RESOURCE_IDP_CLIENT_ID: " + ENV + "-qits-projects")
                 .contains("QITS_RESOURCE_IDP_CLIENT_SECRET: \"secret-" + ENV
@@ -1650,7 +1650,7 @@ class ComposeTemplateTest {
     void theStorageClientGuardIsOnTheSeed() {
         // The Go git host has no open arm (qits-3155): it refuses to start without a storage
         // client, and the bootstrap's qits:system token opens the scheme all the same.
-        assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-githost"))
+        assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-githost-goservice"))
                 .contains("QITS_GITHOST_STORAGE_CLIENT: " + ENV + "-qits-projects");
         // And it names the projects service's own client id, which is the only one qits-idp ever
         // stamps clients/<that> into. Naming anything else would close the scheme to everybody.
@@ -1667,7 +1667,7 @@ class ComposeTemplateTest {
      */
     @Test
     void theNameResolverIsGoneFromTheSeedAndFromTheDeployment() {
-        assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-githost"))
+        assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-githost-goservice"))
                 .doesNotContain("QITS_PROJECTS_");
     }
 

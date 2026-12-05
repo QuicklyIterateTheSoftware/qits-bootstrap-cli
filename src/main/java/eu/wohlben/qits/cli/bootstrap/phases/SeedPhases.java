@@ -934,7 +934,7 @@ public class SeedPhases {
      */
     private void goSeedImage(PhaseContext ctx, String name, Path repo, Path dockerfilePath,
                              String origin) throws IOException {
-        if ("githost".equals(name)) {
+        if (PlatformModel.GITHOST.equals(name)) {
             githostDeclaration().requireSeedApplication();
         }
         List<GoSeed.Module> modules = GoSeed.modules(
@@ -989,10 +989,10 @@ public class SeedPhases {
      * Read where it is used, from the tree the boot stands at, so it is never another ref's answer.
      */
     GithostDeclaration githostDeclaration() {
-        Path file = boot.state.repoDir("githost").resolve(GithostDeclaration.PATH);
+        Path file = boot.state.repoDir(PlatformModel.GITHOST).resolve(GithostDeclaration.PATH);
         try {
             return GithostDeclaration.parse(Files.readString(file, StandardCharsets.UTF_8),
-                    PlatformModel.repo("githost"));
+                    PlatformModel.repo(PlatformModel.GITHOST));
         } catch (IOException e) {
             throw new IllegalStateException("cannot read " + file
                     + ": the seed git host is started with the storage it declares", e);
@@ -3371,7 +3371,9 @@ public class SeedPhases {
             "qits_ci", "qits_ci_eventstream",
             "qits_platform_idp", "qits_idp_eventstream", "qits_events",
             "qits_artifacts", "qits_platform_mirror",
-            "qits_githost", "qits_githost_eventstream",
+            // The Go git host's two, as its deployments.yml names them today; the seed reads the
+            // names from that file (githostDeclaration), so this line is the test's copy (qits-3155).
+            "qits_githost_goservice", "qits_githost_goservice_eventstream",
             "qits_projects", "qits_epics", "qits_projects_eventstream",
             "qits_containers", "qits_containers_eventstream",
             "qits_platform_edge", "qits_platform_edge_eventstream",

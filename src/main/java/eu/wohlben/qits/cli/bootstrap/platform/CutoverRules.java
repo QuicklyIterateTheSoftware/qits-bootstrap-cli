@@ -102,13 +102,13 @@ public final class CutoverRules {
                     "every image build and every dependency resolution after it goes through the"
                             + " mirror, so its cutover belongs before the services whose builds it"
                             + " feeds rather than in the middle of them."),
-            new Rule("artifacts", "githost",
+            new Rule("artifacts", PlatformModel.GITHOST,
                     "The byte plane's three sit together, and their order inside it is forced."
                             + " qits-githost comes after qits-artifacts"),
-            new Rule("githost", "ci",
+            new Rule(PlatformModel.GITHOST, "ci",
                     "qits-githost comes after qits-artifacts and before qits-ci, because ci reads"
                             + " pipeline config out of the git host and clones from it"),
-            new Rule("githost", "docs",
+            new Rule(PlatformModel.GITHOST, "docs",
                     "It goes after qits-githost rather than between the byte plane's three"),
             new Rule("artifacts", "docs",
                     "qits-docs comes AFTER qits-artifacts, because it reads from it."),
@@ -124,7 +124,7 @@ public final class CutoverRules {
             maintenance("projects"),
             maintenance("mirror"),
             maintenance("artifacts"),
-            maintenance("githost"),
+            maintenance(PlatformModel.GITHOST),
             maintenance("ci"),
             system("containers"),
             system("ci"),

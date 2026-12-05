@@ -565,7 +565,7 @@ public final class ComposeTemplate {
                   # deployer without this deploys nothing and says only "timeout". The address is the
                   # git host's own alias, never the edge: this is a trusted service-to-service read and
                   # the edge strips forwarded identity headers by design.
-                  QITS_PLATFORM_DEPLOYMENTS_GIT_HOST_URL: http://${ENV_NAME}-qits-githost:8080
+                  QITS_PLATFORM_DEPLOYMENTS_GIT_HOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
                   # THE ADMIN CREDENTIAL, and what makes this component a provisioner rather than only a
                   # consumer: it is what lets it create the role and the database of every application
                   # that declares one. It lives in the same trust domain as the docker socket beside it.
@@ -746,8 +746,8 @@ public final class ComposeTemplate {
               #
               # This bootstrap does not use any of it: every phase that pushes runs inside a container
               # that joined qits-net, so it dials the alias like every other member.
-              ${ENV_NAME}-qits-githost:
-                image: qits/githost:latest
+              ${ALIAS_GITHOST_GOSERVICE}:
+                image: qits/githost-goservice:latest
                 environment:
                   # TWO STORES, TWO TRIPLES: the metadata and the outbox of the eventstream library are
                   # two migration lineages and cannot share one database. Their NAMES are the Go
@@ -767,8 +767,8 @@ public final class ComposeTemplate {
                   # through the url. See the edge's block for why a credential this program creates is
                   # spelled the way the deployer will inject it.
                   QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
-                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_GITHOST}
-                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_GITHOST}"
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_GITHOST_GOSERVICE}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_GITHOST_GOSERVICE}"
                   # WHERE THE REPOSITORIES LIVE: the volume below, at the path the image owns.
                   QITS_GITHOST_DATA_DIR: ${GITHOST_DATA_PATH}
                   # WHAT A PUSH BECOMES. SCMPublishCommit, SCMPublishTag and the two deletes go through
@@ -804,7 +804,7 @@ public final class ComposeTemplate {
                 volumes:
                   - ${GITHOST_VOLUME}:${GITHOST_DATA_PATH}
                 # Private, so on qits-private as well — see qits-idp's block above.
-                ${SEED_NETWORKS_GITHOST}
+                ${SEED_NETWORKS_GITHOST_GOSERVICE}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -897,7 +897,7 @@ public final class ComposeTemplate {
                   QITS_PROJECTS_DATA_DIR: /data/mirrors
                   # The git host, scheme host and port with no path: this service appends
                   # /git/<repoId> itself, and it is the ONE caller allowed to speak that scheme.
-                  QITS_GITHOST_URL: http://${ENV_NAME}-qits-githost:8080
+                  QITS_GITHOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
                   # The same token the git host's hook checks: this service advances refs by
                   # pushing, and the default branch is protected here.
                   QITS_REPOSITORIES_GIT_PUSH_TOKEN: "${PUSH_TOKEN}"
@@ -969,7 +969,7 @@ public final class ComposeTemplate {
                   # storage scheme for one whose announcing push was id-addressed. It used to be
                   # /artifacts, because the routes lived inside the artifacts store; qits-githost
                   # serves /git at its own root and there is nothing in front of it.
-                  QITS_CI_GIT_HOST_URL: http://${ENV_NAME}-qits-githost:8080
+                  QITS_CI_GIT_HOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
                   # THE SAME CATALOGUE THE DEPLOYED ci READS, on the seed too — since 2026-09-05.
                   # The seed used to withhold this key, on the argument that qits-projects was
                   # deployed fourteen phases after this container and a configured catalogue REPLACES
@@ -1231,7 +1231,7 @@ public final class ComposeTemplate {
                   QITS_CONTAINERS_URL: http://${ENV_NAME}-qits-containers:8080
                   # It REFUSES TO START without this one.
                   QITS_PROJECTS_URL: http://${ENV_NAME}-qits-projects:8080
-                  QITS_GITHOST_URL: http://${ENV_NAME}-qits-githost:8080
+                  QITS_GITHOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
                   QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
                   # Its own name, for the daemons' control socket: `auto` is wrong in a container,
                   # silently.

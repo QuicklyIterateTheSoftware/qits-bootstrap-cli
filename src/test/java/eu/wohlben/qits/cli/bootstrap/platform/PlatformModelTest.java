@@ -37,7 +37,7 @@ class PlatformModelTest {
                 .isEqualTo("libs/qits-registries-javalib");
         assertThat(PlatformModel.repoPath("mirror"))
                 .isEqualTo("services/qits-mirror-service");
-        assertThat(PlatformModel.repoPath("githost")).isEqualTo("services/qits-githost-goservice");
+        assertThat(PlatformModel.repoPath(PlatformModel.GITHOST)).isEqualTo("services/qits-githost-goservice");
         assertThat(PlatformModel.repoPath("docs")).isEqualTo("services/qits-docs-service");
         // The container orchestrator: a service, so services/ and docker/Dockerfile, and its wire
         // alias carries the tier — one orchestrator per tier, holding that host's socket.
@@ -263,7 +263,7 @@ class PlatformModelTest {
         expected.put("containers", "qits-containers-service");
         expected.put("docs", "qits-docs-service");
         // The Go service since qits-3155; the Java one is read for its events jar alone.
-        expected.put("githost", "qits-githost-goservice");
+        expected.put("githost-goservice", "qits-githost-goservice");
         assertThat(PlatformModel.repo("githost-java")).isEqualTo("qits-githost-service");
         expected.put("observability", "qits-observability-service");
         expected.put("projects", "qits-projects-service");
@@ -403,7 +403,7 @@ class PlatformModelTest {
         // environment services, the caches stayed platform-scoped because one cache serves every
         // tier on the machine.
         assertThat(PlatformModel.wireAlias("artifacts", "prod")).isEqualTo("prod-qits-artifacts");
-        assertThat(PlatformModel.wireAlias("githost", "prod")).isEqualTo("prod-qits-githost");
+        assertThat(PlatformModel.wireAlias(PlatformModel.GITHOST, "prod")).isEqualTo("prod-qits-githost-goservice");
         assertThat(PlatformModel.wireAlias("docs", "prod")).isEqualTo("prod-qits-docs");
         assertThat(PlatformModel.wireAlias("mirror", "prod"))
                 .isEqualTo("prod-qits-mirror");
@@ -428,7 +428,7 @@ class PlatformModelTest {
     void everyDeployableIsAnOrdinaryServiceOfTheOneEnvironment() {
         assertThat(ESTATE.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects",
-                "workspaces", "events", "mirror", "artifacts", "githost", "docs",
+                "workspaces", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "edge", "deployments", "certificates");
         // qits-configuration was a deployable until its retirement (qits-765, qits-1396).
@@ -471,7 +471,7 @@ class PlatformModelTest {
         // certificate authority, built here like everything else but with no block in the
         // generated seed STACK — see PlatformModel.CORE's own javadoc.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
-                "edge", "mirror", "artifacts", "githost", "projects", "ci",
+                "edge", "mirror", "artifacts", "githost-goservice", "projects", "ci",
                 "containers", "deployments", "idp", "certificates", "events", "system",
                 "workspaces", "oci-postgresql");
         // Every seed service is also deployed through the pipeline afterwards, with ONE exception:
@@ -492,7 +492,7 @@ class PlatformModelTest {
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
                 "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-                "githost", "containers", "ci", "system", "edge");
+                "githost-goservice", "containers", "ci", "system", "edge");
         assertThat(PlatformModel.SEED_DEPLOYED).doesNotContain("deployments", "oci-postgresql");
     }
 
@@ -605,7 +605,7 @@ class PlatformModelTest {
     @Test
     void theGitHostIsNotSeededByModuleAndEveryOtherRepositoryWhole() {
         // qits-3182: no consumer pins qits-githost-events any more, so the seed skips it.
-        assertThat(PlatformModel.mavenModule("githost")).isEmpty();
+        assertThat(PlatformModel.mavenModule(PlatformModel.GITHOST)).isEmpty();
         // The orchestrator's one published LIBRARY, and not its service: consumers pin
         // qits-containers-client, and the service module is a native image nobody resolves. Since
         // qits-796 `core` is no longer a second one — it is an internal module of this reactor with
@@ -783,14 +783,14 @@ class PlatformModelTest {
         // The mirror before everything whose build resolves through it, and the git host between
         // the store and ci — ci reads pipeline config out of the git host and clones from it.
         deploysBefore("mirror", "artifacts", "every later build resolves through the mirror");
-        deploysBefore("artifacts", "githost", "the byte plane's build path");
-        deploysBefore("githost", "ci", "ci reads its pipeline config from githost and clones it");
+        deploysBefore("artifacts", PlatformModel.GITHOST, "the byte plane's build path");
+        deploysBefore(PlatformModel.GITHOST, "ci", "ci reads its pipeline config from githost and clones it");
         // ci runs every step as a container it asks qits-containers for.
         deploysBefore("containers", "ci", "ci's steps run as containers");
         // docs reads from qits-artifacts. (It also exports telemetry to qits-observability, as
         // every service does; that was observability first again, and is no rule.)
         deploysBefore("artifacts", "docs", "docs reads from artifacts");
-        deploysBefore("githost", "docs", "docs goes after githost");
+        deploysBefore(PlatformModel.GITHOST, "docs", "docs goes after githost");
         deploysBefore("docs", "containers", "docs before containers, whose place against ci is"
                 + " forced");
         // No adjacency is asserted: the byte plane's three and the containers-ci pair are
@@ -872,7 +872,7 @@ class PlatformModelTest {
      */
     @Test
     void theDependencyInventoryIsDeployedAfterEveryPeerItReads() {
-        deploysBefore(List.of("projects", "mirror", "artifacts", "githost", "ci"), "maintenance",
+        deploysBefore(List.of("projects", "mirror", "artifacts", PlatformModel.GITHOST, "ci"), "maintenance",
                 "its scheduler reads those five");
         deploysBefore("maintenance", "edge", "the edge's cutover takes the door away");
         // NOT A SEED SERVICE, and that is the whole difference from the orchestrator's rollout:
@@ -915,7 +915,7 @@ class PlatformModelTest {
         assertThat(ESTATE.deploys()).contains("maintenance");
         // The three peers it drives, at the aliases it dials them by — two tiers' and one bare.
         assertThat(PlatformModel.wireAlias("projects", "prod")).isEqualTo("prod-qits-projects");
-        assertThat(PlatformModel.wireAlias("githost", "prod")).isEqualTo("prod-qits-githost");
+        assertThat(PlatformModel.wireAlias(PlatformModel.GITHOST, "prod")).isEqualTo("prod-qits-githost-goservice");
         assertThat(PlatformModel.wireAlias("maintenance", "prod"))
                 .isEqualTo("prod-qits-maintenance");
     }
@@ -986,19 +986,19 @@ class PlatformModelTest {
                 .map(app -> PlatformModel.wireAlias(app, "prod")).toList())
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
                         "prod-qits-deployments", "prod-qits-edge", "prod-qits-system",
-                        "prod-qits-workspaces", "prod-qits-githost");
+                        "prod-qits-workspaces", "prod-qits-githost-goservice");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
                         "preprod-qits-edge", "preprod-qits-system", "preprod-qits-workspaces",
-                        "preprod-qits-githost");
+                        "preprod-qits-githost-goservice");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
         // placeholder cannot be spelled with an environment name the template does not know yet.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
-                        "qits-edge", "qits-system", "qits-workspaces", "qits-githost");
+                        "qits-edge", "qits-system", "qits-workspaces", "qits-githost-goservice");
         // The mirror holds no client at all: it has no auth surface. The git host does since the
         // Go service (qits-3155), which mints the bearer for its events from it.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).doesNotContain("mirror");
@@ -1125,7 +1125,7 @@ class PlatformModelTest {
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
                 + "artifacts,certificates,ci,containers,deployments,docs,edge,events,"
-                + "githost,idp,maintenance,mirror,observability,orchestrator,projects,registry,"
+                + "githost,githost-goservice,idp,maintenance,mirror,observability,orchestrator,projects,registry,"
                 + "stt,system,workspaces");
     }
 

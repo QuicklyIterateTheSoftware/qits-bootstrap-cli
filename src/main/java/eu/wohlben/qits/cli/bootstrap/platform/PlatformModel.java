@@ -33,6 +33,16 @@ import java.util.regex.Pattern;
 public final class PlatformModel {
 
     /**
+     * <b>The git host's model name: {@code githost-goservice}</b> (qits-3155). The git host is
+     * qits-githost-goservice, the Go service, and it deploys as the application its repository
+     * derives — {@code qits-githost-goservice}, wire alias {@code <env>-qits-githost-goservice} —
+     * whatever host it serves ({@code githost-go}, then {@code githost} with qits-3156). Its own
+     * {@code deployments.yml} names no other application, and {@link GithostDeclaration} stops the
+     * boot the day it does, so this constant and that file cannot drift apart unnoticed.
+     */
+    public static final String GITHOST = "githost-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -118,7 +128,7 @@ public final class PlatformModel {
      * seed-deployed application with nothing running yet.
      */
     public static final List<String> CORE = List.of(
-            "edge", "mirror", "artifacts", "githost", "projects", "ci",
+            "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
             "workspaces", "oci-postgresql");
 
@@ -201,7 +211,7 @@ public final class PlatformModel {
      */
     public static final List<String> SEED_DEPLOYED = List.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            "githost", "containers", "ci", "system", "edge");
+            GITHOST, "containers", "ci", "system", "edge");
 
     /**
      * <b>There is no platform plane, and this is where it used to be listed.</b>
@@ -342,15 +352,15 @@ public final class PlatformModel {
      * modules, not jars, so the seed points them at {@code GoSeed}'s sources rather than at the
      * Maven file repository, and no pom of theirs is read.
      */
-    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of("githost");
+    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of(GITHOST);
 
     /**
      * <b>The repository that released a provider's golden masters before this one did</b>, or
-     * null. {@code githost}'s are {@code githost-java}'s (the Java git host) up to the Go
+     * null. The Go git host's are {@code githost-java}'s (the Java git host) up to the Go
      * service's cutover (qits-3155), and a consumer may still pin a version from then.
      */
     public static String earlierProvider(String name) {
-        return "githost".equals(name) ? "githost-java" : null;
+        return GITHOST.equals(name) ? "githost-java" : null;
     }
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
@@ -474,10 +484,9 @@ public final class PlatformModel {
             Map.entry("ci", "qits-ci-service"),
             Map.entry("containers", "qits-containers-service"),
             Map.entry("docs", "qits-docs-service"),
-            // THE GIT HOST IS THE GO SERVICE (qits-3155). A cold boot builds, seeds and deploys
-            // qits-githost-goservice as qits-githost. The Java githost it replaced is read for one
-            // thing only, the golden masters it released, under the next name.
-            Map.entry("githost", "qits-githost-goservice"),
+            // THE GIT HOST IS THE GO SERVICE (qits-3155): qits-githost-goservice, model GITHOST by
+            // the plain derivation. The Java githost it replaced is read for one thing only, the
+            // golden masters it released, under this name.
             Map.entry("githost-java", "qits-githost-service"),
             Map.entry("observability", "qits-observability-service"),
             Map.entry("projects", "qits-projects-service"),
@@ -657,7 +666,7 @@ public final class PlatformModel {
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            "githost", "containers", "ci", "system", "deployments");
+            GITHOST, "containers", "ci", "system", "deployments");
 
     /** Whether the application named is {@code exposure: private} — see {@link #PRIVATE_EXPOSURE}. */
     public static boolean privateExposure(String name) {
@@ -946,7 +955,7 @@ public final class PlatformModel {
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
             List.of("projects", "ci", "containers", "deployments", "edge", "system", "workspaces",
-                    "githost");
+                    GITHOST);
 
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is

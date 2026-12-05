@@ -54,7 +54,7 @@ class DeploymentSettingsGuardTest {
                 "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
                 "qits-edge QITS_EDGE_DNS_NODE_ADDRESS",
                 "qits-ci QITS_CI_DAEMON_VERSION_OVERRIDE",
-                "qits-githost QITS_REPOSITORIES_GIT_PUSH_TOKEN",
+                "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-oci-postgresql POSTGRES_PASSWORD");
     }
@@ -77,7 +77,7 @@ class DeploymentSettingsGuardTest {
                 .isEqualTo(value(settings, "qits-oci-postgresql", "POSTGRES_PASSWORD"))
                 .isEqualTo("pg-superuser-secret");
         // One push token, checked by the git host and presented by qits-projects.
-        assertThat(value(settings, "qits-githost", "QITS_REPOSITORIES_GIT_PUSH_TOKEN"))
+        assertThat(value(settings, "qits-githost-goservice", "QITS_REPOSITORIES_GIT_PUSH_TOKEN"))
                 .isEqualTo(value(settings, "qits-projects", "QITS_REPOSITORIES_GIT_PUSH_TOKEN"))
                 .isEqualTo("push-token-secret");
         assertThat(value(settings, "qits-egress", "QITS_EGRESS_SECRET_HETZNER_DNS"))
@@ -94,7 +94,7 @@ class DeploymentSettingsGuardTest {
                 .containsExactlyInAnyOrder(
                         "qits-deployments QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
                         "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
-                        "qits-githost QITS_REPOSITORIES_GIT_PUSH_TOKEN",
+                        "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                         "qits-projects QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                         "qits-oci-postgresql POSTGRES_PASSWORD");
         for (DeploymentSettings.Setting setting : settings) {

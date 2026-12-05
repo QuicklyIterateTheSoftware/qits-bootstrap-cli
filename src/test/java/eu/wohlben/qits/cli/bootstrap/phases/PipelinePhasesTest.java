@@ -802,7 +802,7 @@ class PipelinePhasesTest {
                 "qits-edge/prod/QITS_EDGE_ACME_MODE",
                 "qits-edge/prod/QITS_EDGE_ACME_EMAIL",
                 "qits-ci/prod/QITS_CI_DAEMON_VERSION_OVERRIDE",
-                "qits-githost/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
+                "qits-githost-goservice/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-oci-postgresql/prod/POSTGRES_PASSWORD")) {
             http.answer("PUT " + base + row, 200, "{}");
@@ -1100,13 +1100,13 @@ class PipelinePhasesTest {
         // Before the pair is registered there is nothing to resolve a name through, so the storage
         // scheme is the only address the git host can answer.
         assertThat(boot.gitUrl("ci")).isEqualTo(
-                "http://dev-qits-githost:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
+                "http://dev-qits-githost-goservice:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
 
         boot.state.projectId = "1f0a-project";
         boot.state.repositoriesRegistered = true;
 
         assertThat(boot.gitUrl("ci"))
-                .isEqualTo("http://dev-qits-githost:8080/git/1f0a-project/qits-ci-service");
+                .isEqualTo("http://dev-qits-githost-goservice:8080/git/1f0a-project/qits-ci-service");
     }
 
     /** A project id with no registration behind it changes nothing: both halves have to be true. */
@@ -1117,7 +1117,7 @@ class PipelinePhasesTest {
         boot.state.projectId = "1f0a-project";
 
         assertThat(boot.gitUrl("ci")).isEqualTo(
-                "http://dev-qits-githost:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
+                "http://dev-qits-githost-goservice:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
     }
 
     /**
@@ -1131,7 +1131,7 @@ class PipelinePhasesTest {
 
         assertThat(boot.storageId("ci")).isEqualTo("8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
         assertThat(boot.gitUrl("ci")).isEqualTo(
-                "http://dev-qits-githost:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
+                "http://dev-qits-githost-goservice:8080/git/8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
     }
 
     /**
@@ -1219,7 +1219,7 @@ class PipelinePhasesTest {
                 "https://githost.qits.qits-dev.eu/git/qits/qits-qits.git"));
         // The machine form keeps the id, which is always valid whatever a slug is renamed to.
         assertThat(ctx.lines).anyMatch(line -> line.contains(
-                "http://dev-qits-githost:8080/git/1f0a-project/<repo>"));
+                "http://dev-qits-githost-goservice:8080/git/1f0a-project/<repo>"));
         // And nowhere does it hand a person a storage-scheme address to dial. The line that names
         // /git/<repoId> says what it is; no url printed here is one.
         assertThat(ctx.lines).noneMatch(line -> line.contains("qits-dev.eu/git/<repoId>"));
@@ -1393,7 +1393,7 @@ class PipelinePhasesTest {
                 .containsExactlyInAnyOrder("userflows", "coding-agents", "integrations-quarkus",
                         "registries", "eventstream", "containers-driver");
         // githost and containers publish a seed-library module each, and are deploys.
-        assertThat(ESTATE.deploys()).contains("githost", "containers");
+        assertThat(ESTATE.deploys()).contains(PlatformModel.GITHOST, "containers");
         assertThat(replays).filteredOn(name -> !SeedPhases.SEED_LIBRARIES.contains(name))
                 .containsExactlyInAnyOrder("bootstrap-javalib", "spa-ui-components",
                         "integrations-angular", "oci-workspace", "workspace-daemon",
@@ -1896,7 +1896,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-events:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-mirror:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-artifacts:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-githost:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-githost-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-containers:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-ci:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-system:" + RELEASE,

@@ -8,41 +8,47 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /** The Go git host's storage, read from its own deployments.yml (qits-3155). */
 class GithostDeclarationTest {
 
-    /** The deployer's rules: the convention database, an explicit one, and the private volume. */
+    /**
+     * The deployer's rules: with no {@code application:} the application is the repository, the
+     * unnamed database its convention, the named one as written, and the private volume
+     * {@code <application>-<name>}. The host it serves changes none of it.
+     */
     @Test
     void theStorageIsWhatTheDeployerWouldHandTheRelease() {
         GithostDeclaration declaration = GithostDeclaration.parse("""
                 # comment
-                application: qits-githost
+                host: githost
                 routes: /githost,/git
-                volumes: private:data:/data
-                resources: postgresql:db, postgresql:eventstream:qits_githost_go_eventstream, idp:client
-                """, "qits-githost-goservice");
-
-        assertThat(declaration).isEqualTo(new GithostDeclaration("qits-githost", "qits_githost",
-                "qits_githost_go_eventstream", "qits-githost-data", "/data"));
-        assertThat(declaration.requireSeedApplication()).isSameAs(declaration);
-    }
-
-    /**
-     * Without {@code application:} the application is the repository, and the seed refuses it: the
-     * seed runs the git host as qits-githost, and a release under another name would never replace
-     * the seed twin.
-     */
-    @Test
-    void anotherApplicationIsRefusedNamingTheCutover() {
-        GithostDeclaration declaration = GithostDeclaration.parse("""
-                host: githost-go
                 volumes: private:data:/data
                 resources: postgresql:db, postgresql:eventstream:qits_githost_goservice_eventstream, idp:client
                 """, "qits-githost-goservice");
 
-        assertThat(declaration.application()).isEqualTo("qits-githost-goservice");
-        assertThat(declaration.database()).isEqualTo("qits_githost_goservice");
-        assertThat(declaration.volume()).isEqualTo("qits-githost-goservice-data");
+        assertThat(declaration).isEqualTo(new GithostDeclaration("qits-githost-goservice",
+                "qits_githost_goservice", "qits_githost_goservice_eventstream",
+                "qits-githost-goservice-data", "/data"));
+        assertThat(declaration.requireSeedApplication()).isSameAs(declaration);
+        assertThat(declaration.application()).isEqualTo(PlatformModel.application(PlatformModel.GITHOST));
+    }
+
+    /**
+     * Another application is refused: the plan names the git host's phases and the seed names its
+     * container after {@link PlatformModel#GITHOST} before any checkout exists, so a release under
+     * another name would never replace the seed twin.
+     */
+    @Test
+    void anotherApplicationIsRefused() {
+        GithostDeclaration declaration = GithostDeclaration.parse("""
+                application: qits-githost
+                volumes: private:data:/data
+                resources: postgresql:db, postgresql:eventstream:qits_githost_go_eventstream, idp:client
+                """, "qits-githost-goservice");
+
+        assertThat(declaration.database()).isEqualTo("qits_githost");
+        assertThat(declaration.volume()).isEqualTo("qits-githost-data");
         assertThatThrownBy(declaration::requireSeedApplication)
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("qits-3156").hasMessageContaining("qits-githost-goservice");
+                .hasMessageContaining("deploys as qits-githost,")
+                .hasMessageContaining("PlatformModel.GITHOST");
     }
 
     /** A declaration the seed cannot start the service from says what is missing. */

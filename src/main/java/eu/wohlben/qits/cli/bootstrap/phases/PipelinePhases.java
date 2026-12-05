@@ -296,7 +296,8 @@ public class PipelinePhases {
             // BEFORE git-repos, which is two phases away and PUTs a repository per platform
             // repository against it. Its readiness includes the database it refuses to boot
             // without, which is exactly what those calls need.
-            boot.awaitHealth(ctx, env + "-qits-githost (the git host, on qits-net)",
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.GITHOST, env)
+                            + " (the git host, on qits-net)",
                     boot.githost::health);
             // THE ALIAS TABLE, waited for beside the store it names repositories in. Its readiness
             // is its three databases, which is exactly what the two phases below need: one asks it
@@ -1165,7 +1166,8 @@ public class PipelinePhases {
             // previous task. Close that rollout race at the point that needs the service: every
             // PUT below is idempotent, but the first one must not be sacrificed to a brief socket
             // gap between Swarm tasks.
-            boot.awaitHealth(ctx, boot.config.envName() + "-qits-githost before repository PUTs",
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.GITHOST,
+                    boot.config.envName()) + " before repository PUTs",
                     boot.githost::health);
             String projectId = boot.state.projectId;
             if (projectId == null || projectId.isBlank()) {

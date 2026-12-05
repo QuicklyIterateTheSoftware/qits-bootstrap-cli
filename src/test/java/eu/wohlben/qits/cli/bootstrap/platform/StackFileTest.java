@@ -181,7 +181,7 @@ class StackFileTest {
                         protocol: tcp
                         mode: ingress
                 """.stripTrailing());
-        for (String app : List.of("artifacts", "mirror", "githost")) {
+        for (String app : List.of("artifacts", "mirror", PlatformModel.GITHOST)) {
             assertThat(block(stack, alias(app))).as("the ports of %s", app)
                     .doesNotContain("ports:");
         }

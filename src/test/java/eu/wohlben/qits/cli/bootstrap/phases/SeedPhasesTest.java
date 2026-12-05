@@ -179,9 +179,9 @@ class SeedPhasesTest {
     private Boot withGithostCheckout(Boot boot) {
         try {
             boot.state.srcDir = temp.resolve("src");
-            Path file = boot.state.repoDir("githost").resolve(GithostDeclaration.PATH);
+            Path file = boot.state.repoDir(PlatformModel.GITHOST).resolve(GithostDeclaration.PATH);
             java.nio.file.Files.createDirectories(file.getParent());
-            java.nio.file.Files.writeString(file, "application: qits-githost\n"
+            java.nio.file.Files.writeString(file, "host: githost\n"
                     + "resources: postgresql:db, postgresql:eventstream:qits_githost_go_eventstream,"
                     + " idp:client\nvolumes: private:data:/data\n");
         } catch (java.io.IOException e) {
@@ -200,9 +200,9 @@ class SeedPhasesTest {
 
         Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
-        assertThat(tokens).containsEntry("GITHOST_DATABASE", "qits_githost")
+        assertThat(tokens).containsEntry("GITHOST_DATABASE", "qits_githost_goservice")
                 .containsEntry("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_go_eventstream")
-                .containsEntry("GITHOST_VOLUME", "qits-githost-data")
+                .containsEntry("GITHOST_VOLUME", "qits-githost-goservice-data")
                 .containsEntry("GITHOST_DATA_PATH", "/data");
     }
 
@@ -375,7 +375,7 @@ class SeedPhasesTest {
      */
     @Test
     void theOrchestratorPublishesItsClientAndNothingElse() {
-        assertThat(SeedPhases.mavenModuleArgs("githost")).isEmpty();
+        assertThat(SeedPhases.mavenModuleArgs(PlatformModel.GITHOST)).isEmpty();
         assertThat(SeedPhases.mavenModuleArgs("containers")).isEqualTo(" -pl client -am");
         assertThat(SeedPhases.mavenModuleArgs("containers-driver")).isEmpty();
         assertThat(SeedPhases.mavenModuleArgs("eventstream")).isEmpty();
@@ -1295,7 +1295,7 @@ class SeedPhasesTest {
     void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
         assertThat(SeedPhases.mavenSeedImages()).containsExactlyElementsOf(
                 PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
-                        .filter(name -> !name.equals("githost")).toList());
+                        .filter(name -> !name.equals(PlatformModel.GITHOST)).toList());
     }
 
     /**
@@ -1315,7 +1315,7 @@ class SeedPhasesTest {
                 + " -am");
         // A protocol build keeps the module its consumers resolve.
         assertThat(SeedPhases.mavenModuleArgs("containers")).isEqualTo(" -pl client -am");
-        assertThat(SeedPhases.seedModuleArgs("githost")).isEmpty();
+        assertThat(SeedPhases.seedModuleArgs(PlatformModel.GITHOST)).isEmpty();
     }
 
     // --- the runner library (qits-1547) ----------------------------------------------------------

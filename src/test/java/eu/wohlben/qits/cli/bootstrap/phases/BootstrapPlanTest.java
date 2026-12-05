@@ -395,7 +395,7 @@ class BootstrapPlanTest {
             assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
                     "seed-deploy-projects", "seed-deploy-workspaces", "seed-deploy-events",
                     "seed-deploy-mirror", "seed-deploy-artifacts",
-                    "seed-deploy-githost", "seed-deploy-containers", "seed-deploy-ci",
+                    "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
                     "seed-deploy-system", "seed-deploy-edge");
             // Contiguous: nothing builds, publishes or pushes in the middle of step two.
             int first = ids.indexOf("seed-deploy-idp");
@@ -427,7 +427,7 @@ class BootstrapPlanTest {
         // maven-seed fills the file repository every seed image resolves from, so every image is
         // after it — in the order the libraries' consumers force, not one a store would.
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-edge", "seed-image-mirror",
-                "seed-image-artifacts", "seed-image-githost", "seed-image-oci-postgresql",
+                "seed-image-artifacts", "seed-image-githost-goservice", "seed-image-oci-postgresql",
                 "seed-image-events", "seed-postgres", "seed-qits-runner",
                 "seed-qits-platform-access-cli-binary", "seed-qits-ci-daemon-protocol",
                 "seed-image-ci", "seed-image-deployments", "seed-image-idp",
@@ -439,7 +439,7 @@ class BootstrapPlanTest {
         // store-seed.
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-ci", "store-seed",
                 "deploy-projects");
-        assertThat(ids).containsSubsequence("store-seed", "deploy-githost");
+        assertThat(ids).containsSubsequence("store-seed", "deploy-githost-goservice");
         // The edge needs nothing from the platform — no client bundle, no qits dependency — so its
         // image is built in the first half and needs no service image before it.
         assertThat(ids).containsSubsequence("seed-image-edge", "seed-image-artifacts");
@@ -470,7 +470,7 @@ class BootstrapPlanTest {
         // The git host is in the seed stack rather than started by hand: nothing needs it before
         // compose brings it up, and git-repos — the first phase that PUTs against it — is after
         // the health wait.
-        assertThat(ids).containsSubsequence("seed-image-githost", "seed-stack", "seed-health",
+        assertThat(ids).containsSubsequence("seed-image-githost-goservice", "seed-stack", "seed-health",
                 "git-repos");
         // The retired pair is built by nothing: one component replaced both.
         assertThat(ids).doesNotContain("seed-image-cd", "seed-image-serviceregistry");

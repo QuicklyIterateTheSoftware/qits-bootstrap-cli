@@ -515,7 +515,7 @@ public interface BootstrapConfig {
      * The health root is a DIFFERENT prefix — see {@link #gitHostHealthUrl()}.
      */
     default String gitHostUrl() {
-        return "http://" + envName() + "-qits-githost:8080/git";
+        return "http://" + PlatformModel.wireAlias(PlatformModel.GITHOST, envName()) + ":8080/git";
     }
 
     /**
@@ -528,7 +528,8 @@ public interface BootstrapConfig {
      * The two prefixes belong to the git host and are dialled at its fixed seed alias.
      */
     default String gitHostHealthUrl() {
-        return "http://" + envName() + "-qits-githost:8080/githost";
+        return "http://" + PlatformModel.wireAlias(PlatformModel.GITHOST, envName())
+                + ":8080/githost";
     }
 
     /**

@@ -89,7 +89,7 @@ public final class BootstrapPlan {
             // qits-registries, which maven-seed put in the file repository.
             phases.add(seed.seedImage("mirror"));
             phases.add(seed.seedImage("artifacts"));
-            phases.add(seed.seedImage("githost"));
+            phases.add(seed.seedImage(PlatformModel.GITHOST));
             // Upstream postgres, built from one FROM line, so it costs seconds.
             phases.add(seed.seedImage("oci-postgresql"));
             // The bus resolves against Maven Central alone.

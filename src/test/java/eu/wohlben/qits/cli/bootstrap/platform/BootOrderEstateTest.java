@@ -71,7 +71,7 @@ class BootOrderEstateTest {
     void theDeploysAreTheRepositoriesThatDeclareADeployment() {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects", "workspaces", "events", "mirror",
-                "artifacts", "githost", "docs", "containers", "ci", "orchestrator", "maintenance",
+                "artifacts", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
                 "system", "edge", "deployments", "certificates");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
@@ -133,13 +133,13 @@ class BootOrderEstateTest {
             // idp second: every later application's tokens are minted by it (the RUNTIME edges)
             pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces"),
             pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts"),
-            pair("idp", "githost"), pair("idp", "docs"), pair("idp", "containers"),
+            pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
             pair("idp", "system"), pair("idp", "edge"), pair("idp", "deployments"),
             pair("idp", "certificates"),
             // mirror, artifacts, githost, ci
-            pair("mirror", "artifacts"), pair("mirror", "githost"), pair("mirror", "ci"),
-            pair("artifacts", "githost"), pair("artifacts", "ci"), pair("githost", "ci"),
+            pair("mirror", "artifacts"), pair("mirror", "githost-goservice"), pair("mirror", "ci"),
+            pair("artifacts", "githost-goservice"), pair("artifacts", "ci"), pair("githost-goservice", "ci"),
             pair("containers", "ci"),
             pair("artifacts", "docs"),
             // artifacts, containers, ci, orchestrator
@@ -147,7 +147,7 @@ class BootOrderEstateTest {
             pair("containers", "orchestrator"), pair("ci", "orchestrator"),
             // projects, mirror, artifacts, githost, ci, maintenance — each before maintenance
             pair("projects", "maintenance"), pair("mirror", "maintenance"),
-            pair("artifacts", "maintenance"), pair("githost", "maintenance"),
+            pair("artifacts", "maintenance"), pair("githost-goservice", "maintenance"),
             pair("ci", "maintenance"),
             // containers, ci, orchestrator, maintenance, system
             pair("containers", "maintenance"), pair("orchestrator", "maintenance"),
@@ -216,7 +216,7 @@ class BootOrderEstateTest {
                 .isNotEqualTo("observability");
         assertThat(deploys.indexOf("docs")).as(DROPPED_DEPLOY_PAIRS.get("observability before docs"))
                 .isLessThan(deploys.indexOf("observability"));
-        assertThat(deploys.indexOf("githost"))
+        assertThat(deploys.indexOf("githost-goservice"))
                 .as(DROPPED_DEPLOY_PAIRS.get("projects before mirror, artifacts, githost, ci"))
                 .isLessThan(deploys.indexOf("projects"));
     }

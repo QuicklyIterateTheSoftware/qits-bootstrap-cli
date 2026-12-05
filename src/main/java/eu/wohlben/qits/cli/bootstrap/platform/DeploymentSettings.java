@@ -124,7 +124,7 @@ public final class DeploymentSettings {
             settings.add(plain(ci, "QITS_CI_DAEMON_VERSION_OVERRIDE", in.daemonSha()));
         }
         // ONE PUSH TOKEN, TWO HOLDERS: the git host checks it and qits-projects presents it.
-        settings.add(secret(PlatformModel.application("githost"),
+        settings.add(secret(PlatformModel.application(PlatformModel.GITHOST),
                 "QITS_REPOSITORIES_GIT_PUSH_TOKEN", in.pushToken()));
         settings.add(secret(PlatformModel.application("projects"),
                 "QITS_REPOSITORIES_GIT_PUSH_TOKEN", in.pushToken()));
