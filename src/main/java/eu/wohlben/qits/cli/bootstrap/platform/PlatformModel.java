@@ -36,7 +36,7 @@ public final class PlatformModel {
      * <b>The git host's model name: {@code githost-goservice}</b> (qits-3155). The git host is
      * qits-githost-goservice, the Go service, and it deploys as the application its repository
      * derives — {@code qits-githost-goservice}, wire alias {@code <env>-qits-githost-goservice} —
-     * whatever host it serves ({@code githost-go}, then {@code githost} with qits-3156). Its own
+     * and serves the host {@code githost} (qits-3156). Its own
      * {@code deployments.yml} names no other application, and {@link GithostDeclaration} stops the
      * boot the day it does, so this constant and that file cannot drift apart unnoticed.
      */
