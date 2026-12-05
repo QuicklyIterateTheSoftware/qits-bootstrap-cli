@@ -259,6 +259,8 @@ public final class CheckoutProjectSource implements ProjectSource {
             case "maven" -> Ecosystem.MAVEN;
             case "npm" -> Ecosystem.NPM;
             case "docker" -> Ecosystem.DOCKER;
+            // A platform Go module (qits-3155): its name is the path below qits.<domain>/.
+            case "go" -> Ecosystem.GO;
             // daemon, docs: released, and pinned by no manifest.
             default -> null;
         };
@@ -283,9 +285,9 @@ public final class CheckoutProjectSource implements ProjectSource {
             }
             case NPM -> name.startsWith(INTERNAL_NPM_SCOPE);
             case DOCKER -> name.startsWith(INTERNAL_IMAGE_PREFIX);
-            // The graph reads go.mod since qits-3114, but produces reads no go artifact, so a go
-            // pin would be an edge to no producer. Left out, as before the library read them.
-            case GO -> false;
+            // A platform module, qits.<domain>/<repository>[/<dir>] (qits-3155). The shape, never
+            // this run's domain: the module path spells the domain the platform was booted with.
+            case GO -> GoSeed.platformModule(name);
         };
     }
 
@@ -293,6 +295,14 @@ public final class CheckoutProjectSource implements ProjectSource {
         List<Pin> resolved = new ArrayList<>();
         for (ParsedPin parsed : ManifestReader.read(files)) {
             if (internal(parsed.ecosystem(), parsed.name())) {
+                if (parsed.ecosystem() == Ecosystem.GO) {
+                    // As release.yml names the module, and at the release its Go version names,
+                    // so the pin meets its producer (qits-3155).
+                    resolved.add(new Pin(new Coordinate(Ecosystem.GO,
+                            GoSeed.declaredName(parsed.name())), GoSeed.releaseOrSelf(
+                            parsed.version()), parsed.manifestPath(), parsed.location()));
+                    continue;
+                }
                 resolved.add(new Pin(new Coordinate(parsed.ecosystem(), parsed.name()),
                         parsed.version(), parsed.manifestPath(), parsed.location()));
             }

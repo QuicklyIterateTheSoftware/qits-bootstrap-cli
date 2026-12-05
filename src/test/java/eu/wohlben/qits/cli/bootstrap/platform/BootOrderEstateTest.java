@@ -94,7 +94,9 @@ class BootOrderEstateTest {
                 "bootstrap-javalib", "spa-ui-components", "integrations-angular",
                 "integrations-quarkus", "eventstream", "containers-driver", "oci-workspace",
                 "workspace-daemon", "system-runner-daemon", "projects-daemon",
-                "registries", "userflows", "coding-agents", "runner", "ci-daemon", "oci");
+                "registries", "userflows", "coding-agents", "runner", "ci-daemon", "oci",
+                // The Go githost's go.mod pins both at a release (qits-3155).
+                "integrations-golib", "eventstream-golib");
         assertThat(order.replays())
                 .as("qits/workspace-editor and qits-workspace-editor-image are pinned by nobody"
                         + " (NOT_BUILT: no consumer since qits-1152), so the editor is pushed only")
@@ -233,5 +235,16 @@ class BootOrderEstateTest {
         assertThat(broken).as("replays %s; dropped on purpose: %s", order.replays(),
                 DROPPED_REPLAY_PAIRS).isEmpty();
         assertThat(order.pushes()).containsSubsequence("workspace-daemon", "oci-workspace-editor");
+    }
+
+    /**
+     * A Go module pin meets its producer (qits-3155): the githost's release build downloads both
+     * golibs from the store, so a cold boot replays them before the githost deploys.
+     */
+    @Test
+    void theGoLibrariesReplayBeforeTheGoGithost() {
+        assertThat(order.replays()).contains("integrations-golib", "eventstream-golib");
+        assertThat(order.deploys()).contains(PlatformModel.GITHOST)
+                .doesNotContain("integrations-golib", "eventstream-golib");
     }
 }

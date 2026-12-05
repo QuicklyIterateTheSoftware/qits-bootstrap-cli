@@ -290,6 +290,9 @@ class PlatformModelTest {
         expected.put("registries", "qits-registries-javalib");
         expected.put("spa-ui-components", "qits-ui-components-jslib");
         expected.put("userflows", "qits-userflows-javalib");
+        // The Go libraries the Go githost builds against (qits-3155).
+        expected.put("integrations-golib", "qits-integrations-golib");
+        expected.put("eventstream-golib", "qits-eventstream-golib");
         expected.put("oci", "qits-build-images-oci");
         expected.put("oci-postgresql", "qits-database-oci");
         expected.put("oci-workspace", "qits-workspace-oci");
@@ -333,7 +336,7 @@ class PlatformModelTest {
         assertThat(ESTATE.repos())
                 .filteredOn(name -> !name.equals(OUT_OF_GRAMMAR))
                 .allSatisfy(name -> assertThat(PlatformModel.repo(name)).as(name)
-                        .matches(".*-(service|goservice|frontend|daemon|oci|cli|javalib|jslib)$"));
+                        .matches(".*-(service|goservice|frontend|daemon|oci|cli|javalib|jslib|golib)$"));
         // And the spellings the renames replaced are gone: a name that resolves to no repository on
         // the git host creates one, pushes to it, and waits an hour for a build nobody asked for.
         assertThat(ESTATE.repos().stream().map(PlatformModel::repo))

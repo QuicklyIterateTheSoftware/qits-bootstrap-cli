@@ -112,6 +112,24 @@ public final class GoSeed {
         return List.copyOf(modules);
     }
 
+    /** Whether a module path is a platform module: {@code qits.<domain>/<repository>[/<dir>]}. */
+    public static boolean platformModule(String path) {
+        return path != null && PLATFORM_MODULE.matcher(path).matches();
+    }
+
+    /**
+     * The name a platform module is declared under in its {@code release.yml} — the path below
+     * {@code qits.<domain>/} ({@code qits-integrations-golib}, {@code qits-eventstream-golib/outbox}).
+     */
+    public static String declaredName(String path) {
+        return path.substring(path.indexOf('/') + 1);
+    }
+
+    /** {@link #calver} for a platform Go version, the value unchanged for any other. */
+    public static String releaseOrSelf(String version) {
+        return version != null && GO_VERSION.matcher(version).matches() ? calver(version) : version;
+    }
+
     /**
      * The calver release a platform Go version names — the inverse of the owner ruling's mapping
      * ({@code 2026.1204.81632} is {@code v0.20261204.81632}: month and day padded, the time not).

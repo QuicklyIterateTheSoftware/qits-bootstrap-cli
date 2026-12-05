@@ -162,7 +162,7 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
 
     /** The ecosystems a release replay restores: everything but a gitlink. */
     private static final Set<Ecosystem> REPLAYED = EnumSet.of(Ecosystem.MAVEN, Ecosystem.NPM,
-            Ecosystem.DOCKER);
+            Ecosystem.DOCKER, Ecosystem.GO);
 
     public BootOrder {
         pushes = List.copyOf(pushes);
@@ -225,7 +225,11 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
                 names(deployOrder(graph, deploySet, rules)), unnamed);
     }
 
-    /** Whether another node pins one of this node's maven, npm or docker coordinates at a release. */
+    /**
+     * Whether another node pins one of this node's maven, npm, docker or Go coordinates at a
+     * release. Go since qits-3155: the Go githost's release build resolves qits-integrations-golib
+     * and qits-eventstream-golib from the store, so a cold boot replays them first.
+     */
     private static boolean pinnedAtARelease(String node, ProjectGraph graph, ProjectSource source) {
         Set<Coordinate> published = new HashSet<>();
         for (Coordinate coordinate : source.produces(node)) {

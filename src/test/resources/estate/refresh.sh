@@ -10,7 +10,7 @@
 #                                    transitively, never under src/main/webui), the root
 #                                    package.json, its package-lock.json cut down to the entries
 #                                    NpmParser reads (the direct dependencies), the Dockerfiles in
-#                                    the root and in docker/, and the root .gitmodules
+#                                    the root and in docker/, the root .gitmodules and the root go.mod
 #   <repo>/gitlinks                  `<path> <sha>` per gitlink its HEAD records
 #
 # EVERY COPIED FILE IS STORED AS <name>.fixture (pom.xml.fixture, .gitmodules.fixture, ...), and
@@ -73,7 +73,7 @@ git -C "$wrapper" config -f .gitmodules --get-regexp '^submodule\..*\.path$' | w
     continue
   fi
 
-  for file in .config/qits/release.yml .config/qits/deployments.yml .gitmodules package.json; do
+  for file in .config/qits/release.yml .config/qits/deployments.yml .gitmodules package.json go.mod; do
     [ -f "$src/$file" ] && copy "$src" "$dst" "$file"
   done
   reactor "$src" "$dst" pom.xml

@@ -439,6 +439,40 @@ class PinnedVersionsTest {
                 .contains("qits-workspace-oci").contains("2026.101.1");
     }
 
+    // --- the Go module versions a go.mod requires (qits-3155) -------------------------------------
+
+    /**
+     * A Go service's go.mod pins a golib at a release behind the newest: that release is replayed
+     * too, and the golib's own go.mod at that tag is the next hop.
+     */
+    @Test
+    void aGoPinBehindTheNewestReleaseIsAnExtraAndItsOwnPinsFollow() {
+        releases.put("integrations-golib", "2026.1205.92344");
+        releases.put("eventstream-golib", "2026.1205.100000");
+        files.put(PlatformModel.GITHOST + "@" + PinnedVersions.HEAD + ":go.mod", """
+                module qits.example.test/qits-githost-goservice
+
+                require (
+                	qits.example.test/qits-eventstream-golib v0.20261204.201138
+                	qits.example.test/qits-integrations-golib v0.20261205.92344
+                )
+                """);
+        files.put("eventstream-golib@2026.1204.201138:go.mod", """
+                module qits.example.test/qits-eventstream-golib
+
+                require qits.example.test/qits-integrations-golib v0.20261201.80000
+                """);
+        files.put("integrations-golib@2026.1201.80000:go.mod",
+                "module qits.example.test/qits-integrations-golib\n");
+
+        PinnedVersions pins = PinnedVersions.read(List.of(PlatformModel.GITHOST), source,
+                ESTATE_PRODUCERS);
+
+        assertThat(pins.extraVersions("eventstream-golib")).containsExactly("2026.1204.201138");
+        assertThat(pins.extraVersions("integrations-golib")).containsExactly("2026.1201.80000");
+        assertThat(pins.warnings()).isEmpty();
+    }
+
     // --- the npm versions a frontend's lockfile pins ----------------------------------------------
 
     private static String lock(String version) {

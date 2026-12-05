@@ -1397,7 +1397,8 @@ class PipelinePhasesTest {
         assertThat(replays).filteredOn(name -> !SeedPhases.SEED_LIBRARIES.contains(name))
                 .containsExactlyInAnyOrder("bootstrap-javalib", "spa-ui-components",
                         "integrations-angular", "oci-workspace", "workspace-daemon",
-                        "system-runner-daemon", "projects-daemon", "runner", "ci-daemon", "oci");
+                        "system-runner-daemon", "projects-daemon", "runner", "ci-daemon", "oci",
+                        "integrations-golib", "eventstream-golib");
     }
 
     // --- when a tag that already stands still needs its build ------------------------------------
