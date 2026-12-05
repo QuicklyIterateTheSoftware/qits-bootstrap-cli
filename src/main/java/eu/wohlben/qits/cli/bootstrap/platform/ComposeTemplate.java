@@ -132,6 +132,16 @@ public final class ComposeTemplate {
                 # attach a bridge and these plain containers still can attach an overlay.
                 name: qits-net
                 external: true
+              qits-private:
+                # The encrypted overlay every `exposure: private` application lives on — the deployer's
+                # qits.deployments.swarm.private-network — which every private seed service below joins
+                # beside qits-net (qits-2811, PlatformModel.seedNetworks). External for qits-net's
+                # reasons, and one more: the `network` phase creates it exactly as the deployer does —
+                # attachable, encrypted from birth (a swarm network cannot be switched to encrypted
+                # later) and on the fixed subnet the private edge's allow-list names — and a stack that
+                # made it would make it with none of that.
+                name: qits-private
+                external: true
 
             volumes:
               # Every volume is keyed by the APPLICATION it belongs to, because that is the name the
@@ -270,9 +280,13 @@ public final class ComposeTemplate {
                 # No volume: /data held the H2 and nothing else, and the image has no mount point for it
                 # any more.
                 #
-                # The long form, because this is a platform service and the seed has to answer to
-                # BOTH of its names — the bare one, which is its idp client id and this block's key,
-                # and the qualified one every generated file dials. See PlatformModel.seedNetworks.
+                # ON qits-private AS WELL AS qits-net, because the idp is `exposure: private` (qits-2811),
+                # and so is every seed service below that takes this token. The deployer puts a
+                # private successor on qits-private ALONE, so from the first seed deploy (this one's)
+                # a twin on qits-net alone would stop resolving it. Both networks is the transitional
+                # shape of `exposure: both` (qits-2819): twins still on qits-net and successors already
+                # on qits-private reach each other until the train has replaced every twin. The edge
+                # and the database are public and stay on qits-net. See PlatformModel.seedNetworks.
                 ${SEED_NETWORKS_IDP}
                 deploy:
                   replicas: 1
@@ -411,6 +425,9 @@ public final class ComposeTemplate {
                 # dial https://<label>.qits.<domain>, and the seed's own calls use wire aliases. The
                 # host daemon's pushes go to registry.qits.<domain> too, once registry-ready has
                 # proved its certificate (qits-1433), and arrive on 443.
+                #
+                # qits-net ALONE: the edge is the public door, the one seed application that is not
+                # `exposure: private` (PlatformModel.PRIVATE_EXPOSURE), so it never joins qits-private.
                 networks: [qits-net]
                 deploy:
                   replicas: 1
@@ -457,6 +474,8 @@ public final class ComposeTemplate {
                   interval: 10s
                   timeout: 5s
                   retries: 30
+                # qits-net ALONE: the database says `exposure: public`, and every seed twin still finds
+                # it there — a private twin is on qits-net as well as qits-private.
                 networks: [qits-net]
                 deploy:
                   replicas: 1
@@ -585,7 +604,7 @@ public final class ComposeTemplate {
                   # No data volume any more: the store is the postgres above, and /data held the H2 files
                   # and nothing else. The docker socket is what is left to mount.
                   - /var/run/docker.sock:/var/run/docker.sock
-                # Both names, for the reason spelled on qits-idp's block above.
+                # Private, so on qits-private as well — see qits-idp's block above.
                 ${SEED_NETWORKS_DEPLOYMENTS}
                 deploy:
                   replicas: 1
@@ -647,7 +666,8 @@ public final class ComposeTemplate {
                   QITS_AUTH_MACHINE_REQUIRED: "${MACHINE_REQUIRED}"
                   QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_ARTIFACTS}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -690,7 +710,7 @@ public final class ComposeTemplate {
                   # what this service pulled from upstream is rows in the same database, so the
                   # container is stateless and a cold start is the ordinary one anyway.
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
-                # Both names, for the reason spelled on qits-idp's block above.
+                # Private, so on qits-private as well — see qits-idp's block above.
                 ${SEED_NETWORKS_MIRROR}
                 deploy:
                   replicas: 1
@@ -783,7 +803,8 @@ public final class ComposeTemplate {
                   # FALSE, because it is the git host that serves its own redeploy.
                   QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH: "true"
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_GITHOST}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -904,7 +925,8 @@ public final class ComposeTemplate {
                 # onto an empty volume would re-clone the wrapper it already has.
                 volumes:
                   - qits-projects-data:/data
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_PROJECTS}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -1046,7 +1068,8 @@ public final class ComposeTemplate {
                 # git host's content routes now. The daemon socket was the last mount and it is gone
                 # with this cutover, so this container writes nothing that outlives it and holds
                 # nothing that outranks it.
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_CI}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -1126,7 +1149,8 @@ public final class ComposeTemplate {
                   # service instead, one at a time. The store is the postgres above, so nothing it
                   # writes outlives the container.
                   - /var/run/docker.sock:/var/run/docker.sock
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_CONTAINERS}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -1179,7 +1203,8 @@ public final class ComposeTemplate {
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_SYSTEM}
                 volumes:
                   - /var/run/docker.sock:/var/run/docker.sock
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_SYSTEM}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -1227,7 +1252,8 @@ public final class ComposeTemplate {
                 # window resolves a session, and absent is a supported state of the reader.
                 volumes:
                   - qits-workspaces-data:/data
-                networks: [qits-net]
+                # Private, so on qits-private as well — see qits-idp's block above.
+                ${SEED_NETWORKS_WORKSPACES}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -1274,7 +1300,7 @@ public final class ComposeTemplate {
                 # No machine auth: this service enforces none, so the deployed one is told none
                 # either. Publishing to the bus is an ordinary PUT from qits-net.
                 #
-                # Both names, for the reason spelled on qits-idp's block above.
+                # Private, so on qits-private as well — see qits-idp's block above.
                 ${SEED_NETWORKS_EVENTS}
                 deploy:
                   replicas: 1

@@ -72,6 +72,59 @@ class DockerNetworkTest {
                 .hasMessageContaining("not a swarm manager");
     }
 
+    // --- qits-private: the deployer's encrypted overlay (qits-2811) ------------------------------
+
+    /**
+     * Made the way qits-deployments makes it, flag for flag: attachable, encrypted from birth, on
+     * the subnet the private edge's allow-list names, with the label the deployer finds it by.
+     */
+    @Test
+    void anAbsentPrivateNetworkIsCreatedAsTheDeployersEncryptedOverlay() {
+        ScriptedRunner runner = answering("", ScriptedRunner.ok("f00d"));
+
+        new Docker(runner).ensurePrivateNetwork("qits-private", null);
+
+        assertThat(runner.argv.getLast()).containsExactly(
+                "docker", "network", "create", "-d", "overlay", "--attachable",
+                "--opt", "encrypted", "--subnet", "10.231.0.0/20",
+                "--label", "qits.platform.deployments.network=private", "qits-private");
+    }
+
+    /** It is the estate's network: whatever stands under that name is adopted, never recreated. */
+    @Test
+    void anExistingPrivateNetworkIsAdoptedWhateverItIs() {
+        for (String driver : List.of("overlay", "bridge")) {
+            ScriptedRunner runner = answering(driver, ScriptedRunner.ok());
+            List<String> said = new java.util.ArrayList<>();
+
+            new Docker(runner).ensurePrivateNetwork("qits-private", said::add);
+
+            assertThat(runner.lines()).noneMatch(line -> line.contains("network create"))
+                    .noneMatch(line -> line.contains("network rm"));
+            assertThat(said).as(driver).hasSize(driver.equals("overlay") ? 0 : 1);
+        }
+    }
+
+    /** The deployer ensures it too, and whoever won the race made the same one. */
+    @Test
+    void aSecondCreatorOfThePrivateNetworkIsNotAFailure() {
+        ScriptedRunner runner = answering("", ScriptedRunner.failed(
+                "Error response from daemon: network with name qits-private already exists"));
+
+        new Docker(runner).ensurePrivateNetwork("qits-private", null);
+    }
+
+    @Test
+    void aPrivateNetworkThatCannotBeCreatedStopsTheRun() {
+        ScriptedRunner runner = answering("", ScriptedRunner.failed(
+                "Error response from daemon: Pool overlaps with other one on this address space"));
+
+        assertThatThrownBy(() -> new Docker(runner).ensurePrivateNetwork("qits-private", null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("encrypted overlay network qits-private")
+                .hasMessageContaining("Pool overlaps");
+    }
+
     /** The daemon's two answers, from one docker info. */
     @Test
     void theSwarmStateIsReadWithItsControlPlane() {

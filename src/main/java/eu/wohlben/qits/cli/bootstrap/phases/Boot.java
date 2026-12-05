@@ -46,6 +46,15 @@ public class Boot {
     public static final String NETWORK = "qits-net";
 
     /**
+     * <b>The second network this run joins, beside {@link #NETWORK}</b>: the encrypted overlay every
+     * {@code exposure: private} application lives on (qits-2811). The deployer puts a private
+     * service there and nowhere else, so from the first seed deploy on, an alias like
+     * {@code <env>-qits-idp} answers only on this network — the {@code network} phase joins it so
+     * that every alias call of the run keeps resolving. See {@link PlatformModel#PRIVATE_NETWORK}.
+     */
+    public static final String PRIVATE_NETWORK = PlatformModel.PRIVATE_NETWORK;
+
+    /**
      * The public labels the routed clients are dialled at once the edge is ready —
      * {@code <label>.qits.<domain>}. qits-artifacts is {@code registry}, the name a docker client
      * understands ({@link PlatformModel#EDGE_APPS}); the others are their applications' own
@@ -68,9 +77,11 @@ public class Boot {
 
     public final Http http;
     /**
-     * <b>Where every platform API call below is dialled</b>: the service's alias on qits-net until
+     * <b>Where every platform API call below is dialled</b>: the service's alias until
      * {@code edge-ready} has proved its public name, {@code https://<label>.qits.<domain>} from then
-     * on, latched for the rest of the run. One resolver, so no phase decides it for itself.
+     * on, latched for the rest of the run — but only for a PUBLIC application
+     * ({@link PlatformModel#publicLabel}). A private one stays on its alias for the whole run,
+     * resolved over {@link #PRIVATE_NETWORK}. One resolver, so no phase decides it for itself.
      */
     public final EdgeAddresses addresses;
     public final ArtifactsApi artifacts;
@@ -121,9 +132,10 @@ public class Boot {
                         .resolve(".buildkit"));
         this.git = new Git(runner);
         this.ingress = new BootstrapIngressLifecycle(this);
-        this.addresses = new EdgeAddresses(() -> DomainName.of(config));
+        this.addresses = new EdgeAddresses(() -> DomainName.of(config), PlatformModel::publicLabel);
         // EVERY CLIENT BELOW THAT SENDS ONLY THE BOOTSTRAP'S BEARER is routed: the alias before
-        // the edge is ready, its public name after. Two are not: qits-system, which is not
+        // the edge is ready, its public name after — when its application is public. Every one of
+        // them is private today (qits-2811), so all of them stay on their aliases. Two are not: qits-system, which is not
         // seed-deployed and so has no public name edge-ready proves (see SystemApi), and the git
         // host, reached by the git transport, whose address Boot.gitUrl decides.
         this.artifacts = new ArtifactsApi(http,
@@ -308,7 +320,9 @@ public class Boot {
      * latch is not set and every push is held.
      */
     public boolean registryCertificateProven() {
-        return addresses.throughEdge(REGISTRY_LABEL);
+        // PROVEN, not routed: the registry is private, so the run's own store reads stay on its
+        // alias, while the host daemon's pushes go to this public name all the same.
+        return addresses.proven(REGISTRY_LABEL);
     }
 
     /** Fails the phase, with the command's own last words attached. */

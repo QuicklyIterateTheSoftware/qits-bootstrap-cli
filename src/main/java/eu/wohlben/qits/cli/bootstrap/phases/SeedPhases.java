@@ -386,25 +386,34 @@ public class SeedPhases {
     }
 
     /**
-     * <b>The run joins qits-net, and every address after this line depends on it.</b> This CLI is a
-     * container now, and every address it dials — the artifacts store, the edge, the idp, postgres
-     * — is a wire alias that resolves for members of that network and for nobody else. A run that
-     * skipped this would not fail here; it would fail in the first phase that polls something, as a
-     * timeout with a name that does not resolve.
+     * <b>The run joins qits-net and qits-private, and every address after this line depends on
+     * it.</b> This CLI is a container now, and every address it dials — the artifacts store, the
+     * edge, the idp, postgres — is a wire alias that resolves for members of a platform network and
+     * for nobody else. A run that skipped this would not fail here; it would fail in the first phase
+     * that polls something, as a timeout with a name that does not resolve.
      * <p>
-     * FIRST, so nothing is dialled before it, and it ensures the network exists rather than
+     * FIRST, so nothing is dialled before it, and it ensures both networks exist rather than
      * assuming a platform stands: on a cold boot this is what creates qits-net, as the attachable
-     * overlay every member of the platform joins — see {@link Docker#ensureNetwork}. Attaching is
-     * measured to take effect at once — the embedded DNS answers on the next lookup, with no
-     * restart of this process.
+     * overlay every member of the platform joins — see {@link Docker#ensureNetwork} — and
+     * {@link Boot#PRIVATE_NETWORK}, as the encrypted attachable overlay the deployer would have made
+     * — see {@link Docker#ensurePrivateNetwork}. Attaching is measured to take effect at once — the
+     * embedded DNS answers on the next lookup, with no restart of this process.
+     * <p>
+     * <b>Why both</b> (qits-2811): nearly every application the seed deploys is
+     * {@code exposure: private}, and the deployer puts a private service on qits-private ALONE. From
+     * the first seed deploy on, {@code <env>-qits-idp} — and then every alias after it — answers only
+     * there, so a run on qits-net alone loses its platform one seed deploy at a time. qits-net stays,
+     * because the public edge and the database are on it and nowhere else.
      * <p>
      * Already attached is success, the same way an existing network is adopted rather than
-     * refused: the launcher may have started this container with {@code --network qits-net}, and a
-     * second connect would be an error about a state this phase wanted anyway.
+     * refused: the launcher may have started this container with {@code --network qits-net}, a
+     * rerun finds it on both, and a second connect would be an error about a state this phase
+     * wanted anyway.
      */
     public Phase joinNetwork() {
-        return new Phase("network", "join " + Boot.NETWORK, ctx -> {
+        return new Phase("network", "join " + Boot.NETWORK + " and " + Boot.PRIVATE_NETWORK, ctx -> {
             boot.docker.ensureNetwork(Boot.NETWORK, ctx::log);
+            boot.docker.ensurePrivateNetwork(Boot.PRIVATE_NETWORK, ctx::log);
             String self = boot.docker.selfName();
             if (self == null || !boot.docker.containerExists(self)) {
                 throw new IllegalStateException("this run cannot find its own container: "
@@ -414,15 +423,28 @@ public class SeedPhases {
                         + "docker/Dockerfile.bootstrap — with the host's docker socket mounted. A "
                         + "custom --hostname breaks this lookup; let docker set it");
             }
-            if (boot.docker.networksOf(self).contains(Boot.NETWORK)) {
-                ctx.log("  " + self + " is already on " + Boot.NETWORK);
-            } else {
-                Boot.must(boot.docker.networkConnect(Boot.NETWORK, self, ctx::log),
-                        "joining " + Boot.NETWORK + " failed");
-                ctx.log("  " + self + " joined " + Boot.NETWORK);
+            List<String> on = boot.docker.networksOf(self);
+            for (String network : List.of(Boot.NETWORK, Boot.PRIVATE_NETWORK)) {
+                join(ctx, self, on, network);
             }
-            ctx.note("on " + Boot.NETWORK);
+            ctx.note("on " + Boot.NETWORK + " and " + Boot.PRIVATE_NETWORK);
         });
+    }
+
+    /**
+     * One network of {@link #joinNetwork}: already on it is success, and so is a connect docker
+     * refuses because the endpoint is already there — a race with the launcher or a second run.
+     */
+    private void join(PhaseContext ctx, String self, List<String> on, String network) {
+        if (on.contains(network)) {
+            ctx.log("  " + self + " is already on " + network);
+            return;
+        }
+        ProcessResult joined = boot.docker.networkConnect(network, self, ctx::log);
+        if (!joined.ok() && !joined.out().contains("already exists")) {
+            Boot.must(joined, "joining " + network + " failed");
+        }
+        ctx.log("  " + self + " joined " + network);
     }
 
     /**

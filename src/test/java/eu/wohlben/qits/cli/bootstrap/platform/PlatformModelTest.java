@@ -181,17 +181,70 @@ class PlatformModelTest {
      * stack file had to state it. One name now, so the short form is the whole block — and a stack
      * file cannot add an alias to the short form, which is what makes the choice of form the choice
      * of whether a second name answers at all.
+     *
+     * <p><b>What the short form varies by now is the NETWORKS</b> (qits-2811): a private
+     * application's twin joins qits-private beside qits-net, a public one stays on qits-net.
      */
     @Test
     void aSeedServiceDeclaresNoNameBesideItsOwnKey() {
         assertThat(PlatformModel.seedNetworks("ci", "dev", "    "))
-                .isEqualTo("networks: [qits-net]");
+                .isEqualTo("networks: [qits-net, qits-private]");
         // The two that used to take the long form, asserted by name rather than by the rule, so
         // that reintroducing an alias for either fails here.
         assertThat(PlatformModel.seedNetworks("idp", "dev", "    "))
-                .isEqualTo("networks: [qits-net]");
+                .isEqualTo("networks: [qits-net, qits-private]");
         assertThat(PlatformModel.seedNetworks("events", "dev", "    "))
-                .isEqualTo("networks: [qits-net]");
+                .isEqualTo("networks: [qits-net, qits-private]");
+    }
+
+    /**
+     * <b>Private seed twins are on both networks, the edge and the database on qits-net alone</b>
+     * (qits-2811). The deployer puts a private successor on qits-private only, so a twin on both is
+     * what lets the seed's halves reach each other through the seed deploys — the seed deployer
+     * included, which is never seed-deployed.
+     */
+    @Test
+    void privateSeedTwinsJoinQitsPrivateAndThePublicOnesDoNot() {
+        for (String name : PlatformModel.CORE) {
+            String expected = name.equals("edge") || name.equals("oci-postgresql")
+                    ? "networks: [qits-net]" : "networks: [qits-net, qits-private]";
+            assertThat(PlatformModel.seedNetworks(name, "dev", "    ")).as(name).isEqualTo(expected);
+        }
+        assertThat(PlatformModel.seedNetworks("deployments", "dev", "    "))
+                .contains(PlatformModel.PRIVATE_NETWORK);
+        assertThat(PlatformModel.PRIVATE_NETWORK).isEqualTo("qits-private");
+    }
+
+    /**
+     * <b>The exposure table covers every seed application but the two public ones</b>, so a new
+     * seed application is a failing test here rather than a silent public default — the table is
+     * restated from each repository's deployments.yml (see {@link PlatformModel#PRIVATE_EXPOSURE}).
+     */
+    @Test
+    void everySeedApplicationButTheEdgeAndTheDatabaseIsPrivate() {
+        java.util.Set<String> expected = new java.util.TreeSet<>(PlatformModel.CORE);
+        expected.removeAll(List.of("edge", "oci-postgresql"));
+
+        assertThat(new java.util.TreeSet<>(PlatformModel.PRIVATE_EXPOSURE)).isEqualTo(expected);
+        assertThat(PlatformModel.privateExposure("edge")).isFalse();
+        assertThat(PlatformModel.privateExposure("oci-postgresql")).isFalse();
+        assertThat(PlatformModel.privateExposure("deployments")).isTrue();
+    }
+
+    /**
+     * <b>The latch moves a label only for a public application</b> — and every label the run
+     * latches is private today, so it moves none of them. A label the model cannot place stays on
+     * its alias too.
+     */
+    @Test
+    void onlyAPublicApplicationsLabelMayMoveOntoTheEdge() {
+        for (String label : List.of("ci", "idp", "projects", "registry", "system", "deployments",
+                "mirror", "githost", "events", "workspaces", "containers", "certificates")) {
+            assertThat(PlatformModel.publicLabel(label)).as(label).isFalse();
+        }
+        assertThat(PlatformModel.nameOfLabel("registry")).isEqualTo("artifacts");
+        assertThat(PlatformModel.publicLabel("edge")).isTrue();
+        assertThat(PlatformModel.publicLabel("no-such-label")).isFalse();
     }
 
     /**

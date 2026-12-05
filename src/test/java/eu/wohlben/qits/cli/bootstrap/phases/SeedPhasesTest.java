@@ -62,6 +62,110 @@ class SeedPhasesTest {
         assertThat(SeedPhases.isEmptyDirectory(checkout)).isFalse();
     }
 
+    // --- network: qits-net and qits-private (qits-2811) ------------------------------------------
+
+    /** A boot on a scripted daemon; the phase reads this process's own /etc/hostname for itself. */
+    private Boot networkBoot(ScriptedRunner runner) {
+        return new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
+    }
+
+    /**
+     * <b>A cold boot: both networks are made, and the run joins both.</b> qits-private is created
+     * the deployer's way — encrypted, attachable, on its fixed subnet — because the deployer puts
+     * every private service there and nowhere else, and from the first seed deploy those aliases
+     * answer only on it.
+     */
+    @Test
+    void theNetworkPhaseMakesBothNetworksAndJoinsBoth() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker network inspect")) {
+                return ScriptedRunner.failed("Error: no such network");
+            }
+            if (line.contains(".NetworkSettings.Networks")) {
+                return ScriptedRunner.ok("bridge ");
+            }
+            return ScriptedRunner.ok();
+        });
+        Boot boot = networkBoot(runner);
+        String self = boot.docker.selfName();
+        org.junit.jupiter.api.Assumptions.assumeTrue(self != null, "no /etc/hostname to read");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new SeedPhases(boot).joinNetwork().action().run(ctx);
+
+        assertThat(runner.lines()).contains(
+                "docker network create -d overlay --attachable qits-net",
+                "docker network create -d overlay --attachable --opt encrypted --subnet 10.231.0.0/20"
+                        + " --label qits.platform.deployments.network=private qits-private",
+                "docker network connect qits-net " + self,
+                "docker network connect qits-private " + self);
+        assertThat(ctx.logs).contains("  " + self + " joined qits-net",
+                "  " + self + " joined qits-private");
+        assertThat(Boot.PRIVATE_NETWORK).isEqualTo(PlatformModel.PRIVATE_NETWORK)
+                .isEqualTo("qits-private");
+    }
+
+    /**
+     * <b>A rerun: both networks stand and the run is on both</b> — adopted, never recreated, and
+     * already attached is success. A connect docker refuses because the endpoint is already there
+     * (the launcher, or a race) is success too.
+     */
+    @Test
+    void theNetworkPhaseAdoptsBothNetworksAndAnAttachmentIsSuccess() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker network inspect")) {
+                return ScriptedRunner.ok("overlay");
+            }
+            if (line.contains(".NetworkSettings.Networks")) {
+                return ScriptedRunner.ok("qits-net ");
+            }
+            if (line.startsWith("docker network connect qits-private")) {
+                return ScriptedRunner.failed("Error response from daemon: endpoint with name x"
+                        + " already exists in network qits-private");
+            }
+            return ScriptedRunner.ok();
+        });
+        Boot boot = networkBoot(runner);
+        String self = boot.docker.selfName();
+        org.junit.jupiter.api.Assumptions.assumeTrue(self != null, "no /etc/hostname to read");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new SeedPhases(boot).joinNetwork().action().run(ctx);
+
+        assertThat(runner.lines()).noneMatch(line -> line.contains("network create"))
+                .noneMatch(line -> line.contains("network rm"))
+                .noneMatch(line -> line.equals("docker network connect qits-net " + self));
+        assertThat(ctx.logs).contains("  " + self + " is already on qits-net",
+                "  " + self + " joined qits-private");
+    }
+
+    /** Any other refusal to join stops the phase: every alias of the run depends on it. */
+    @Test
+    void aJoinDockerRefusesForAnyOtherReasonStopsThePhase() {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker network inspect")) {
+                return ScriptedRunner.ok("overlay");
+            }
+            if (line.contains(".NetworkSettings.Networks")) {
+                return ScriptedRunner.ok("qits-net ");
+            }
+            if (line.startsWith("docker network connect")) {
+                return ScriptedRunner.failed("Error response from daemon: permission denied");
+            }
+            return ScriptedRunner.ok();
+        });
+        Boot boot = networkBoot(runner);
+        org.junit.jupiter.api.Assumptions.assumeTrue(boot.docker.selfName() != null);
+
+        assertThatThrownBy(() -> new SeedPhases(boot).joinNetwork().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("joining qits-private failed");
+    }
+
     // --- which source one repository is built from ------------------------------------------------
 
     private static final String AT = "components/qits-ci/qits-ci";

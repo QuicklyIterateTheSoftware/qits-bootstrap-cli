@@ -362,6 +362,54 @@ public class Docker {
         }
     }
 
+    /**
+     * The private overlay's subnet — the deployer's {@code qits.deployments.swarm.private-network
+     * .subnet}, {@code 10.231.0.0/20} shipped. Fixed rather than drawn from docker's pool because
+     * the private edge's allow-list names it: an overlay on any other range is one whose members
+     * the private edge refuses.
+     */
+    public static final String PRIVATE_SUBNET = "10.231.0.0/20";
+
+    /**
+     * The label the deployer finds its networks by ({@code DeploymentDriver.NETWORK_LABEL}), and
+     * the value it puts on the private overlay. Restated: the deployer's jar is not on this
+     * classpath.
+     */
+    public static final String NETWORK_LABEL = "qits.platform.deployments.network";
+
+    /**
+     * <b>Creates the PRIVATE overlay unless a network of that name is there, exactly as
+     * qits-deployments creates it</b> ({@code SwarmDeploymentDriver.buildNetworkCreateArgv},
+     * qits-2811): attachable, so this run and the containers it starts can join it;
+     * {@code --opt encrypted} from birth, because a swarm network cannot be switched to encrypted
+     * without detaching everything on it; on {@link #PRIVATE_SUBNET}; labelled
+     * {@code <NETWORK_LABEL>=private}, the label the deployer finds it by.
+     * <p>
+     * <b>An existing network is adopted, whatever it is, and never refused or recreated</b> — the
+     * deployer's own rule. It is the estate's network, not this run's: on a warm rerun every
+     * private service stands on it, and recreating it would cut every one of them off. Unlike
+     * {@link #ensureNetwork}, then, a non-overlay of that name is named in one line and kept: the
+     * run that follows will fail where it fails, with the network as the deployer left it.
+     */
+    public void ensurePrivateNetwork(String name, Consumer<String> out) {
+        String driver = networkDriver(name);
+        if (!driver.isEmpty()) {
+            if (!OVERLAY.equals(driver) && out != null) {
+                out.accept("  " + name + " is a " + driver + " network rather than the deployer's "
+                        + "encrypted overlay; adopted as it is");
+            }
+            return;
+        }
+        ProcessResult created = runner.run(Cmd.of(SwarmArgv.overlayNetworkCreate(BIN, name, true,
+                true, PRIVATE_SUBNET, List.of(NETWORK_LABEL + "=private"))), out);
+        // The deployer ensures it too, on the first private deploy, and whoever won made the same
+        // one.
+        if (!created.ok() && !created.out().contains("already exists")) {
+            throw new IllegalStateException("the encrypted overlay network " + name
+                    + " could not be created: " + created.tailText(3));
+        }
+    }
+
     public ProcessResult ensureVolume(String name, Consumer<String> out) {
         return runner.run(Cmd.of(DockerArgv.volumeCreate(BIN, name)), out);
     }

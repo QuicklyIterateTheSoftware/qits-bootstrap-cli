@@ -125,18 +125,25 @@ class StackFileTest {
         assertThat(keysOnly(stack())).doesNotContain("update_config");
     }
 
-    /** External, because the bootstrap creates it as an attachable overlay before any of this. */
+    /**
+     * External, because the bootstrap creates both networks before any of this: qits-net as an
+     * attachable overlay, and qits-private as the deployer's encrypted one (qits-2811), which a
+     * stack would make with none of the deployer's flags.
+     */
     @Test
-    void theNetworkIsExternalAndDeclaredOnce() {
+    void theNetworksAreExternalAndDeclaredOnce() {
         assertThat(stack()).contains("  qits-net:\n").contains("    name: qits-net\n")
                 .contains("    external: true\n");
-        // Declared once. The one other external object is the SEED edge's DNS-01 token, a swarm
-        // secret this run creates before the stack is deployed (the deployed edge has none since
-        // qits-2618: it calls through qits-egress).
+        assertThat(stack()).contains("  qits-private:\n").contains("    name: qits-private\n");
+        // Declared once each. The one other external object is the SEED edge's DNS-01 token, a
+        // swarm secret this run creates before the stack is deployed (the deployed edge has none
+        // since qits-2618: it calls through qits-egress).
         assertThat(stack().lines().filter(line -> line.equals("  qits-net:")).count())
                 .isEqualTo(1);
+        assertThat(stack().lines().filter(line -> line.equals("  qits-private:")).count())
+                .isEqualTo(1);
         assertThat(stack().lines().filter(line -> line.equals("    external: true")).count())
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(stack()).contains("secrets:\n  qits-dns-hetzner-token-missing:\n"
                 + "    external: true");
         // The seed edge alone talks to Hetzner directly; the deployed edge's default is the
@@ -222,6 +229,7 @@ class StackFileTest {
                 .doesNotContain("qits/deployments:latest");
         // The file the kept services need is still whole: the header, the network and the volumes.
         assertThat(subset).contains("networks:").contains("    external: true")
+                .contains("    name: qits-net\n").contains("    name: qits-private\n")
                 .contains("  qits-oci-postgresql-data:").contains("A STACK FILE");
     }
 

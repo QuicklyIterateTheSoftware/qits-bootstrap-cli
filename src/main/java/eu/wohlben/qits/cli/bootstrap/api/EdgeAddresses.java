@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -30,6 +31,17 @@ import java.util.function.Supplier;
  * <p>
  * <b>The domain is the one the run already has, {@code QITS_DOMAIN}.</b> Without it there is no
  * public name to build, so the latch refuses, naming the setting.
+ * <p>
+ * <b>Proven is not routed: only a PUBLIC application moves</b> (qits-2811). A private
+ * application's public name resolves to the private edge, at an address that exists only inside
+ * the WireGuard tunnel and behind the resolver edge's VIP — neither of which this run's container
+ * resolves through — while its wire alias keeps answering on {@code qits-private}, which the
+ * {@code network} phase joins. So the latch records every name {@code edge-ready} proved
+ * ({@link #proven}, which is what gates the host daemon's registry pushes), but {@link #base}
+ * moves a label onto its public name only when the predicate it was built with says its
+ * application is public ({@code PlatformModel.publicLabel}). Every latched label — ci, projects,
+ * the idp, the registry — is private today, so the latch moves nothing until something public
+ * needs it; the mechanism is kept for that day.
  */
 public final class EdgeAddresses {
 
@@ -38,13 +50,21 @@ public final class EdgeAddresses {
 
     private final Supplier<Optional<String>> domain;
 
+    /** Whether a label's application is public, and so may move onto its public name at all. */
+    private final Predicate<String> publicLabel;
+
     /** Null until the edge is ready; then the names it proved, and only ever more of them. */
     private Set<String> served;
     private String servedDomain;
 
-    /** @param domain the platform's domain, read when the latch is set and not before */
-    public EdgeAddresses(Supplier<Optional<String>> domain) {
+    /**
+     * @param domain      the platform's domain, read when the latch is set and not before
+     * @param publicLabel whether a label's application is public: only those are ever routed
+     *                    through the edge, a private one stays on its alias for the whole run
+     */
+    public EdgeAddresses(Supplier<Optional<String>> domain, Predicate<String> publicLabel) {
         this.domain = domain;
+        this.publicLabel = publicLabel;
     }
 
     /** The message the latch refuses with when there is no domain to build a public name from. */
@@ -75,22 +95,35 @@ public final class EdgeAddresses {
         return served != null;
     }
 
-    /** Whether calls to {@code label} go through the edge now. */
-    public synchronized boolean throughEdge(String label) {
+    /**
+     * Whether {@code edge-ready} (or {@code registry-ready}) proved the edge serves this label over
+     * a trusted certificate — whatever the application's exposure, so the answer to "may the host
+     * daemon push to {@code registry.qits.<domain>}" rather than "where does this run dial it".
+     */
+    public synchronized boolean proven(String label) {
         return served != null && served.contains(label);
     }
 
     /**
+     * Whether calls to {@code label} go through the edge now: it is {@link #proven} and its
+     * application is public.
+     */
+    public synchronized boolean throughEdge(String label) {
+        return proven(label) && publicLabel.test(label);
+    }
+
+    /**
      * The base to dial a service at: {@code internal} before the edge is ready for its label, and
-     * the same path on {@code https://<label>.qits.<domain>} after.
+     * the same path on {@code https://<label>.qits.<domain>} after — for a public application only;
+     * a private one is {@code internal} for the whole run.
      *
      * @param label    the name the service publishes itself at ({@code ci}, {@code registry}, …)
-     * @param internal its address on qits-net, path included ({@code http://dev-qits-ci:8080/ci})
+     * @param internal its wire alias, path included ({@code http://dev-qits-ci:8080/ci})
      */
     public String base(String label, String internal) {
         String edgeDomain;
         synchronized (this) {
-            if (served == null || !served.contains(label)) {
+            if (!throughEdge(label)) {
                 return internal;
             }
             edgeDomain = servedDomain;

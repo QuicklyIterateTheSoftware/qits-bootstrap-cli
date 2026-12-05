@@ -19,7 +19,17 @@ class EdgeAddressesTest {
 
     private static final String CI = "http://prod-qits-ci:8080/ci";
 
-    private final EdgeAddresses addresses = new EdgeAddresses(() -> Optional.of("qits-dev.eu"));
+    /**
+     * The MECHANISM, with every label public — so a proved label moves. Which labels are public on
+     * the real platform is {@link PlatformModel#publicLabel}'s, asserted below with the model's own
+     * answer.
+     */
+    private final EdgeAddresses addresses =
+            new EdgeAddresses(() -> Optional.of("qits-dev.eu"), label -> true);
+
+    /** As the running program builds it: the model decides which labels are public. */
+    private final EdgeAddresses platform =
+            new EdgeAddresses(() -> Optional.of("qits-dev.eu"), PlatformModel::publicLabel);
 
     @Test
     void beforeTheEdgeIsReadyEveryServiceIsDialledAtItsAlias() {
@@ -51,6 +61,41 @@ class EdgeAddressesTest {
                 .isEqualTo("http://prod-qits-deployments:8080/deployments");
     }
 
+    /**
+     * <b>A private application stays on its alias for the whole run, proved or not</b> (qits-2811).
+     * Its public name resolves to the private edge, which this run's container cannot reach, while
+     * its alias answers on qits-private. Every label the run latches is private today, so the
+     * latch moves none of them — and still records them as proved, which is what gates the host
+     * daemon's registry pushes.
+     */
+    @Test
+    void aPrivateApplicationStaysOnItsAliasAfterTheLatch() {
+        platform.ready(List.of("ci", "projects", "idp", "registry", "system"));
+
+        assertThat(platform.edgeReady()).isTrue();
+        assertThat(platform.base("ci", CI)).isEqualTo(CI);
+        assertThat(platform.base("projects", "http://prod-qits-projects:8080"))
+                .isEqualTo("http://prod-qits-projects:8080");
+        assertThat(platform.base("idp", "http://prod-qits-idp:8080/idp"))
+                .isEqualTo("http://prod-qits-idp:8080/idp");
+        assertThat(platform.base("registry", "http://prod-qits-artifacts:8080/artifacts"))
+                .isEqualTo("http://prod-qits-artifacts:8080/artifacts");
+        assertThat(platform.throughEdge("registry")).isFalse();
+        assertThat(platform.proven("registry")).isTrue();
+        assertThat(platform.proven("deployments")).isFalse();
+    }
+
+    /** A public application still moves, by the same latch: the edge is the one seed app that is. */
+    @Test
+    void aPublicApplicationStillMovesOntoItsPublicName() {
+        platform.ready(List.of("edge", "ci"));
+
+        assertThat(platform.base("edge", "http://prod-qits-edge:8080"))
+                .isEqualTo("https://edge.qits.qits-dev.eu");
+        assertThat(platform.throughEdge("edge")).isTrue();
+        assertThat(platform.base("ci", CI)).isEqualTo(CI);
+    }
+
     /** The latch only widens: a later, narrower pass takes nothing back, and so does nothing else. */
     @Test
     void theLatchNeverGoesBackToTheAlias() {
@@ -78,15 +123,15 @@ class EdgeAddressesTest {
     /** The domain is read when the latch is set, so a run with none is refused there, by name. */
     @Test
     void withoutADomainTheLatchIsRefusedNamingTheSetting() {
-        EdgeAddresses none = new EdgeAddresses(Optional::empty);
+        EdgeAddresses none = new EdgeAddresses(Optional::empty, label -> true);
 
         assertThat(none.base("ci", CI)).isEqualTo(CI);
         assertThatThrownBy(() -> none.ready(List.of("ci")))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("QITS_DOMAIN");
         assertThat(none.edgeReady()).isFalse();
-        assertThat(new EdgeAddresses(() -> Optional.of("  ")).base("ci", CI)).isEqualTo(CI);
-        assertThatThrownBy(() -> new EdgeAddresses(() -> Optional.of("  ")).ready(List.of("ci")))
+        assertThat(new EdgeAddresses(() -> Optional.of("  "), label -> true).base("ci", CI)).isEqualTo(CI);
+        assertThatThrownBy(() -> new EdgeAddresses(() -> Optional.of("  "), label -> true).ready(List.of("ci")))
                 .hasMessage(EdgeAddresses.missingDomain());
     }
 

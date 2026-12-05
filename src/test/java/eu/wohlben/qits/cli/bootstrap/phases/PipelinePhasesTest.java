@@ -1590,7 +1590,12 @@ class PipelinePhasesTest {
 
     private static final String PIN = "2026.930.132340";
 
-    private static final String MANIFESTS = "GET https://registry.qits.qits-dev.eu/v2/";
+    /**
+     * Where the store's manifests are READ: its alias, for the whole run — qits-artifacts is
+     * {@code exposure: private}, so the latch never moves it (qits-2811). The pushes still go to
+     * {@code registry.qits.<domain>}, the host daemon's name, once registry-ready proves it.
+     */
+    private static final String MANIFESTS = "GET http://prod-qits-artifacts:8080/v2/";
 
     private static final List<String> STORE_IMAGES = List.of(
             "qits/build-images/ci-base/manifests/latest",
@@ -1630,8 +1635,9 @@ class PipelinePhasesTest {
 
     /**
      * A boot that has passed {@code registry-ready}: the domain is set and the {@code registry}
-     * label is latched, so the store is read at {@code registry.qits.<domain>} and a push is
-     * allowed — which is the only state a push phase ever runs in.
+     * label is proven, so a push to {@code registry.qits.<domain>} is allowed — which is the only
+     * state a push phase ever runs in. The store is still READ at its alias: it is private
+     * (qits-2811).
      */
     private Boot pushBoot(ScriptedRunner runner, CannedHttp http, Map<String, String> env)
             throws Exception {
@@ -2266,18 +2272,20 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>A pass is the run's edge-ready signal, and it is a latch</b> (qits-1430). Before it, every
-     * bearer call goes to its alias and no push is allowed; after
-     * it, qits-ci, qits-projects, the idp and the store are dialled at their public names — the mint
-     * of the bootstrap's own token included — and a later failing pass changes none of it.
-     * qits-deployments was not proved, so it stays on its alias.
+     * <b>A pass is the run's edge-ready signal, and it is a latch</b> (qits-1430) — <b>but only a
+     * PUBLIC application moves</b> (qits-2811). Before it, every bearer call goes to its alias and
+     * no push is allowed. After it, the registry's name is PROVEN, so the host daemon's pushes are
+     * allowed; and qits-ci, qits-projects, the idp and the store, every one of them
+     * {@code exposure: private}, stay on their aliases — their public names resolve to the private
+     * edge, which this run's container cannot reach, while the aliases answer on qits-private. A
+     * later failing pass takes the proof back no more than it did before.
      */
     @Test
-    void aPassingEdgeReadyMovesTheBearerCallsOntoThePublicNamesForGood() throws Exception {
+    void aPassingEdgeReadyProvesTheNamesAndLeavesThePrivateCallsOnTheirAliases() throws Exception {
         CannedHttp http = new CannedHttp();
         PUBLIC_NAMES.forEach(name -> http.answer(name, 401, ""));
         Map<String, String> env = new java.util.HashMap<>(DOMAIN);
-        // Off, so the store read below proves the edge alone is why it now carries a bearer.
+        // Off, so the store read below proves that nothing but routing could add a bearer to it.
         env.put("QITS_MACHINE_AUTH", "0");
         Boot boot = edgeBoot(http, env);
         boot.state.bootstrapClientId = "prod-qits-bootstrap";
@@ -2297,32 +2305,32 @@ class PipelinePhasesTest {
         assertThat(boot.registryCertificateProven()).isFalse();
         assertThat(boot.storeReadAuthorization()).isNull();
 
-        new PipelinePhases(boot).edgeReady().action().run(new CiLogStreamTest.Recorder());
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+        new PipelinePhases(boot).edgeReady().action().run(ctx);
 
         http.calls.clear();
-        http.answer("GET https://idp.qits.qits-dev.eu/idp/q/health/ready", 200, "");
-        http.answer("FORM https://idp.qits.qits-dev.eu/idp/token", 200,
-                "{\"access_token\":\"edge-token\",\"expires_in\":3600}");
         boot.ci.health();
         boot.projects.health();
         boot.pd.health();
-        assertThat(boot.storeReadAuthorization()).isEqualTo("Bearer edge-token");
         assertThat(http.calls).containsExactly(
-                "GET https://ci.qits.qits-dev.eu/ci/q/health/ready",
-                "GET https://projects.qits.qits-dev.eu/projects/q/health/ready",
-                "GET " + boot.config.platformDeploymentsUrl() + "/q/health/ready",
-                "GET https://idp.qits.qits-dev.eu/idp/q/health/ready",
-                "FORM https://idp.qits.qits-dev.eu/idp/token");
-        assertThat(boot.artifacts.base()).isEqualTo("https://registry.qits.qits-dev.eu/artifacts");
-        assertThat(boot.artifacts.registryBase()).isEqualTo("https://registry.qits.qits-dev.eu");
+                "GET " + boot.config.ciUrl() + "/q/health/ready",
+                "GET " + boot.config.projectsUrl() + "/projects/q/health/ready",
+                "GET " + boot.config.platformDeploymentsUrl() + "/q/health/ready");
+        assertThat(boot.storeReadAuthorization()).isNull();
+        assertThat(boot.artifacts.base()).isEqualTo(boot.config.artifactsUrl());
         assertThat(boot.registryHost()).isEqualTo("registry.qits.qits-dev.eu");
+        assertThat(boot.registryCertificateProven()).isTrue();
+        assertThat(boot.addresses.edgeReady()).isTrue();
+        assertThat(boot.addresses.throughEdge(Boot.CI_LABEL)).isFalse();
+        assertThat(ctx.logs).anyMatch(line -> line.contains("stays on their aliases over qits-private"));
 
-        // The latch holds through a later pass that fails.
+        // The proof holds through a later pass that fails.
         PUBLIC_NAMES.forEach(name -> http.answer(name, 503, ""));
         assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
                 .run(new CiLogStreamTest.Recorder())).isInstanceOf(IllegalStateException.class);
-        assertThat(boot.projects.base()).isEqualTo("https://projects.qits.qits-dev.eu");
-        assertThat(boot.addresses.throughEdge(Boot.CI_LABEL)).isTrue();
+        assertThat(boot.projects.base()).isEqualTo(boot.config.projectsUrl());
+        assertThat(boot.addresses.proven(Boot.CI_LABEL)).isTrue();
+        assertThat(boot.registryCertificateProven()).isTrue();
     }
 
     /** A gate that never passes moves nothing: the run stays on its aliases. */
@@ -2462,7 +2470,8 @@ class PipelinePhasesTest {
      * <b>registry-ready waits for {@code registry.qits.<domain>} over a TRUSTED certificate and
      * latches that label alone.</b> A failed handshake — the placeholder — is no answer and the wait
      * goes on; the 401 of the token dance is the door. Only the registry is asked, and only the
-     * registry moves to its public name: ci, projects and the idp wait for edge-ready.
+     * registry is proven. Its reads stay on the alias all the same — it is private (qits-2811) — and
+     * ci, projects and the idp wait for edge-ready.
      */
     @Test
     void registryReadyWaitsForATrustedCertificateAndLatchesTheRegistryAlone() throws Exception {
@@ -2478,7 +2487,8 @@ class PipelinePhasesTest {
         assertThat(http.calls).containsOnly(REGISTRY_V2);
         assertThat(boot.registryCertificateProven()).isTrue();
         assertThat(boot.registryHost()).isEqualTo("registry.qits.qits-dev.eu");
-        assertThat(boot.artifacts.base()).isEqualTo("https://registry.qits.qits-dev.eu/artifacts");
+        assertThat(boot.artifacts.base()).isEqualTo(boot.config.artifactsUrl());
+        assertThat(boot.addresses.throughEdge(Boot.REGISTRY_LABEL)).isFalse();
         assertThat(boot.addresses.throughEdge(Boot.CI_LABEL)).isFalse();
         assertThat(boot.projects.base()).isEqualTo(boot.config.projectsUrl());
     }

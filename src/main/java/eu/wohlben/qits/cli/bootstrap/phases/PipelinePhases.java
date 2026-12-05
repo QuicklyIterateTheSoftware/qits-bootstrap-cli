@@ -2740,11 +2740,18 @@ public class PipelinePhases {
             awaitServed(ctx, "the platform's edge", probes);
             List<String> labels = probes.stream().map(EdgeProbe::label).toList();
             boot.addresses.ready(labels);
-            ctx.log("  from here on this run dials " + labels.stream()
+            // Only a PUBLIC application moves (qits-2811): a private one stays on its alias,
+            // resolved over qits-private, for the whole run — see EdgeAddresses.
+            List<String> moved = labels.stream()
                     .filter(label -> !"system".equals(label))
-                    .map(label -> EdgeAddresses.host(label, domain))
-                    .collect(java.util.stream.Collectors.joining(", "))
-                    + " through the edge — never their aliases again");
+                    .filter(boot.addresses::throughEdge).toList();
+            ctx.log(moved.isEmpty()
+                    ? "  every name proved is a private application's, so this run stays on their"
+                            + " aliases over " + Boot.PRIVATE_NETWORK
+                    : "  from here on this run dials " + moved.stream()
+                            .map(label -> EdgeAddresses.host(label, domain))
+                            .collect(java.util.stream.Collectors.joining(", "))
+                            + " through the edge — never their aliases again");
             ctx.note(probes.size() + " names served");
         });
     }

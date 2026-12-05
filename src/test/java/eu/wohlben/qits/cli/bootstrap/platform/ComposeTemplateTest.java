@@ -318,7 +318,7 @@ class ComposeTemplateTest {
      * <p>
      * The seed services are the only thing standing before qits-deployments has deployed anything,
      * so the dual alias the deployer grants does not exist yet. A stack file cannot add an alias to
-     * the short {@code networks: [qits-net]} form, so the choice of form IS the choice of whether a
+     * the short {@code networks: [...]} form, so the choice of form IS the choice of whether a
      * second name answers — see {@link PlatformModel#seedNetworks}.
      */
     @Test
@@ -345,7 +345,38 @@ class ComposeTemplateTest {
         // And no long networks: form is left at all — the edge's machine-name aliases went with
         // qits-1434, so it joins qits-net under its own name like every other seed service.
         assertThat(serviceBlock(compose, ENV + "-qits-edge")).contains("networks: [qits-net]");
-        assertThat(serviceBlock(compose, ENV + "-qits-ci")).contains("networks: [qits-net]");
+        assertThat(serviceBlock(compose, ENV + "-qits-ci"))
+                .contains("networks: [qits-net, qits-private]");
+    }
+
+    /**
+     * <b>Every PRIVATE seed service joins qits-private beside qits-net, and the public two do
+     * not</b> (qits-2811). The deployer puts a private successor on qits-private alone, so from the
+     * first seed deploy a twin on qits-net alone would lose it; on both, the twins still standing
+     * and the successors already deployed reach each other through the seed window — the shape of
+     * {@code exposure: both} (qits-2819). The seed edge and the database are public, and stay on
+     * qits-net alone, where every twin still finds them.
+     */
+    @Test
+    void everyPrivateSeedServiceIsOnBothNetworksAndThePublicOnesOnQitsNetAlone() {
+        String compose = ComposeTemplate.compose(tokens());
+
+        for (String name : PlatformModel.CORE) {
+            // qits-certificates has no block in this file at all (qits-2645).
+            if (name.equals("certificates")) {
+                continue;
+            }
+            String block = serviceBlock(compose, PlatformModel.wireAlias(name, ENV));
+            List<String> networks = block.lines().map(String::strip)
+                    .filter(line -> line.startsWith("networks:")).toList();
+            assertThat(networks).as("%s's networks", name).containsExactly(
+                    PlatformModel.privateExposure(name)
+                            ? "networks: [qits-net, qits-private]" : "networks: [qits-net]");
+        }
+        assertThat(serviceBlock(compose, ENV + "-qits-oci-postgresql"))
+                .contains("networks: [qits-net]").doesNotContain("qits-private]");
+        assertThat(serviceBlock(compose, ENV + "-qits-deployments"))
+                .contains("networks: [qits-net, qits-private]");
     }
 
     @Test
@@ -519,9 +550,9 @@ class ComposeTemplateTest {
         // So neither declares an alias beside it. The long networks: form existed to make the
         // qualified name resolve during the seed window, before any deployer could grant it.
         assertThat(serviceBlock(compose, ENV + "-qits-deployments"))
-                .contains("networks: [qits-net]");
+                .contains("networks: [qits-net, qits-private]");
         assertThat(serviceBlock(compose, ENV + "-qits-events"))
-                .contains("networks: [qits-net]");
+                .contains("networks: [qits-net, qits-private]");
         // And its idp client id is the same alias, on the seed stack where the credential is
         // spelled at all. The deployer's settings spell no identity for anybody.
         assertThat(ComposeTemplateTest.serviceBlock(compose, ENV + "-qits-deployments"))

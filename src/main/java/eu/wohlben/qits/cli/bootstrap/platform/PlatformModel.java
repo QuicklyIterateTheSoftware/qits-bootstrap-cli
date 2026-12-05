@@ -602,25 +602,110 @@ public final class PlatformModel {
     }
 
     /**
+     * <b>The encrypted overlay a private application lives on</b> — the deployer's
+     * {@code qits.deployments.swarm.private-network}, shipped as {@code qits-private}. Spelled once,
+     * here, because the stack file, the {@code network} phase ({@code Boot.PRIVATE_NETWORK}) and
+     * the resolver-edge lookup ({@link PrivateEdgeResolvers}) all have to name the same network.
+     */
+    public static final String PRIVATE_NETWORK = "qits-private";
+
+    /**
+     * <b>The seed applications whose own {@code .config/qits/deployments.yml} says
+     * {@code exposure: private}</b> (qits-2811) — model names, so {@code artifacts} is the
+     * registry. Read off those files at the 2026-12-05 releases: every seed application but two.
+     * qits-edge is the public door and says no exposure at all (public is the default), and
+     * qits-oci-postgresql says {@code public}; both stay on qits-net alone.
+     * <p>
+     * <b>Restated rather than read, and that is a choice with a cost.</b> Nothing in this program
+     * parses a {@code deployments.yml} — the deployer reads it at the release tag, and the boot only
+     * hands the tag over — and the seed stack is generated before any phase could read one at the
+     * right ref. So the answer is a table, and a table goes stale the day an application changes
+     * its exposure: a seed twin of a newly private application would stand on qits-net alone, and
+     * its successor on qits-private alone, with nothing in between until the train replaces the
+     * twin. Move this list in the same change that moves an application's exposure.
+     * {@code PlatformModelTest} holds it to {@link #CORE} so that a new seed application is a
+     * failing test, not a silent public default.
+     * <p>
+     * What the list decides is two things and no more: which seed services join
+     * {@link #PRIVATE_NETWORK} as well as qits-net ({@link #seedNetworks}), and which labels the
+     * edge latch may move onto a public name ({@link #publicLabel}).
+     */
+    public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
+            "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
+            "githost", "containers", "ci", "system", "deployments");
+
+    /** Whether the application named is {@code exposure: private} — see {@link #PRIVATE_EXPOSURE}. */
+    public static boolean privateExposure(String name) {
+        return PRIVATE_EXPOSURE.contains(name);
+    }
+
+    /**
+     * <b>Whether the edge latch may move this label onto its public name</b>: the label's
+     * application is known and is not {@link #privateExposure private}. A private application's
+     * public name resolves to the private edge, whose address exists only inside the WireGuard
+     * tunnel and behind the resolver edge's VIP — neither of which this run's own container
+     * resolves through — while its wire alias answers on {@link #PRIVATE_NETWORK}, which the
+     * {@code network} phase joins. So a private label stays on its alias for the whole run.
+     * <p>
+     * A label this model cannot place is answered {@code false} too: staying on the alias is the
+     * one choice that can never strand a call on a name nothing here resolves.
+     */
+    public static boolean publicLabel(String label) {
+        String name = nameOfLabel(label);
+        return name != null && !privateExposure(name);
+    }
+
+    /**
+     * The model name a browser label belongs to — the inverse of {@link #browserLabel}, with
+     * {@code registry} for qits-artifacts ({@link #EDGE_APPS}) — or null for a label no
+     * {@link #CORE} application publishes.
+     */
+    static String nameOfLabel(String label) {
+        if ("registry".equals(label)) {
+            return "artifacts";
+        }
+        for (String name : CORE) {
+            if (browserLabel(name).equals(label)) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    /**
      * A seed service's whole {@code networks:} block, in the stack file's own words.
      *
-     * <p>Always the short form {@code networks: [qits-net]}, because a seed service's NAME is
-     * already the address every consumer is configured with — {@link #wireAlias} is what both the
-     * stack file and the deployer use.
+     * <p>The short form, because a seed service's NAME is already the address every consumer is
+     * configured with — {@link #wireAlias} is what both the stack file and the deployer use. It is
+     * {@code networks: [qits-net]} for a public application and
+     * {@code networks: [qits-net, qits-private]} for a {@link #privateExposure private} one
+     * (qits-2811).
+     *
+     * <p><b>A private seed twin on BOTH networks is transitional, and it is the shape of
+     * {@code exposure: both}</b> (qits-2819). The deployer puts a private service on
+     * {@link #PRIVATE_NETWORK} only, never on both: each {@code seed-deploy-*} replaces one twin
+     * with a successor that answers its alias on qits-private alone, while the twins not yet
+     * replaced — the seed deployer among them, which is never seed-deployed — still stand. A twin
+     * on qits-net alone would stop resolving that alias at the first seed deploy (the idp's), and
+     * every later one would strand more of the seed. On both networks, the twins still on qits-net
+     * and the successors already on qits-private reach each other for the whole seed window, and
+     * the train retires the twins one by one. The seed edge and the database are public and stay on
+     * qits-net alone, where every twin and the payload container still find them.
      *
      * <p><b>There was a long form, and it existed for the plane.</b> A platform service's seed
      * container was named bare while configuration had begun addressing it as {@code <env>-<app>},
      * so it declared that second name as a network alias to make both spellings resolve during the
-     * seed window. One name now, so there is no second one to declare. The method survives the
-     * fragment it used to choose between because {@code ComposeTemplate} substitutes a whole
-     * {@code networks:} block here, and a template that spelled it inline would be a copy of this
-     * decision rather than a use of it.
+     * seed window. One name now, so there is no second one to declare. The method survives because
+     * {@code ComposeTemplate} substitutes a whole {@code networks:} block here, and a template that
+     * spelled it inline would be a copy of this decision rather than a use of it.
      *
-     * <p>The parameters are kept for that same reason — a caller passes the application and the
-     * environment without having to know that the answer no longer varies by either.
+     * <p>The environment and indent parameters are kept for that same reason — a caller passes
+     * them without having to know that the answer does not vary by either.
      */
     public static String seedNetworks(String name, String envName, String indent) {
-        return "networks: [qits-net]";
+        return privateExposure(name)
+                ? "networks: [qits-net, " + PRIVATE_NETWORK + "]"
+                : "networks: [qits-net]";
     }
 
     /**
