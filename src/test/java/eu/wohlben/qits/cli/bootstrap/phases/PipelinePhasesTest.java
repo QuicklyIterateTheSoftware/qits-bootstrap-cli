@@ -1262,9 +1262,10 @@ class PipelinePhasesTest {
 
     /**
      * <b>The closing report names only PUBLIC hosts for the byte plane</b> (owner ruling
-     * 2026-11-05): the registry, the mirror and the git host at {@code <label>.qits.<domain>}, and
-     * dockerd's advice is one {@code registry-mirrors} line naming {@code https://mirror.qits.<domain>}
-     * — with no {@code insecure-registries} entry, and no machine name anywhere.
+     * 2026-11-05): the registry, the mirror and the git host at {@code <label>.qits.<domain>},
+     * reached by this host through the {@code qits0} tunnel {@code host-join} joins (qits-2830) —
+     * with no {@code registry-mirrors} advice, no {@code insecure-registries} entry, and no machine
+     * name anywhere.
      */
     @Test
     void theReportNamesOnlyPublicHostsAndNoInsecureRegistries(@TempDir Path temp)
@@ -1280,8 +1281,11 @@ class PipelinePhasesTest {
 
         assertThat(ctx.lines).anyMatch(line -> line.startsWith("registry:  registry.qits.qits-dev.eu"));
         assertThat(ctx.lines).anyMatch(line -> line.startsWith("mirror:    mirror.qits.qits-dev.eu"));
-        assertThat(ctx.lines).anyMatch(line -> line.contains(
-                "\"registry-mirrors\": [\"https://mirror.qits.qits-dev.eu\"]"));
+        assertThat(String.join("\n", ctx.lines))
+                .contains("its qits0 node tunnel — joined by the host-join phase as the "
+                        + "localhost target's")
+                .doesNotContain("registry-mirrors")
+                .doesNotContain("qits-2830");
         assertThat(ctx.lines).noneMatch(line -> line.contains("\"insecure-registries\""));
         assertThat(ctx.lines).noneMatch(line -> line.matches(
                 ".*\\b(registry|mirror|githost)\\.[a-z0-9-]+\\.(localhost|internal)\\b.*"));
@@ -1316,24 +1320,26 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>The preflight checks the new advice</b>: a daemon whose {@code registry-mirrors} names
-     * {@code https://mirror.qits.<domain>} (docker answers it with a trailing slash) gets no
-     * warning; any other daemon is told the one line to add, and told that no
-     * {@code insecure-registries} entry is needed.
+     * <b>The preflight advises no mirror any more</b> (qits-2830): a daemon whose
+     * {@code registry-mirrors} names {@code mirror.qits.<domain>}, in any spelling docker answers,
+     * is told once that the entry gives no cache and can go; any other daemon is told nothing.
      */
     @Test
-    void thePreflightAdvisesThePublicMirrorAndNoInsecureRegistries() {
-        assertThat(SeedPhases.registryMirrorWarning(
-                List.of("https://mirror.qits.qits-dev.eu/"), "qits-dev.eu")).isEmpty();
-        assertThat(SeedPhases.registryMirrorWarning(
-                List.of("https://mirror.qits.qits-dev.eu"), "qits-dev.eu")).isEmpty();
+    void thePreflightSaysAMirrorEntryGivesNoCache() {
+        for (String entry : List.of("https://mirror.qits.qits-dev.eu/",
+                "https://mirror.qits.qits-dev.eu", "mirror.qits.qits-dev.eu:443")) {
+            assertThat(SeedPhases.registryMirrorNote(List.of("https://mirror.gcr.io/", entry),
+                    "qits-dev.eu")).get().asString()
+                    .contains("registry-mirrors names " + entry)
+                    .contains("gives no cache")
+                    .contains("dockerd sends no credential to a mirror")
+                    .contains("can be removed")
+                    .doesNotContain("Add ");
+        }
         for (List<String> mirrors : List.of(List.<String>of(),
-                List.of("http://mirror.dev.localhost:8080/"), List.of("https://mirror.gcr.io/"))) {
-            assertThat(SeedPhases.registryMirrorWarning(mirrors, "qits-dev.eu")).get()
-                    .asString()
-                    .contains("\"registry-mirrors\": [\"https://mirror.qits.qits-dev.eu\"]")
-                    .contains("no insecure-registries entry is needed")
-                    .doesNotContain("localhost");
+                List.of("http://mirror.dev.localhost:8080/"), List.of("https://mirror.gcr.io/"),
+                List.of("https://mirror.qits.qits-dev.eu.example.org/"))) {
+            assertThat(SeedPhases.registryMirrorNote(mirrors, "qits-dev.eu")).isEmpty();
         }
     }
 
@@ -1935,6 +1941,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-containers:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-ci:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-system:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-network-access:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-edge:" + RELEASE);
         // The deployer's own image is not among them: its deployment stays last of the train.
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits-deployments:"));
@@ -1965,7 +1972,7 @@ class PipelinePhasesTest {
         assertThatThrownBy(() -> new PipelinePhases(rerun).seedImagesPublish().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(PhaseSkipped.class)
-                .hasMessageContaining("the registry holds all 12 seed-deployed images");
+                .hasMessageContaining("the registry holds all 13 seed-deployed images");
         assertThat(again.lines()).noneMatch(line -> line.startsWith("docker tag")
                 || line.contains(" push "));
     }
@@ -3012,6 +3019,271 @@ class PipelinePhasesTest {
         assertThat(registered.environment()).isEmpty();
     }
 
+    /**
+     * {@code target-localhost} then {@code target-runner}, on one instance: the declaration hands
+     * the runner what it settled, in memory, as the plan's single {@code PipelinePhases} does.
+     */
+    private static void startTarget(Boot boot, eu.wohlben.qits.cli.bootstrap.engine.PhaseContext ctx)
+            throws Exception {
+        PipelinePhases phases = new PipelinePhases(boot);
+        phases.localhostTarget().action().run(ctx);
+        phases.localhostRunner().action().run(ctx);
+    }
+
+    // --- this host, joined to its own private network (qits-2830) -------------------------------
+
+    /** The bootstrap's own bearer, as runnerPhaseBoot's idp mints it. */
+    private static final String BEARER = "bootstrap-bearer";
+
+    /**
+     * A host as {@code host-join} finds it: whether it is already joined as the target, what the
+     * join answers, what the wait sees and what the registry probe prints. Every other docker call
+     * answers ok.
+     */
+    private static ScriptedRunner hostDocker(boolean joined, ProcessResult join, ProcessResult reach,
+                                             String probe) {
+        return new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker info")) {
+                return ScriptedRunner.ok("Platform-Host.example.org");
+            }
+            if (line.contains("/etc/qits/node-tunnel/bootstrap-target 2>/dev/null")) {
+                return joined ? ScriptedRunner.ok() : ScriptedRunner.failed();
+            }
+            if (line.contains(" join --url ")) {
+                return join;
+            }
+            if (line.contains("nc -z -w 3 100.96.0.1 443")) {
+                return reach;
+            }
+            if (line.contains("curlimages/curl")) {
+                return ScriptedRunner.ok(probe);
+            }
+            return ScriptedRunner.ok();
+        });
+    }
+
+    private Boot joinBoot(ScriptedRunner runner) throws Exception {
+        Boot boot = runnerPhaseBoot(runner, new CannedHttp(), Map.of(
+                "QITS_POLL_INTERVAL", "PT0.001S", "QITS_EDGE_READY_TIMEOUT", "PT0.2S"));
+        boot.state.targetId = RUNNER_ID;
+        return boot;
+    }
+
+    private static final ProcessResult REACHED = ScriptedRunner.ok("reached 100.96.0.1:443");
+
+    /**
+     * <b>A HOST WITH NO TUNNEL IS JOINED</b>: the forward on qits-private to network-access's alias,
+     * the helper fetched through it and installed, the join in the host's namespaces as the
+     * target under the host's short name, the target recorded, and the forward removed — then the
+     * wait and the 401. The bearer is an environment NAME on every command line and a value only in
+     * the process's environment, masked.
+     */
+    @Test
+    void aHostWithNoTunnelIsJoinedThroughATemporaryForward() throws Exception {
+        ScriptedRunner runner = hostDocker(false, ScriptedRunner.ok("joined the private network as "
+                + "100.96.0.16"), REACHED, "401");
+        Boot boot = joinBoot(runner);
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(boot).hostJoin().action().run(ctx);
+
+        List<String> lines = runner.lines();
+        String create = "docker create --name qits-bootstrap-host-join "
+                + "--label qits.bootstrap.temporary=true --network qits-private -p 127.0.0.1:18090:8080 "
+                + "alpine/socat TCP-LISTEN:8080,fork,reuseaddr TCP:prod-qits-network-access:8080";
+        assertThat(lines).contains(create);
+        String fetch = lines.stream().filter(line -> line.contains("wget ")).findFirst()
+                .orElseThrow();
+        assertThat(fetch).startsWith("docker run --rm --privileged --pid=host --network host "
+                        + "-e QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN alpine:3 sh -c ")
+                .contains("--header \"Authorization: Bearer $QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN\"")
+                .contains("'http://127.0.0.1:18090/network-access/api/nodes/qits-node-tunnel'")
+                .contains("chmod 0755 /usr/local/bin/qits-node-tunnel.new")
+                .contains("mv -f /usr/local/bin/qits-node-tunnel.new /usr/local/bin/qits-node-tunnel");
+        String join = "docker run --rm --privileged --pid=host --network host "
+                + "-e QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN alpine:3 nsenter -t 1 -m -n -- "
+                + "/usr/local/bin/qits-node-tunnel join --url http://127.0.0.1:18090/network-access "
+                + "--target " + RUNNER_ID + " --name platform-host";
+        assertThat(lines).contains(join);
+        String record = lines.stream().filter(line -> line.contains("printf"))
+                .findFirst().orElseThrow();
+        assertThat(record).endsWith("> /etc/qits/node-tunnel/bootstrap-target sh " + RUNNER_ID);
+        // The order: a leftover forward goes, the forward stands, helper, join, record, the forward
+        // goes again — and only then the wait and the proof.
+        assertThat(lines).containsSubsequence("docker rm -f qits-bootstrap-host-join", create,
+                "docker start qits-bootstrap-host-join", fetch, join, record,
+                "docker rm -f qits-bootstrap-host-join");
+        int removed = lines.lastIndexOf("docker rm -f qits-bootstrap-host-join");
+        assertThat(lines.subList(removed, lines.size()))
+                .anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 443"))
+                .anyMatch(line -> line.contains("curlimages/curl"));
+        // The bearer: a value only in the environment of the two commands that need it.
+        assertThat(lines).noneMatch(line -> line.contains(BEARER));
+        assertThat(ctx.logs).noneMatch(line -> line.contains(BEARER));
+        List<Cmd> carrying = runner.cmds.stream()
+                .filter(cmd -> cmd.environment().containsKey(HostJoin.TOKEN_ENV)).toList();
+        assertThat(carrying).hasSize(2).allSatisfy(cmd -> {
+            assertThat(cmd.environment()).containsEntry(HostJoin.TOKEN_ENV, BEARER);
+            assertThat(cmd.maskText("said " + BEARER)).isEqualTo("said ***");
+        });
+        assertThat(String.join(" ", carrying.get(0).command())).isEqualTo(fetch);
+        assertThat(String.join(" ", carrying.get(1).command())).isEqualTo(join);
+    }
+
+    /**
+     * <b>The registry probe asks the host's namespace, with the name resolved to the private
+     * edge</b>, and prints the status alone.
+     */
+    @Test
+    void theRegistryIsProvedThroughThePrivateEdgeFromTheHost() throws Exception {
+        ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(), REACHED, "401");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(joinBoot(runner)).hostJoin().action().run(ctx);
+
+        assertThat(runner.lines()).contains("docker run --rm --network host curlimages/curl -s -o "
+                + "/dev/null -w %{http_code} --connect-timeout 5 --max-time 20 --resolve "
+                + "registry.qits.qits-dev.eu:443:100.96.0.1 https://registry.qits.qits-dev.eu/v2/");
+        assertThat(ctx.logs).contains("  https://registry.qits.qits-dev.eu/v2/ answers 401 through "
+                + "100.96.0.1");
+    }
+
+    /**
+     * <b>A RERUN ON A JOINED HOST JOINS NOTHING</b>: the unit is active and the record names this
+     * target, so there is no forward, no helper and no join — only the wait and the proof.
+     */
+    @Test
+    void aHostAlreadyJoinedAsTheTargetOnlyWaits() throws Exception {
+        ScriptedRunner runner = hostDocker(true, ScriptedRunner.failed("must not run"), REACHED,
+                "401");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(joinBoot(runner)).hostJoin().action().run(ctx);
+
+        assertThat(runner.lines()).noneMatch(line -> line.contains("qits-bootstrap-host-join")
+                || line.contains("wget ") || line.contains(" join --url ")
+                || line.contains("printf"));
+        assertThat(runner.lines().getFirst())
+                .contains("systemctl is-active --quiet qits-node-tunnel && [ \"$(cat "
+                        + "/etc/qits/node-tunnel/bootstrap-target 2>/dev/null)\" = \"$1\" ] sh "
+                        + RUNNER_ID);
+        assertThat(runner.lines()).anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 443"))
+                .anyMatch(line -> line.contains("curlimages/curl"));
+        assertThat(runner.cmds).noneMatch(cmd -> cmd.environment().containsKey(HostJoin.TOKEN_ENV));
+        assertThat(ctx.logs).anyMatch(line -> line.contains("joined as target " + RUNNER_ID
+                + " — no join, only the wait"));
+    }
+
+    /**
+     * <b>A REFUSED JOIN FAILS THE PHASE WITH THE HELPER'S OWN WORDS</b> — a 409 while no private
+     * edge has announced itself, a host with no /dev/net/tun — and the forward is removed anyway.
+     * Nothing is recorded and nothing is waited for.
+     */
+    @Test
+    void aRefusedJoinFailsWithTheHelpersOutputAndStillRemovesTheForward() throws Exception {
+        for (String refusal : List.of(
+                "qits-network-access refused the join: 409 no private edge has announced itself",
+                "qits-node-tunnel: this host has no usable /dev/net/tun (no such file)",
+                "this host does not run systemd, so qits-node-tunnel cannot keep the tunnel up")) {
+            ScriptedRunner runner = hostDocker(false, ScriptedRunner.failed(refusal), REACHED, "401");
+
+            assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
+                    .run(new CiLogStreamTest.Recorder()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("qits-node-tunnel join did not join this host")
+                    .hasMessageContaining(refusal)
+                    .hasMessageNotContaining(BEARER);
+
+            List<String> lines = runner.lines();
+            assertThat(lines.getLast()).isEqualTo("docker rm -f qits-bootstrap-host-join");
+            assertThat(lines).noneMatch(line -> line.contains("printf")
+                    || line.contains("nc -z") || line.contains("curlimages/curl"));
+        }
+    }
+
+    /** A helper that cannot be fetched fails the phase too, and the forward goes with it. */
+    @Test
+    void aHelperThatCannotBeFetchedFailsAndRemovesTheForward() throws Exception {
+        ScriptedRunner base = hostDocker(false, ScriptedRunner.ok(), REACHED, "401");
+        ScriptedRunner runner = new ScriptedRunner(command ->
+                String.join(" ", command).contains("wget ")
+                        ? ScriptedRunner.failed("wget: server returned error: HTTP/1.1 401 Unauthorized")
+                        : base.run(Cmd.of(command), null));
+
+        assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .hasMessageContaining("fetching qits-node-tunnel")
+                .hasMessageContaining("401 Unauthorized");
+        assertThat(runner.lines().getLast()).isEqualTo("docker rm -f qits-bootstrap-host-join");
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" join --url "));
+    }
+
+    /**
+     * <b>THE WAIT IS BOUNDED</b>: a tunnel that never comes up ends the phase at
+     * {@code QITS_EDGE_READY_TIMEOUT}, naming what the last poll saw and where to look.
+     */
+    @Test
+    void aTunnelThatNeverComesUpTimesOut() throws Exception {
+        ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(),
+                ScriptedRunner.failed("qits-node-tunnel is not active"), "401");
+
+        assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("gave up waiting for this host's qits0 tunnel to 100.96.0.1")
+                .hasMessageContaining("last seen: qits-node-tunnel is not active")
+                .hasMessageContaining("journalctl -u qits-node-tunnel");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("curlimages/curl"));
+    }
+
+    /** A tunnel that comes up after a few polls passes, and only then is the registry probed. */
+    @Test
+    void theWaitPassesOnceTheUnitIsActiveAndThePrivateEdgeAnswers() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger polls = new java.util.concurrent.atomic.AtomicInteger();
+        ScriptedRunner base = hostDocker(true, ScriptedRunner.ok(), REACHED, "401");
+        ScriptedRunner runner = new ScriptedRunner(command ->
+                String.join(" ", command).contains("nc -z -w 3 100.96.0.1 443")
+                        && polls.incrementAndGet() < 3
+                        ? ScriptedRunner.failed("no TCP connect to 100.96.0.1:443")
+                        : base.run(Cmd.of(command), null));
+
+        new PipelinePhases(joinBoot(runner)).hostJoin().action().run(new CiLogStreamTest.Recorder());
+
+        assertThat(polls.get()).isEqualTo(3);
+        assertThat(runner.lines().getLast()).contains("curlimages/curl");
+    }
+
+    /**
+     * <b>A REGISTRY THAT DOES NOT ANSWER 401 THROUGH THE TUNNEL FAILS THE PHASE</b>: a timeout
+     * ({@code 000}) is a host that would fail every private pull.
+     */
+    @Test
+    void aRegistryThatDoesNotAnswerThroughTheTunnelFailsThePhase() throws Exception {
+        for (String probe : List.of("000", "421")) {
+            ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(), REACHED, probe);
+
+            assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
+                    .run(new CiLogStreamTest.Recorder()))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("https://registry.qits.qits-dev.eu/v2/ through 100.96.0.1 "
+                            + "answered " + (probe.equals("000") ? "nothing" : probe));
+        }
+    }
+
+    /** No target of this installation's, no node to join as: skipped, and no docker at all. */
+    @Test
+    void noTargetMeansNoJoin() throws Exception {
+        ScriptedRunner runner = hostDocker(false, ScriptedRunner.ok(), REACHED, "401");
+        Boot boot = joinBoot(runner);
+        boot.state.targetId = null;
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).hostJoin().action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(PhaseSkipped.class);
+        assertThat(runner.lines()).isEmpty();
+    }
+
     /** The boot a target phase runs in, with qits-system's runner pin. */
     private Boot tgPhaseBoot(ScriptedRunner runner, CannedHttp http) throws Exception {
         Boot boot = runnerPhaseBoot(runner, http, Map.of());
@@ -3073,7 +3345,7 @@ class PipelinePhasesTest {
         Boot boot = tgPhaseBoot(runner, http);
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
-        new PipelinePhases(boot).localhostTarget().action().run(ctx);
+        startTarget(boot, ctx);
 
         int slots = eu.wohlben.qits.cli.bootstrap.platform.TargetSlots.targetSlotsFor(
                 eu.wohlben.qits.cli.bootstrap.platform.TargetSlots.hostMemoryBytes(), 2, 2);
@@ -3136,6 +3408,49 @@ class PipelinePhasesTest {
     }
 
     /**
+     * <b>THE DECLARATION PULLS NOTHING AND STARTS NOTHING</b> (qits-2830): {@code target-localhost}
+     * asks the store and declares, and the runner's pull — a host pull of the private registry —
+     * and its start are {@code target-runner}'s, after {@code host-join}.
+     */
+    @Test
+    void theDeclarationPullsNothingAndTheRunnerPhasePullsAndStarts() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            ProcessResult edge = edgeAndCreate(line);
+            if (edge != null) {
+                return edge;
+            }
+            if (line.startsWith("docker image inspect") || line.startsWith("docker volume inspect")) {
+                return ScriptedRunner.failed("absent");
+            }
+            return ScriptedRunner.ok();
+        });
+        CannedHttp http = new CannedHttp()
+                .answer("GET " + TARGETS, 200, tgListing())
+                .answer(TG_MANIFEST, 200, "")
+                .answer("POST " + TARGETS, 201, tgRegistration(RUNNER_ID, TOKEN));
+        Boot boot = tgPhaseBoot(runner, http);
+        PipelinePhases phases = new PipelinePhases(boot);
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        phases.localhostTarget().action().run(ctx);
+
+        assertThat(boot.state.targetId).isEqualTo(RUNNER_ID);
+        assertThat(boot.state.targetContainer).isNull();
+        assertThat(runner.lines()).noneMatch(line -> line.contains(" pull "));
+        assertThat(runOf(runner)).isNull();
+
+        phases.localhostRunner().action().run(ctx);
+
+        assertThat(runner.lines()).anyMatch(line -> line.endsWith(" pull " + TG_IMAGE_REF));
+        assertThat(runOf(runner)).isNotNull();
+        assertThat(boot.state.targetContainer).isEqualTo(TG_CONTAINER);
+        // A second instance knows nothing of what the first declared: it starts no runner.
+        assertThatThrownBy(() -> new PipelinePhases(boot).localhostRunner().action().run(ctx))
+                .isInstanceOf(PhaseSkipped.class);
+    }
+
+    /**
      * <b>THE HARD RULE, on the live estate</b>: its targets are somebody's, so nothing is started
      * — no store read, no create, no docker — and the wait skips with it.
      */
@@ -3146,8 +3461,7 @@ class PipelinePhasesTest {
         Boot boot = tgPhaseBoot(runner, http);
         boot.state.targetId = "left-by-an-earlier-phase";
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(PhaseSkipped.class)
                 .hasMessageContaining("somebody's");
         assertThat(beyondTheBearer(http)).containsExactly("GET " + TARGETS);
@@ -3169,8 +3483,7 @@ class PipelinePhasesTest {
         CannedHttp http = new CannedHttp().answer("GET " + TARGETS, 503, "down");
         Boot boot = tgPhaseBoot(runner, http);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("did not list its targets");
         assertThat(runner.argv).isEmpty();
@@ -3205,7 +3518,7 @@ class PipelinePhasesTest {
                 .answer("POST " + TARGETS, 201, tgRegistration(RUNNER_ID, TOKEN));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(runner.lines()).contains("docker tag qits/qits-system-runner:" + TG_PIN + " "
                 + TG_IMAGE_REF);
@@ -3224,7 +3537,7 @@ class PipelinePhasesTest {
                 tgRow(RUNNER_ID, "localhost", true, false, "2026-10-23T10:00:00Z", null)));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(runner.lines()).contains("docker ps -a --filter label=qits.system.runner.process="
                 + RUNNER_ID + " --format {{.Names}} {{.State}}", "docker start " + TG_CONTAINER);
@@ -3245,7 +3558,7 @@ class PipelinePhasesTest {
                 tgRow(RUNNER_ID, "localhost", true, true, "2026-10-23T10:00:00Z", null)));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker start")
                 || line.startsWith("docker create"));
@@ -3265,7 +3578,7 @@ class PipelinePhasesTest {
                 tgRow(RUNNER_ID, "localhost", true, false, "2026-10-23T10:00:00Z", null)));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(tgCalls(http)).containsExactly("GET " + TARGETS);
         assertThat(runOf(runner)).isNotNull()
@@ -3287,7 +3600,7 @@ class PipelinePhasesTest {
                 .answer("POST " + TARGETS + "/" + RUNNER_ID + "/registration-token", 409, "{}");
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(runOf(runner)).isNotNull()
                 .doesNotContain("QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN");
@@ -3300,8 +3613,7 @@ class PipelinePhasesTest {
         CannedHttp http = new CannedHttp().answer("GET " + TARGETS, 200, tgListing());
         Boot boot = runnerPhaseBoot(runner, http, Map.of("QITS_MACHINE_AUTH", "0"));
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("QITS_MACHINE_AUTH=0");
         assertThat(tgCalls(http)).containsExactly("GET " + TARGETS);
@@ -3319,8 +3631,7 @@ class PipelinePhasesTest {
                 .answer("POST " + TARGETS, 503, "This qits-system commissions no credentials");
         Boot boot = tgPhaseBoot(runner, refused);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("503").hasMessageContaining("commissions no credentials");
         assertThat(runOf(runner)).isNull();
@@ -3330,8 +3641,7 @@ class PipelinePhasesTest {
                         false, false, null, null) + ",\"installLine\":\"secret-looking-body\"}");
         Boot second = tgPhaseBoot(runner, tokenless);
 
-        assertThatThrownBy(() -> new PipelinePhases(second).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(second, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no registration token")
                 .hasMessageNotContaining("secret-looking-body");
@@ -3347,8 +3657,7 @@ class PipelinePhasesTest {
                 .answer(TG_MANIFEST, 404, "");
         Boot boot = tgPhaseBoot(runner, http);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("qits/qits-system-runner:" + TG_PIN)
                 .hasMessageContaining("rerun without QITS_SKIP_BUILD");
@@ -3369,8 +3678,7 @@ class PipelinePhasesTest {
                 tgRow(RUNNER_ID, "localhost", true, false, "2026-10-23T10:00:00Z", null)));
         Boot boot = tgPhaseBoot(runner, http);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("target localhost (" + RUNNER_ID)
                 .hasMessageContaining("qits-system-runner-state-7c1d2f0e")
@@ -3391,8 +3699,7 @@ class PipelinePhasesTest {
                 .answer(rotate, 200, tgRegistration(RUNNER_ID, "qits_tok_rotated789"));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         assertThat(tgCalls(http)).containsExactly("GET " + TARGETS, rotate);
         assertThat(http.headers.get(rotate))
@@ -3424,8 +3731,7 @@ class PipelinePhasesTest {
         Boot boot = runnerPhaseBoot(runner, http, Map.of("QITS_EDGE_READY_TIMEOUT", "PT0.2S",
                 "QITS_POLL_INTERVAL", "PT0.001S"));
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no resolver edge is deployed yet")
                 .hasMessageContaining("qits-edge-overlay").hasMessageContaining("qits-edge-private")
@@ -3451,7 +3757,7 @@ class PipelinePhasesTest {
                 tgRow(RUNNER_ID, "localhost", true, false, "2026-10-23T10:00:00Z", null)));
         Boot boot = tgPhaseBoot(runner, http);
 
-        new PipelinePhases(boot).localhostTarget().action().run(new CiLogStreamTest.Recorder());
+        startTarget(boot, new CiLogStreamTest.Recorder());
 
         List<String> lines = runner.lines();
         int removed = lines.indexOf(lines.stream().filter(line -> line.startsWith("docker rm ")
@@ -3490,8 +3796,7 @@ class PipelinePhasesTest {
                 .answer("POST " + TARGETS, 201, tgRegistration(RUNNER_ID, TOKEN));
         Boot boot = tgPhaseBoot(runner, http);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).localhostTarget().action()
-                .run(new CiLogStreamTest.Recorder()))
+        assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("joining the target container to qits-private failed");
         assertThat(runner.lines()).anyMatch(line -> line.startsWith("docker rm ")

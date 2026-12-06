@@ -282,6 +282,42 @@ class SeedDockerfileTest {
     }
 
     /**
+     * <b>qits-network-access-service: a Maven build AND a Go stage</b> (qits-2830). The Maven RUN is
+     * rewritten as every service's is; the Go stage's download, which fetched through both platform
+     * hosts with a netrc, becomes one download per module directory from proxy.golang.org. It pins
+     * no platform Go module, so no build RUN needs the volume.
+     */
+    @Test
+    void theNetworkAccessServicesGoStageDownloadsFromUpstream() {
+        String rewritten = SeedDockerfile.localMaven(
+                SeedDockerfile.rewrite(fixture("qits-network-access-service.Dockerfile")),
+                "qits-network-access-service/docker/Dockerfile");
+
+        assertThat(rewritten)
+                .contains("export QITS_MAVEN_REPOSITORY_URL=\"file:///qits-m2\"; \\")
+                .contains("RUN set -eu; \\\n    (cd access-client && GOPROXY=https://proxy.golang.org,off"
+                        + " go mod download) && (cd tools/sbom && GOPROXY=https://proxy.golang.org,off"
+                        + " go mod download)\n")
+                .contains("FROM docker.io/library/golang:")
+                .contains("GOPROXY=off go build -trimpath")
+                .doesNotContain("qits-netrc");
+        assertThat(count(rewritten, SeedDockerfile.SEED_M2_MOUNT)).isEqualTo(1);
+        assertThat(buildLines(rewritten))
+                .noneMatch(line -> line.contains("registry.qits.") || line.contains("mirror.qits."));
+    }
+
+    /** Per-directory downloads with platform Go modules are a shape the rewrite cannot place yet. */
+    @Test
+    void perDirectoryDownloadsWithPlatformModulesAreRefused() {
+        assertThatThrownBy(() -> SeedDockerfile.localGo("""
+                FROM golang:1 AS build
+                RUN (cd a && go mod download)
+                """, "x/docker/Dockerfile", GO_MODULES))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("per directory");
+    }
+
+    /**
      * <b>qits-mirror-service derives no Central url</b> — it IS the Central cache and resolves
      * Central directly through an empty ARG — so only the hosted Maven is rewritten, and that is
      * enough.

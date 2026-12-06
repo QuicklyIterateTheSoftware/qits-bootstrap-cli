@@ -2945,7 +2945,8 @@ public class PipelinePhases {
      * but asked from THIS process through the public edge, never through the resolver edge.
      * {@code registry-ready} runs before the seed images are pushed, long before
      * {@code seed-deploy-edge} brings the resolver edge up, and what it proves is the name the
-     * HOST's daemon pushes to; how the host's daemon reaches a private registry is qits-2830's.
+     * HOST's daemon pushes to. Once the private edge has taken that name, the host's daemon reaches
+     * it through its {@code qits0} node tunnel, which {@code host-join} sets up and proves.
      */
     List<EdgeProbe> registryProbes(String domain) {
         return edgeProbes(domain).stream()
@@ -3031,8 +3032,9 @@ public class PipelinePhases {
      * A pass latches the {@code registry} label in {@link Boot#addresses} as PROVEN: from here on
      * {@link Boot#registryHost()}'s pushes are allowed. The store is still READ at its alias, over
      * qits-private — qits-artifacts is private (qits-2811). Probed from this process through the
-     * public edge, because the resolver edge does not exist yet; how the host's daemon reaches the
-     * private registry for those pushes is qits-2830's.
+     * public edge, because the resolver edge does not exist yet. The pushes and the seed deploys
+     * all happen while the seed edge still serves the name publicly; every host pull after
+     * {@code seed-deploy-edge} goes through the {@code qits0} tunnel {@code host-join} joins.
      */
     public Phase registryReady() {
         return new Phase("registry-ready",
@@ -3434,8 +3436,8 @@ public class PipelinePhases {
      * {@code registry.qits.<domain>/qits/qits-system-runner:<pin>} — the reference qits-system
      * hands every runner it tells to upgrade, so the container this boot starts is already named
      * the way its successor will be. Pulled by the HOST's daemon by that name; the registry is
-     * private, so how the host's daemon reaches it once the edge has withdrawn it is qits-2830's
-     * (the bootstrap joining the platform host as a node peer), not this phase's.
+     * private, so the daemon reaches it through this host's {@code qits0} node tunnel, which
+     * {@code host-join} joins before {@code target-runner} pulls anything.
      */
     static String targetRunnerImage(String domain, String version) {
         return publicRegistryHost(domain) + "/" + SeedPhases.SYSTEM_RUNNER_IMAGE + ":" + version;
@@ -3446,24 +3448,9 @@ public class PipelinePhases {
         return EdgeAddresses.host(Boot.REGISTRY_LABEL, domain);
     }
 
-    /** {@code mirror.qits.<domain>}: the pull-through caches, at the edge's public name. */
+    /** {@code mirror.qits.<domain>}: the pull-through caches, at their name on the private edge. */
     static String publicMirrorHost(String domain) {
         return EdgeAddresses.host("mirror", domain);
-    }
-
-    /**
-     * The URL dockerd's {@code registry-mirrors} names: the mirror at its public name, at the ROOT.
-     * qits-platform-mirror answers a bare Hub name there ({@code /v2/library/alpine/…}, the
-     * {@code registry-mirrors} remap in qits-registries' {@code OciRegistryService}), which is the
-     * only path a daemon-configured mirror asks for. Over HTTPS: the edge's real certificate.
-     */
-    public static String registryMirrorUrl(String domain) {
-        return "https://" + publicMirrorHost(domain);
-    }
-
-    /** The {@code daemon.json} line the closing report and the preflight both name. */
-    static String registryMirrorsLine(String domain) {
-        return "\"registry-mirrors\": [\"" + registryMirrorUrl(domain) + "\"]";
     }
 
     /**
@@ -3584,12 +3571,20 @@ public class PipelinePhases {
      * <p>
      * <b>The machine gate has to be on</b>: the runner's socket reads its subject off a validated
      * bearer, so with {@code QITS_MACHINE_AUTH=0} a runner registers and can never connect.
+     * <p>
+     * <b>Two phases with {@code host-join} between them</b> (qits-2830): this one decides and
+     * declares, {@link #localhostRunner} pulls and starts. The join needs the target's id, and a
+     * warm rerun's runner pull is a host pull of the private registry, which only the joined host
+     * can make — so the id is settled here, the host joins, and only then is anything pulled. A
+     * runner image neither on the host nor in the store still stops the boot HERE, before anything
+     * is declared.
      */
     public Phase localhostTarget() {
         return new Phase("target-localhost",
-                "start this host's target runner as a container", ctx -> {
+                "declare this host's target in qits-system", ctx -> {
             boot.state.targetId = null;
             boot.state.targetContainer = null;
+            pendingTarget = null;
             BootstrapState recorded = new BootstrapState(
                     boot.state.wrapperDir.resolve(BootstrapState.FILE_NAME));
             recorded.read();
@@ -3618,18 +3613,14 @@ public class PipelinePhases {
                 Boot.must(boot.docker.tag(SeedPhases.systemRunnerImage(version), image, ctx::log),
                         "tagging the runner image under the registry host failed");
             }
-            if (!boot.docker.imageExists(image)) {
-                if (!boot.artifacts.imagePublished(SeedPhases.SYSTEM_RUNNER_IMAGE, version)) {
-                    throw new IllegalStateException(SeedPhases.SYSTEM_RUNNER_IMAGE + ":"
-                            + version + " is neither on this host nor in the registry, and only a "
-                            + "build makes it: nothing is declared for a runner that cannot be "
-                            + "started — rerun without QITS_SKIP_BUILD");
-                }
-                pull(ctx, publicRegistryHost(domain), image);
-            }
-            for (String[] shared : TARGET_SHARED_VOLUMES) {
-                Boot.must(boot.docker.ensureVolume(shared[1], null),
-                        "creating the shared volume " + shared[1] + " failed");
+            // Asked of the store now, pulled by target-runner: the pull is a host pull of the
+            // private registry, so it waits for host-join (qits-2830).
+            boolean pull = !boot.docker.imageExists(image);
+            if (pull && !boot.artifacts.imagePublished(SeedPhases.SYSTEM_RUNNER_IMAGE, version)) {
+                throw new IllegalStateException(SeedPhases.SYSTEM_RUNNER_IMAGE + ":"
+                        + version + " is neither on this host nor in the registry, and only a "
+                        + "build makes it: nothing is declared for a runner that cannot be "
+                        + "started — rerun without QITS_SKIP_BUILD");
             }
             // Before anything is declared: nothing is declared for a runner that cannot reach
             // the private edge.
@@ -3675,9 +3666,179 @@ public class PipelinePhases {
                 }
             }
 
-            String container = startOrResume(ctx, targetKind(), id, registered, issued, version,
-                    image, slots, resolvers);
             boot.state.targetId = id;
+            pendingTarget = new PendingTarget(id, registered, issued, version, image, pull, slots,
+                    resolvers);
+            ctx.note(id);
+        });
+    }
+
+    /**
+     * What {@code target-localhost} settled and {@code target-runner} starts. Held in memory only:
+     * the registration token in it is a value answered once and never written down.
+     */
+    private record PendingTarget(String id, boolean registered, Issued issued, String version,
+                                 String image, boolean pull, int slots,
+                                 PrivateEdgeResolvers.Resolvers resolvers) {
+    }
+
+    /** Set by {@link #localhostTarget}, read by {@link #localhostRunner}; null when it stood aside. */
+    private PendingTarget pendingTarget;
+
+    /**
+     * <b>THIS HOST, JOINED TO THE PRIVATE NETWORK AS ITS TARGET'S NODE</b> (qits-2830) — the step
+     * the install line's {@code join_network} takes on every other node, which a target this
+     * program declares never gets, because nobody runs its install line.
+     * <p>
+     * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-edge} on, every private
+     * name — {@code registry.qits.<domain>} first — resolves to the private edge, 100.96.0.1, which
+     * exists only inside its WireGuard interface. The host's dockerd pulls every deployment, every
+     * runner rollover and a warm rerun's runner by that name, so until the host has a {@code qits0}
+     * tunnel each of those pulls times out. So: after {@code edge-ready}, once
+     * {@code target-localhost} has settled the target's id, and before {@code target-runner} and
+     * the train pull anything.
+     * <p>
+     * <b>How</b>: {@link HostJoin} — a temporary forward to qits-network-access on
+     * {@code qits-private}, the helper fetched through it with this run's own bearer
+     * ({@code qits:system}, which the join and download doors admit without a registration check),
+     * {@code qits-node-tunnel join} in the host's namespaces, the forward removed in a
+     * {@code finally}. The bearer goes by environment NAME, masked. A refusal — 409 while no private
+     * edge has announced itself, no {@code /dev/net/tun}, no systemd — fails the phase with the
+     * helper's own words.
+     * <p>
+     * <b>The join does not wait for the tunnel, so this does</b>, bounded by
+     * {@code QITS_EDGE_READY_TIMEOUT}: the unit active and a TCP connect from the host's namespace
+     * to 100.96.0.1:443. Then the purpose is proved: {@code https://registry.qits.<domain>/v2/},
+     * resolved to the private edge, answers 401 from the host's namespace.
+     * <p>
+     * <b>A rerun on a joined host joins nothing</b>: with the unit active and
+     * {@link HostJoin#TARGET_FILE} naming this target, there is no forward and no join — only the
+     * wait and the proof.
+     */
+    public Phase hostJoin() {
+        return new Phase("host-join",
+                "join this host to the private network as its target's node", ctx -> {
+            String id = boot.state.targetId;
+            if (id == null) {
+                ctx.skip("target-localhost declared no target of this installation's, so there is "
+                        + "no node for this host to join as");
+            }
+            HostJoin.requireTargetId(id);
+            if (boot.docker.run(Cmd.of(HostJoin.joinedCheck(id)), null).ok()) {
+                ctx.log("  " + HostJoin.UNIT + " is active and joined as target " + id
+                        + " — no join, only the wait");
+            } else {
+                joinHost(ctx, id);
+            }
+            awaitTunnel(ctx);
+            String registryHost = publicRegistryHost(boot.config.requiredDomain());
+            proveRegistry(ctx, registryHost);
+            ctx.note("qits0 up, " + registryHost + " answers through it");
+        });
+    }
+
+    /** The forward, the helper, the join and the record — the forward removed whatever happens. */
+    private void joinHost(PhaseContext ctx, String id) {
+        String name = HostJoin.shortName(boot.docker.hostName());
+        if (name.isBlank()) {
+            throw new IllegalStateException("the docker daemon named no host, so this host has no "
+                    + "name to join the private network under");
+        }
+        String token = boot.bootstrapToken();
+        // A forward a dead run left standing would hold the port.
+        boot.docker.removeContainer(HostJoin.FORWARD_CONTAINER, null);
+        try {
+            ctx.status("forwarding 127.0.0.1:" + HostJoin.FORWARD_PORT + " to qits-network-access");
+            Boot.must(boot.docker.run(Cmd.of(HostJoin.forwardCreate(boot.config.envName())),
+                    ctx::log), "creating the forward to qits-network-access failed");
+            Boot.must(boot.docker.start(HostJoin.FORWARD_CONTAINER, ctx::log),
+                    "starting the forward to qits-network-access failed");
+            ctx.status("installing " + HostJoin.HELPER_PATH);
+            Boot.must(boot.docker.run(withToken(HostJoin.fetchHelper(), token), ctx::log),
+                    "fetching qits-node-tunnel from " + HostJoin.helperUrl() + " failed");
+            ctx.status("joining as target " + id + " under the name " + name);
+            Boot.must(boot.docker.run(withToken(HostJoin.join(id, name), token), ctx::log),
+                    "qits-node-tunnel join did not join this host — a 409 is a private edge that "
+                            + "has not announced itself yet, and the helper names a missing "
+                            + "/dev/net/tun or systemd itself");
+            Boot.must(boot.docker.run(Cmd.of(HostJoin.recordTarget(id)), ctx::log),
+                    "recording the joined target in " + HostJoin.TARGET_FILE + " failed");
+            ctx.log("  joined the private network as target " + id + " (" + name + ")");
+        } finally {
+            boot.docker.removeContainer(HostJoin.FORWARD_CONTAINER, ctx::log);
+        }
+    }
+
+    /** A host command carrying the bearer by NAME, its value in the client's environment, masked. */
+    private static Cmd withToken(List<String> command, String token) {
+        return Cmd.of(command).env(HostJoin.TOKEN_ENV, token).mask(token)
+                .timeout(Duration.ofMinutes(5));
+    }
+
+    /** The unit active and the private edge reachable from the host's namespace — bounded. */
+    private void awaitTunnel(PhaseContext ctx) throws Exception {
+        try {
+            Waiter.await(ctx, "this host's qits0 tunnel to " + HostJoin.PRIVATE_EDGE,
+                    boot.config.edgeReadyTimeout(), boot.config.pollInterval(), () -> {
+                ProcessResult reach = boot.docker.run(Cmd.of(HostJoin.reachCheck())
+                        .timeout(Duration.ofMinutes(1)), null);
+                String said = reach.tailText(1).strip();
+                return reach.ok() ? Waiter.Poll.done(said, said)
+                        : Waiter.Poll.pending(said.isBlank() ? "exit " + reach.exitCode() : said);
+            });
+        } catch (TimeoutException gaveUp) {
+            throw new IllegalStateException(gaveUp.getMessage() + "\nThe join answered, and "
+                    + "the tunnel did not come up: `systemctl status " + HostJoin.UNIT
+                    + "` and `journalctl -u " + HostJoin.UNIT + "` on this host say why.");
+        }
+    }
+
+    /**
+     * {@code https://registry.qits.<domain>/v2/} from the host's namespace, resolved to the private
+     * edge: 401 is the registry answering — it asks every pull for the credential it carries.
+     */
+    private void proveRegistry(PhaseContext ctx, String registryHost) {
+        ProcessResult probe = boot.docker.run(Cmd.of(HostJoin.registryProbe(registryHost))
+                .timeout(Duration.ofMinutes(1)), null);
+        String status = probe.trimmed();
+        if (!"401".equals(status)) {
+            throw new IllegalStateException("https://" + registryHost + "/v2/ through "
+                    + HostJoin.PRIVATE_EDGE + " answered "
+                    + (status.isBlank() || status.equals("000")
+                            ? "nothing (curl exit " + probe.exitCode() + ")" : status)
+                    + " from this host — the tunnel is up and the registry is not reached through "
+                    + "it, so every pull of a private image would fail");
+        }
+        ctx.log("  https://" + registryHost + "/v2/ answers 401 through " + HostJoin.PRIVATE_EDGE);
+    }
+
+    /**
+     * <b>THIS HOST'S TARGET RUNNER, pulled if it has to be and started</b> — the second half of
+     * {@link #localhostTarget}, after {@code host-join}. A warm rerun that holds no runner image
+     * pulls it by its registry name with the host's daemon, which reaches the private registry
+     * only through the {@code qits0} tunnel {@code host-join} has just proved. The three shared
+     * volumes exist before the runner that may only mount them starts. See {@link #startOrResume}
+     * for every state a rerun finds the container in.
+     */
+    public Phase localhostRunner() {
+        return new Phase("target-runner",
+                "start this host's target runner as a container", ctx -> {
+            boot.state.targetContainer = null;
+            PendingTarget target = pendingTarget;
+            if (target == null) {
+                ctx.skip("target-localhost declared no target of this installation's, so there is "
+                        + "no runner to start");
+            }
+            if (target.pull()) {
+                pull(ctx, publicRegistryHost(boot.config.requiredDomain()), target.image());
+            }
+            for (String[] shared : TARGET_SHARED_VOLUMES) {
+                Boot.must(boot.docker.ensureVolume(shared[1], null),
+                        "creating the shared volume " + shared[1] + " failed");
+            }
+            String container = startOrResume(ctx, targetKind(), target.id(), target.registered(),
+                    target.issued(), target.version(), target.image(), target.slots(),
+                    target.resolvers());
             boot.state.targetContainer = container;
             ctx.note(container);
         });
@@ -3720,8 +3881,8 @@ public class PipelinePhases {
             }
             Boot.must(boot.docker.run(pull, ctx::log), "the pull of " + reference + " failed — "
                     + "the host's daemon reaches the registry by its public name, "
-                    + registryHost + ", which is private: the daemon needs the private edge "
-                    + "(qits-2830)");
+                    + registryHost + ", which is private: the daemon reaches it only through "
+                    + "this host's qits0 tunnel, which host-join joins and proves");
         } finally {
             Files.deleteIfExists(config.resolve("config.json"));
             Files.deleteIfExists(config);
@@ -4006,10 +4167,11 @@ public class PipelinePhases {
                     + "EVERY method on");
             report.add("           those three names needs a bearer, reads included. All three "
                     + "are private: their");
-            report.add("           names resolve to the private edge, which this host's daemon "
-                    + "reaches as a node");
-            report.add("           peer (qits-2830); containers resolve them through the "
-                    + "resolver edge.");
+            report.add("           names resolve to the private edge, 100.96.0.1, which this "
+                    + "host reaches through");
+            report.add("           its qits0 node tunnel — joined by the host-join phase as the "
+                    + "localhost target's");
+            report.add("           node. Containers resolve them through the resolver edge.");
             report.add("apps:      EVERY SERVICE HAS A HOST OF ITS OWN: " + appHost + "/ serves");
             report.add("           that service's UI at / and its wire routes beside it — idp, "
                     + "ci, projects,");
@@ -4046,15 +4208,6 @@ public class PipelinePhases {
                     + " — the platform's OWN images and packages (" + env + "-qits-artifacts)");
             report.add("mirror:    " + mirror
                     + " — everything third-party, cached (qits-platform-mirror).");
-            report.add("daemon:    Point dockerd's registry-mirrors at it, in /etc/docker/daemon.json,"
-                    + " then restart");
-            report.add("           the daemon:");
-            report.add("             " + registryMirrorsLine(apex));
-            report.add("           Both names are the edge's, over its real certificate, so no");
-            report.add("           insecure-registries entry is needed — or wanted. Both are "
-                    + "private hosts, which");
-            report.add("           the daemon reaches only as a node peer of the private edge "
-                    + "(qits-2830).");
             report.add("login:     a PULL needs a credential now as much as a PUSH, and a person's "
                     + "is COMMISSIONED —");
             report.add("           the idp issues one per context, so no static pair is handed "

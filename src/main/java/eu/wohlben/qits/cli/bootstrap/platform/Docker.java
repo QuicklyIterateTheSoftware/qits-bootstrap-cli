@@ -220,6 +220,16 @@ public class Docker {
                 .toList();
     }
 
+    /**
+     * <b>The host's name, as the daemon knows it</b> ({@code docker info}'s {@code Name}) — this
+     * program runs in a container, so its own hostname is that container's id. Empty when the
+     * daemon does not answer.
+     */
+    public String hostName() {
+        ProcessResult info = runner.run(Cmd.of(DockerArgv.info(BIN, "{{.Name}}")), null);
+        return info.ok() ? info.trimmed() : "";
+    }
+
     public boolean swarmActive() {
         return swarm().ready();
     }

@@ -108,10 +108,12 @@ public final class ComposeTemplate {
             # three names needs a bearer, reads included. On qits-net they are not aliases of the
             # edge (qits-1434). All three are exposure: private, so their names resolve to the
             # PRIVATE edge (qits-2811): a container reaches them by alias on qits-private, or by
-            # name only through the resolver edge's VIP; the host's daemon needs qits-2830.
+            # name only through the resolver edge's VIP; the host's daemon through the host's qits0
+            # node tunnel, which the host-join phase joins after edge-ready.
             #
-            # TLS, so the daemon needs no `insecure-registries` entry; preflight asks the DAEMON
-            # whether its registry-mirrors names https://mirror.qits.<domain>. The way in when the
+            # TLS, so the daemon needs no `insecure-registries` entry, and no `registry-mirrors`
+            # entry either: dockerd sends no credential to a mirror, so mirror.qits.<domain> would
+            # answer it 401 and give no cache. The way in when the
             # edge itself is wedged is the break-glass script in the wrapper
             # (qits-registry-break-glass.sh), which publishes the registry's port directly for as
             # long as the repair takes. A standing publish is not that path.
@@ -746,8 +748,9 @@ public final class ComposeTemplate {
               # service and the store both answer the literal prefixes /artifacts/npm,
               # /artifacts/maven and /v2, so the client's configuration is what picks between them.
               # What picks now is the NAME: every committed Dockerfile spells
-              # mirror.qits.${QITS_DOMAIN} in its FROM lines, and dockerd's registry-mirrors names
-              # https://mirror.qits.<domain>. TLS, so no insecure-registries entry at all.
+              # mirror.qits.${QITS_DOMAIN} in its FROM lines, pulled with a credential. TLS, so no
+              # insecure-registries entry at all. dockerd's registry-mirrors does not name it: a
+              # mirror entry is sent no credential, and this door answers nothing without one.
               ${ALIAS_MIRROR}:
                 image: qits/mirror:latest
                 environment:

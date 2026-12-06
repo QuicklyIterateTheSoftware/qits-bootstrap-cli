@@ -104,10 +104,10 @@ class StackFileTest {
 
         assertThat(keysOnly(stack)).doesNotContain("restart: unless-stopped");
         for (String app : PlatformModel.SEED_STACK) {
-            // qits-certificates has no block in this file at all (qits-2645,
-            // PlatformModel.CORE's own javadoc): nothing hand-starts it, so there is no deploy
-            // block of its own to check.
-            if (app.equals("certificates")) {
+            // PlatformModel.SEED_DEPLOY_ONLY has no block in this file at all (qits-certificates,
+            // qits-network-access): nothing hand-starts them, so there is no deploy block of
+            // their own to check.
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(app)) {
                 continue;
             }
             assertThat(block(stack, alias(app))).as("the deploy block of %s", app)

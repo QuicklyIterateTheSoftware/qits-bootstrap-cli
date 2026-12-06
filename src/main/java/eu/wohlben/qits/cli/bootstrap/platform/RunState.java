@@ -186,9 +186,9 @@ public class RunState {
     public long bootstrapIngressExpiresAt;
     /** The closing report, printed after the display is handed back. */
     /**
-     * This host's target, when {@code target-localhost} started or found one that is this
-     * installation's — and null when it stood aside, which is what tells
-     * {@code target-connected} there is nothing of ours to wait for.
+     * This host's target, when {@code target-localhost} declared or found one that is this
+     * installation's — and null when it stood aside, which is what tells {@code host-join} there is
+     * no node to join as and {@code target-connected} there is nothing of ours to wait for.
      */
     public String targetId;
     /** That target's runner container, for the log a failed wait quotes and the closing report. */

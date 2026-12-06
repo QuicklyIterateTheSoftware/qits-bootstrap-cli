@@ -12,7 +12,7 @@ import java.util.Locale;
  * ({@link #concurrentBuildsFor}), which is the target's {@code min_ci}; and the agent share
  * ({@link #agentSlotsFor}), what is left for workspaces and desks. Their sum, the agent share never
  * under its reservations, is the target's total ({@link #targetSlotsFor}) — the
- * {@code QITS_SYSTEM_RUNNER_SLOTS} the {@code target-localhost} phase starts the qits-system-runner
+ * {@code QITS_SYSTEM_RUNNER_SLOTS} the {@code target-runner} phase starts the qits-system-runner
  * with. The class was {@code CiConcurrency} until the target replaced the workspaces runner
  * (qits-1535), whose own formula ({@code WorkspaceSlots}) moved in here as the agent share; the CI
  * share sized this host's CI runner until that runner was replaced too (qits-1547).

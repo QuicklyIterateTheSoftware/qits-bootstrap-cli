@@ -338,9 +338,10 @@ class ComposeTemplateTest {
         // qualified one, so it answered to both through the seed window. One name now.
         assertThat(PlatformModel.CORE).isNotEmpty();
         for (String name : PlatformModel.CORE) {
-            // qits-certificates has no block in this file at all (qits-2645, PlatformModel.CORE's
-            // own javadoc): there is no alias line to find, and serviceBlock refuses an empty one.
-            if (name.equals("certificates")) {
+            // PlatformModel.SEED_DEPLOY_ONLY has no block in this file at all (qits-certificates,
+            // qits-network-access): there is no alias line to find, and serviceBlock refuses an
+            // empty one.
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name)) {
                 continue;
             }
             String alias = PlatformModel.wireAlias(name, ENV);
@@ -369,8 +370,9 @@ class ComposeTemplateTest {
         String compose = ComposeTemplate.compose(tokens());
 
         for (String name : PlatformModel.CORE) {
-            // qits-certificates has no block in this file at all (qits-2645).
-            if (name.equals("certificates")) {
+            // qits-certificates and qits-network-access have no block in this file at all
+            // (PlatformModel.SEED_DEPLOY_ONLY).
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name)) {
                 continue;
             }
             String block = serviceBlock(compose, PlatformModel.wireAlias(name, ENV));
@@ -423,7 +425,7 @@ class ComposeTemplateTest {
         String compose = ComposeTemplate.compose(tokens());
 
         for (String name : PlatformModel.CORE) {
-            if (name.equals("certificates") || name.equals("oci-postgresql")) {
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name) || name.equals("oci-postgresql")) {
                 continue;
             }
             List<String> hosts = serviceBlock(compose, PlatformModel.wireAlias(name, ENV)).lines()
@@ -450,16 +452,16 @@ class ComposeTemplateTest {
 
         // The service KEY is the name now: a stack ignores container_name, and what a peer
         // resolves is the service — under qits_<alias> and under the bare alias both.
-        // qits-certificates is CORE's one exception (qits-2645, PlatformModel.CORE's own javadoc):
-        // it has no hand-started container for the deployer to adopt, so there is nothing here to
-        // look for.
+        // PlatformModel.SEED_DEPLOY_ONLY are CORE's exceptions (qits-certificates, qits-2645;
+        // qits-network-access, qits-2830): neither has a hand-started container for the deployer
+        // to adopt, so there is nothing here to look for.
         for (String name : PlatformModel.SEED_STACK) {
-            if (name.equals("certificates")) {
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name)) {
                 continue;
             }
             assertThat(compose).contains("\n  " + PlatformModel.wireAlias(name, ENV) + ":\n");
         }
-        // THE SEED IS EXACTLY CORE LESS qits-certificates, and the negative half is the rule rather
+        // THE SEED IS EXACTLY CORE LESS SEED_DEPLOY_ONLY, and the negative half is the rule rather
         // than a list of names. qits-orchestrator, qits-maintenance and qits-system are
         // deployed through the pipeline like every other ordinary application: nothing calls them
         // during the seed window, so nothing waits on them — and a seed block for one of them
@@ -468,7 +470,7 @@ class ComposeTemplateTest {
         // The private postgres (qits-3210) is SEED_STACK's one addition to CORE.
         assertThat(serviceKeys(compose)).containsExactlyInAnyOrderElementsOf(
                 PlatformModel.SEED_STACK.stream()
-                        .filter(name -> !name.equals("certificates"))
+                        .filter(name -> !PlatformModel.SEED_DEPLOY_ONLY.contains(name))
                         .map(name -> PlatformModel.wireAlias(name, ENV))
                         .toList());
         // One component replaced both: neither ancestor is in the seed any more.
@@ -1581,10 +1583,10 @@ class ComposeTemplateTest {
                         .doesNotContain("QITS_OBSERVABILITY_URL");
                 continue;
             }
-            // qits-certificates is the other: it has no block in this file at all (qits-2645,
-            // PlatformModel.CORE's own javadoc), so there is no service to look for either, and
-            // serviceBlock refuses an empty one.
-            if (name.equals("certificates")) {
+            // PlatformModel.SEED_DEPLOY_ONLY are the others: no block in this file at all
+            // (qits-certificates, qits-network-access), so there is no service to look for
+            // either, and serviceBlock refuses an empty one.
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name)) {
                 continue;
             }
             assertThat(serviceBlock(compose, PlatformModel.wireAlias(name, ENV)))

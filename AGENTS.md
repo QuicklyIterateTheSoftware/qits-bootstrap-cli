@@ -211,7 +211,9 @@ forced. Add to that list rather than deviating quietly.
   the same registry. So `SeedDockerfile.localMaven` bind-mounts the volume into that `RUN`
   (`--mount=type=bind,from=qits-m2,target=/qits-m2`) and replaces the two urls with
   `file:///qits-m2` and `https://repo.maven.apache.org/maven2`, and `SeedDockerfile.localToolchain`
-  turns each `ADD $<NAME>_URL <dest>` into `COPY --from=qits-m2 /<maven path> <dest>`. **Both
+  turns each `ADD $<NAME>_URL <dest>` into `COPY --from=qits-m2 /<maven path> <dest>`. A Go stage
+  beside a Maven build (qits-network-access's helpers) has its `go mod download` replaced by
+  per-directory downloads from proxy.golang.org (`SeedDockerfile.localGo`). **Both
   refuse rather than guess**: a Dockerfile with no line they match, or with `registry.qits.` or
   `mirror.qits.` left in a `RUN` or `ADD` afterwards, stops the phase naming the file and the line.
   Teach the rewrite the new shape; never let a seed build fall back to a server. A seed build
@@ -315,8 +317,10 @@ forced. Add to that list rather than deviating quietly.
   serving the progress page the whole time. (2) Bring the platform up as it
   runs in steady state: `seed-images-publish` puts each `PlatformModel.SEED_DEPLOYED` application's
   seed build in the store as `qits/<application>:<real release tag>`, and `seed-deploy-*` hands the
-  deployer that version at its manual door — the edge last, whose phase retires the ingress. (3)
-  `edge-ready`, then this host's target. (4) Only then the first build: the release replays, then
+  deployer that version at its manual door — qits-network-access directly before the edge, the
+  edge last, whose phase retires the ingress. (3) `edge-ready`, then this host's target, with the
+  host joined to the private network between its declaration and its runner (`host-join`, see the
+  bullet below). (4) Only then the first build: the release replays, then
   the train, in which the seed-deployed applications are deployed AGAIN from their release run's
   image. Three things hold it together and none may be quietly undone. **The version is the real
   tag**, never a stand-in: the deployer reads `deployments.yml` at it, and a
@@ -514,7 +518,7 @@ forced. Add to that list rather than deviating quietly.
 - **This host's TARGET holds the socket as a CONTAINER, and never as a deployment.** Every CI run
   is a lease on a qits-system target since qits-1547 (and every workspace one since qits-1535), so
   `target-localhost` declares target `localhost` at `POST /system/api/targets` (reservations: ci from
-  `TargetSlots`, workspace 1, desk 1) and starts the normal `qits/qits-system-runner` image the way
+  `TargetSlots`, workspace 1, desk 1) and `target-runner` starts the normal `qits/qits-system-runner` image the way
   qits-2775 starts its successor: `docker create` with the resolver edge's VIP and upstreams as
   `--dns`, `docker network connect qits-private`, `docker start` (qits-2811; no resolver edge fails
   the phase) — the install line's container contract, plus the three shared volumes of this
@@ -530,6 +534,21 @@ forced. Add to that list rather than deviating quietly.
   registered and was never seen). Every other listing is somebody's and a skip —
   `PipelinePhases.targetDecision` is the one place that decides it, and its tests are the live
   platform's protection.
+- **The platform host joins its own private network, between the target's declaration and its
+  runner** (qits-2830). From `seed-deploy-edge` on, `registry.qits.<domain>` and every other private
+  name answer only at the private edge, 100.96.0.1, inside WireGuard — so every host-dockerd pull
+  after it (a warm rerun's runner image, every train deploy, rollbacks, runner rollovers) needs the
+  host's `qits0` node tunnel. `host-join` gets it the way an install line's `join_network` does:
+  a temporary `alpine/socat` forward on `qits-private` to `<env>-qits-network-access:8080`, the
+  helper fetched through it with the bootstrap's `qits:system` bearer, `qits-node-tunnel join` in
+  the host's namespaces, the forward removed in a `finally`; the bearer only ever an environment
+  NAME on a command line (`HostJoin`). Then a bounded wait for the unit and a TCP connect to
+  100.96.0.1:443, and a 401 from `https://registry.qits.<domain>/v2/` through the tunnel. That is
+  why qits-network-access is seed-deployed directly before the edge, and why `target-localhost`
+  only declares and checks the runner image while `target-runner` pulls and starts it. No Java call
+  to qits-network-access: the helper is fetched by a host-side container, so there is no pact row.
+  There is no `registry-mirrors` advice either — dockerd sends no credential to a mirror, so the
+  entry gave no cache; preflight only says so when a daemon still names `mirror.qits.<domain>`.
 - **THE ADDRESS AND THE IDENTITY ARE TWO THINGS NOW, and confusing them is a silent 401.**
   `PlatformModel.dialAlias` is what a peer DIALS and it carries the environment for every
   application, both planes: `<env>-qits-platform-idp`. `PlatformModel.wireAlias` is the seed stack's

@@ -72,7 +72,7 @@ class BootOrderEstateTest {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects", "workspaces", "events", "mirror",
                 "artifacts", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
-                "system", "edge", "deployments", "certificates");
+                "system", "edge", "deployments", "certificates", "network-access");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
                 .doesNotContain("oci-postgresql");

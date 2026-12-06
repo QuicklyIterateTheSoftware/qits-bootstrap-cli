@@ -52,6 +52,12 @@
 	ignore = all
 	branch = main
 	update = merge
+[submodule "qits-network-access-service"]
+	path = components/qits-network-access/qits-network-access-service
+	url = ../qits-network-access-service.git
+	ignore = all
+	branch = main
+	update = merge
 [submodule "qits-ci-service"]
 	path = components/qits-ci/qits-ci-service
 	url = ../qits-ci-service.git

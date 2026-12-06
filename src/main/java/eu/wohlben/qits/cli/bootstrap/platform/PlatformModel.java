@@ -126,11 +126,31 @@ public final class PlatformModel {
      * hand-started container for the deployer to adopt. The deployer creates it fresh, through the
      * manual door, once the images are in the store, exactly the way it creates any other
      * seed-deployed application with nothing running yet.
+     * <p>
+     * <b>qits-network-access joined on 2026-12-06 (qits-2830), and it is in the seed so that the
+     * platform host can join its own private network before anything pulls from a private
+     * name.</b> From {@code seed-deploy-edge} on, {@code registry.qits.<domain>} answers only at the
+     * private edge, 100.96.0.1, which the host's dockerd reaches only through a {@code qits0} node
+     * tunnel — and that tunnel is handed out by qits-network-access's join door. Deployed in the
+     * train, it would come too late: its own first deploy is a host pull of the private registry.
+     * It takes qits-certificates' exception and for the same reason: <b>no block in the seed
+     * STACK</b>, because nothing in the compose window dials it. The deployer creates it fresh at
+     * {@code seed-deploy-network-access}, with its two databases on the private postgres and its
+     * idp client, the ordinary way {@code resources:} are provisioned.
      */
     public static final List<String> CORE = List.of(
             "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
-            "workspaces", "oci-postgresql");
+            "workspaces", "network-access", "oci-postgresql");
+
+    /**
+     * <b>The {@link #CORE} entries with no block in the generated seed STACK</b>: built here and
+     * seed-deployed, but never hand-started, because nothing in the compose window dials them. The
+     * deployer creates each fresh at its {@code seed-deploy-} phase. qits-certificates was the first
+     * (qits-2524, qits-2645), qits-network-access the second (qits-2830); see {@link #CORE}.
+     */
+    public static final java.util.Set<String> SEED_DEPLOY_ONLY =
+            java.util.Set.of("certificates", "network-access");
 
     /**
      * <b>THE REPOSITORIES PHASE 1 DOES NOT BUILD BECAUSE NOTHING THE BOOT BRINGS UP CALLS THEM
@@ -208,10 +228,18 @@ public final class PlatformModel {
      * the rest it has no hand-started container in the seed stack to be adopted from: the deployer
      * creates it fresh here, the same way it would for any ordinary application with nothing
      * running yet.
+     * <p>
+     * <b>qits-network-access sits directly before the edge</b> (qits-2830), for three reasons
+     * that all point the same way. Its image is pulled while the seed edge still serves the
+     * registry publicly. It reads qits-edge-private's {@code PrivateEdgeAnnounced} off qits-events,
+     * so it has to be running when the edge's deployment brings the private edge up — its join
+     * door answers 409 until it has seen one. And {@code host-join}, after {@code edge-ready},
+     * calls that door to give this host its {@code qits0} tunnel. Like qits-certificates it has no
+     * hand-started container to adopt: the deployer creates it fresh.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "edge");
+            GITHOST, "containers", "ci", "system", "network-access", "edge");
 
     /**
      * <b>There is no platform plane, and this is where it used to be listed.</b>
@@ -484,6 +512,7 @@ public final class PlatformModel {
             Map.entry("ci", "qits-ci-service"),
             Map.entry("containers", "qits-containers-service"),
             Map.entry("docs", "qits-docs-service"),
+            Map.entry("network-access", "qits-network-access-service"),
             // THE GIT HOST IS THE GO SERVICE (qits-3155): qits-githost-goservice, model GITHOST by
             // the plain derivation. The Java githost it replaced is read for one thing only, the
             // golden masters it released, under this name.
@@ -666,7 +695,7 @@ public final class PlatformModel {
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "deployments");
+            GITHOST, "containers", "ci", "system", "deployments", "network-access");
 
     /** Whether the application named is {@code exposure: private} — see {@link #PRIVATE_EXPOSURE}. */
     public static boolean privateExposure(String name) {

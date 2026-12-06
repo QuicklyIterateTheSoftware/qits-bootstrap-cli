@@ -178,6 +178,13 @@ public final class SeedDockerfile {
      * a seed build passes no secret, and the {@code || true} each Dockerfile carries reads that as
      * an empty credential the file repository never asks for.
      *
+     * <p>
+     * <b>A Go stage beside the Maven build gets the Go rewrite too</b> (qits-2830): qits-network-access
+     * builds its node and companion helpers in a {@code golang} stage of the same Dockerfile, whose
+     * download {@code RUN} fetches through the two platform hosts. It pins no platform Go module, so
+     * that {@code RUN} is replaced by downloads from proxy.golang.org alone ({@link #localGo} with no
+     * modules).
+     *
      * @param origin what to name in a refusal — the Dockerfile's path
      * @throws IllegalStateException when no {@code RUN} names the hosted Maven, or when one still
      *                               names a platform host after the rewrite
@@ -208,6 +215,10 @@ public final class SeedDockerfile {
                     + "resolve the platform's jars from the live registry");
         }
         String result = String.join("", out);
+        if (instructions(result).stream().anyMatch(instruction ->
+                isInstruction(instruction, "RUN") && instruction.contains("go mod download"))) {
+            return localGo(result, origin, List.of());
+        }
         refuseServers(result, origin);
         return result;
     }
@@ -255,10 +266,28 @@ public final class SeedDockerfile {
             int at = keywordAt(instruction);
             int run = at + "RUN".length();
             if (instruction.contains("go mod download")) {
-                out.add(instruction.substring(0, at) + "RUN " + SEED_M2_MOUNT + " \\\n"
-                        + "    set -eu; \\\n"
-                        + (edit.isEmpty() ? "" : "    " + edit + "; \\\n")
-                        + "    GOPROXY=" + UPSTREAM_GOPROXY + " go mod download\n");
+                List<String> dirs = downloadDirs(instruction);
+                if (dirs.isEmpty()) {
+                    out.add(instruction.substring(0, at) + "RUN " + SEED_M2_MOUNT + " \\\n"
+                            + "    set -eu; \\\n"
+                            + (edit.isEmpty() ? "" : "    " + edit + "; \\\n")
+                            + "    GOPROXY=" + UPSTREAM_GOPROXY + " go mod download\n");
+                } else {
+                    // Several modules, each downloaded in its own directory — qits-network-access's
+                    // helpers and its SBOM tool. The edit would have to run in each of them and in
+                    // every build after, which nothing here knows how to place yet.
+                    if (!edit.isEmpty()) {
+                        throw new IllegalStateException(origin + " downloads Go modules in "
+                                + String.join(", ", dirs) + " and pins platform Go modules, which "
+                                + "the seed rewrite cannot point at the volume per directory. "
+                                + "Teach SeedDockerfile.localGo about it");
+                    }
+                    out.add(instruction.substring(0, at) + "RUN set -eu; \\\n    "
+                            + dirs.stream().map(dir -> "(cd " + dir + " && GOPROXY="
+                                    + UPSTREAM_GOPROXY + " go mod download)")
+                                    .collect(java.util.stream.Collectors.joining(" && "))
+                            + "\n");
+                }
                 downloads++;
             } else if (GO_BUILD.matcher(instruction.substring(run)).find()) {
                 if (instruction.substring(run).strip().startsWith("[")) {
@@ -282,6 +311,20 @@ public final class SeedDockerfile {
         String result = String.join("", out);
         refuseServers(result, origin);
         return result;
+    }
+
+    /** {@code (cd <dir> && go mod download)}: a download made in a module's own directory. */
+    private static final Pattern DOWNLOAD_IN_DIR =
+            Pattern.compile("cd\\s+([^\\s&;()]+)\\s*&&\\s*go mod download");
+
+    /** The directories a download {@code RUN} changes into first, in order; empty for none. */
+    private static List<String> downloadDirs(String instruction) {
+        List<String> dirs = new ArrayList<>();
+        Matcher matcher = DOWNLOAD_IN_DIR.matcher(instruction);
+        while (matcher.find()) {
+            dirs.add(matcher.group(1));
+        }
+        return dirs;
     }
 
     /**
