@@ -153,6 +153,12 @@ public final class BootstrapPlan {
             // qits-configuration was built beside it until its retirement (qits-1396): nothing on
             // the platform reads it any more, so nothing here builds or deploys it.
             phases.add(seed.seedImage("workspaces"));
+            // THE NODE TUNNEL'S DOOR (qits-2830), seed-deployed directly before the edge so the
+            // host can join its own private network before anything pulls from a private name.
+            // Its reactor resolves the integration jars, qits-eventstream and qits-idp's golden
+            // masters out of the file repository; its Go stage, which builds qits-node-tunnel,
+            // fetches its modules from proxy.golang.org.
+            phases.add(seed.seedImage("network-access"));
             for (String image : SeedPhases.STEP_IMAGES) {
                 phases.add(seed.stepImage(image));
             }
@@ -295,17 +301,27 @@ public final class BootstrapPlan {
         // STEP THREE: THE TARGET, AND IT HAS TO BE CONNECTED BEFORE THE FIRST RUN IS ASKED FOR.
         // Every CI run is a lease on a qits-system target since qits-1547, so every release
         // replay below is this host's target's or nobody's — a replay with no target is a lease
-        // that stays QUEUED until its wait gives up, an hour later and once per publisher. Two
-        // phases because they fail differently: the first starts a container, the second waits
-        // for qits-system to say the target is connected and lifts the quarantine a new target
-        // starts in. After the seed deploys, because the target registers with the qits-system
+        // that stays QUEUED until its wait gives up, an hour later and once per publisher. Separate
+        // phases because they fail differently: the first declares the target, target-runner
+        // starts its container, and the last waits for qits-system to say the target is connected
+        // and lifts the quarantine a new target starts in. After the seed deploys, because the target registers with the qits-system
         // the platform runs in steady state — qits-system is a seed service for exactly this —
         // and it stays as the platform's own target: nothing below decommissions it. In both
         // arms, because a warm rerun finds the container stopped as often as it finds it running.
         // A platform whose targets are somebody else's is passed by — see
         // PipelinePhases.targetDecision. It replaced this host's CI runner here and its
         // workspaces runner after the train.
+        //
+        // THE HOST JOINS ITS OWN PRIVATE NETWORK BETWEEN THE DECLARATION AND THE RUNNER
+        // (qits-2830). From seed-deploy-edge on, registry.qits.<domain> answers only at the
+        // private edge inside WireGuard, so every host pull from here on — a warm rerun's runner
+        // image, every deploy of the train, every rollback and runner rollover — needs this host's
+        // qits0 tunnel. The join needs the target's id, which target-localhost settles; the runner
+        // pull is target-runner's, after it. qits-network-access, whose door the join calls, was
+        // seed-deployed just before the edge.
         phases.add(pipeline.localhostTarget());
+        phases.add(pipeline.hostJoin());
+        phases.add(pipeline.localhostRunner());
         phases.add(pipeline.localhostTargetConnected());
         // STEP FOUR: THE FIRST BUILD, and the one part of the plan that is not known up front.
         // What is pushed, what is replayed and the deploy order are what the checkouts DECLARE

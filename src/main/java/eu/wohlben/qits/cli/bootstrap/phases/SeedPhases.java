@@ -204,7 +204,7 @@ public class SeedPhases {
                             : "") + TargetSlots.describe(TargetSlots.hostMemoryBytes()) + ")");
             boot.state.swarm = ensureSwarm(boot.docker, ctx::log);
             ctx.log("  swarm: " + boot.state.swarm);
-            warnAboutRegistryMirror(ctx);
+            noteRegistryMirror(ctx);
             if (!boot.git.available()) {
                 throw new IllegalStateException("no git on PATH");
             }
@@ -265,52 +265,37 @@ public class SeedPhases {
     }
 
     /**
-     * <b>A WARNING, never a refusal: the docker daemon's own {@code registry-mirrors}.</b>
+     * <b>One line, never a refusal and never a warning: a {@code registry-mirrors} entry naming the
+     * platform's mirror gives no cache</b> (qits-2830).
      * <p>
-     * The platform's mirror is reached from the host at its PUBLIC name,
-     * {@code https://mirror.qits.<domain>}, over the edge's real certificate — the same name every
-     * other puller uses — so the advice is one {@code daemon.json} line and no
-     * {@code insecure-registries} entry at all. There are no machine-name vhosts left to list
-     * there. A daemon without the line still works; it just pulls Docker Hub directly rather than
-     * through the platform's cache.
-     * <p>
-     * It does not stop the boot: the line is a host step that can be made while the run is going,
-     * and the closing report prints the same line. The DAEMON is asked rather than the file,
-     * because the daemon is the thing that decides — and a daemon that has not been restarted
-     * since the file was edited is exactly the case a file read would call configured.
+     * The bootstrap used to advise {@code "registry-mirrors": ["https://mirror.qits.<domain>"]}, and
+     * the line was wrong twice. The name resolves to the private edge, which the host reaches only
+     * through its {@code qits0} tunnel ({@code host-join}); and the mirror's vhost wants a credential
+     * for every method, while dockerd sends none to a {@code registry-mirrors} entry — so the entry
+     * gets 401 and dockerd pulls Docker Hub directly anyway, tunnel or not. A host that took the old
+     * advice is told so once and goes on; nothing else is said about the daemon's mirrors. The
+     * DAEMON is asked rather than the file, because the daemon is the thing that decides.
      */
-    private void warnAboutRegistryMirror(PhaseContext ctx) {
-        String domain = boot.config.requiredDomain();
-        List<String> mirrors = boot.docker.registryMirrors();
-        Optional<String> warning = registryMirrorWarning(mirrors, domain);
-        if (warning.isEmpty()) {
-            ctx.log("  registry-mirrors: " + PipelinePhases.registryMirrorUrl(domain));
-            return;
-        }
-        ctx.warn(warning.get());
+    private void noteRegistryMirror(PhaseContext ctx) {
+        registryMirrorNote(boot.docker.registryMirrors(), boot.config.requiredDomain())
+                .ifPresent(note -> ctx.log("  " + note));
     }
 
     /**
-     * What the preflight says about the daemon's mirrors: nothing when they name
-     * {@code https://mirror.qits.<domain>}, and the one line to add otherwise. Pure, so the advice
-     * is provable without a daemon. Docker answers a mirror with a trailing slash; either spelling
-     * counts.
+     * What the preflight says about the daemon's mirrors: the one line when one of them names
+     * {@code mirror.qits.<domain>}, in any spelling docker answers, and nothing otherwise. Pure, so
+     * it is provable without a daemon.
      */
-    static Optional<String> registryMirrorWarning(List<String> mirrors, String domain) {
-        String wanted = PipelinePhases.registryMirrorUrl(domain);
-        boolean configured = mirrors.stream().map(String::strip)
-                .map(mirror -> mirror.endsWith("/") ? mirror.substring(0, mirror.length() - 1)
-                        : mirror)
-                .anyMatch(wanted::equals);
-        if (configured) {
-            return Optional.empty();
-        }
-        return Optional.of("the docker daemon's registry-mirrors does not name " + wanted
-                + " — an unqualified Docker Hub pull on this host goes upstream rather than "
-                + "through the platform's cache. Add " + PipelinePhases.registryMirrorsLine(domain)
-                + " to /etc/docker/daemon.json and restart the daemon; it is the edge's public "
-                + "name over its real certificate, so no insecure-registries entry is needed. The "
-                + "boot goes on: the fix is a host step and it can be made while this runs");
+    static Optional<String> registryMirrorNote(List<String> mirrors, String domain) {
+        String mirror = PipelinePhases.publicMirrorHost(domain);
+        Optional<String> named = mirrors.stream().map(String::strip)
+                .filter(entry -> entry.replaceFirst("^[a-z]+://", "").replaceFirst("[:/].*$", "")
+                        .equals(mirror))
+                .findFirst();
+        return named.map(entry -> "registry-mirrors names " + entry + ", which gives no cache: "
+                + "dockerd sends no credential to a mirror and " + mirror + " answers nothing "
+                + "without one, so every Docker Hub pull goes upstream anyway. The entry can be "
+                + "removed from /etc/docker/daemon.json");
     }
 
     /**
@@ -4133,8 +4118,9 @@ public class SeedPhases {
      * A client on this host that reaches the edge's port by a {@code *.localhost} name —
      * {@code localhost:<port>} itself, the door a person types — gets {@code ::1} from the
      * resolver FIRST. (The byte plane used to be reached at such names; it is at its public names
-     * over 443 now, qits-1433 — private hosts the host reaches through the private edge,
-     * qits-2830 — so this guards the door rather than every pull.) The edge publishes its port in swarm INGRESS mode and the
+     * over 443 now, qits-1433 — private hosts the host reaches through its {@code qits0} tunnel to
+     * the private edge, joined by {@code host-join} — so this guards the door rather than every
+     * pull.) The edge publishes its port in swarm INGRESS mode and the
      * routing mesh is IPv4-only: the v6 listener accepts the connection and then serves nothing, so
      * curl, docker, git, maven and npm all HANG instead of failing over to IPv4. A host-mode
      * publish never showed this — docker-proxy bound both families — which is why it arrives with

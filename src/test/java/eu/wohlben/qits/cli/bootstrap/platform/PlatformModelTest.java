@@ -306,6 +306,8 @@ class PlatformModelTest {
         expected.put("ci", "qits-ci-service");
         expected.put("containers", "qits-containers-service");
         expected.put("docs", "qits-docs-service");
+        // Seed-deployed since qits-2830: the node tunnel's door.
+        expected.put("network-access", "qits-network-access-service");
         // The Go service since qits-3155; the Java one is read for its events jar alone.
         expected.put("githost-goservice", "qits-githost-goservice");
         assertThat(PlatformModel.repo("githost-java")).isEqualTo("qits-githost-service");
@@ -477,7 +479,7 @@ class PlatformModelTest {
                 "observability", "idp", "stt", "projects",
                 "workspaces", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
-                "edge", "deployments", "certificates");
+                "edge", "deployments", "certificates", "network-access");
         // qits-configuration was a deployable until its retirement (qits-765, qits-1396).
         assertThat(ESTATE.deploys()).doesNotContain("configuration");
         // postgres is neither here nor a deployable: it is the seed database, a seed-only service
@@ -517,10 +519,15 @@ class PlatformModelTest {
         // qits-certificates is in it since 2026-11-25 (qits-2524, qits-2645): the platform's own
         // certificate authority, built here like everything else but with no block in the
         // generated seed STACK — see PlatformModel.CORE's own javadoc.
+        // qits-network-access is in it since 2026-12-06 (qits-2830), on qits-certificates' terms:
+        // the door the platform host joins its own private network through, which has to be up
+        // before anything pulls from a private name.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
                 "edge", "mirror", "artifacts", "githost-goservice", "projects", "ci",
                 "containers", "deployments", "idp", "certificates", "events", "system",
-                "workspaces", "oci-postgresql");
+                "workspaces", "network-access", "oci-postgresql");
+        assertThat(PlatformModel.CORE).containsAll(PlatformModel.SEED_DEPLOY_ONLY);
+        assertThat(PlatformModel.SEED_DEPLOYED).containsAll(PlatformModel.SEED_DEPLOY_ONLY);
         // Every seed service is also deployed through the pipeline afterwards, with ONE exception:
         // postgres stays the seed service for good, because re-reading its spec from qits-githost
         // (whose storage IS postgres) is a circular dependency that crash-loops it.
@@ -533,13 +540,14 @@ class PlatformModelTest {
      * <b>The seed images the deployer puts live before the first build</b>, in the train's order:
      * every seed service it deploys at all, less the deployer itself, whose self-update stays last
      * of the train. The edge is last, because its cutover takes
-     * the bootstrap ingress's door away.
+     * the bootstrap ingress's door away; qits-network-access directly before it, so it is running
+     * when the edge's deployment brings the private edge up (qits-2830).
      */
     @Test
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
                 "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-                "githost-goservice", "containers", "ci", "system", "edge");
+                "githost-goservice", "containers", "ci", "system", "network-access", "edge");
         assertThat(PlatformModel.SEED_DEPLOYED).doesNotContain("deployments", "oci-postgresql");
     }
 
@@ -1164,15 +1172,17 @@ class PlatformModelTest {
      * bootstrap since. A derivation asserted against itself would pass while the platform and the
      * template disagreed.
      * <p>
-     * Twenty entries: the environment, the eighteen deployables' browser labels, and the one edge
-     * app label no application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
+     * Twenty-two entries: the environment, the nineteen deployables' browser labels
+     * (qits-network-access joined the estate's deploys with qits-2830), and the edge app labels no
+     * application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
      */
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
                 + "artifacts,certificates,ci,containers,deployments,docs,edge,events,"
-                + "githost,githost-goservice,idp,maintenance,mirror,observability,orchestrator,projects,registry,"
+                + "githost,githost-goservice,idp,maintenance,mirror,network-access,observability,"
+                + "orchestrator,projects,registry,"
                 + "stt,system,workspaces");
     }
 

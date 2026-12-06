@@ -101,6 +101,11 @@ class BootstrapPlanTest {
         assertThat(ids(phases)).containsSubsequence(
                 "git-repos", "target-connected", "plan-train", "push-oci", "push-spa-projects",
                 "release-eventstream", "deploy-idp");
+        // qits-network-access is built and seed-deployed, and the host joins its private network
+        // once, between the target's declaration and its runner (qits-2830).
+        assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
+                "seed-deploy-network-access", "seed-deploy-edge", "edge-ready", "target-localhost",
+                "host-join", "target-runner", "target-connected");
         assertThat(ids(phases)).endsWith("deploy-deployments", "summary",
                 "teardown-bootstrap-builder");
         assertThat(phases).allSatisfy(phase -> assertThat(phase.title()).isNotBlank());
@@ -355,18 +360,57 @@ class BootstrapPlanTest {
             assertThat(ids).containsSubsequence("seed-health", "images-publish",
                     "publish-credential-release", "qits-project", "git-repos",
                     "seed-deploy-system", "seed-deploy-edge", "edge-ready", "target-localhost",
-                    "target-connected", "plan-train");
+                    "host-join", "target-runner", "target-connected", "plan-train");
             // The platform's own edge is proved to serve what the target dials, right before it
-            // dials it.
+            // dials it; the host joins the private network between the declaration and the
+            // runner's start (qits-2830).
             int target = ids.indexOf("target-localhost");
-            assertThat(ids.subList(target - 2, target + 3)).containsExactly(
-                    "seed-deploy-edge", "edge-ready", "target-localhost", "target-connected",
-                    "plan-train");
-            assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(2);
+            assertThat(ids.subList(target - 2, target + 5)).containsExactly(
+                    "seed-deploy-edge", "edge-ready", "target-localhost", "host-join",
+                    "target-runner", "target-connected", "plan-train");
+            assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(3);
             assertThat(ids).doesNotContain("runner-localhost", "runner-connected",
                     "workspaces-runner-localhost", "workspaces-runner-connected");
             assertThat(ids).noneMatch(id -> id.contains("decommission"));
         }
+    }
+
+    /**
+     * <b>THE HOST JOINS ITS OWN PRIVATE NETWORK BEFORE ANYTHING PULLS FROM A PRIVATE NAME</b>
+     * (qits-2830), in both arms:
+     * <ul>
+     *   <li>qits-network-access is seed-deployed directly before the edge — its image is pulled
+     *       while the seed edge still serves the registry publicly, and it is running when the
+     *       edge's deployment brings the private edge up;
+     *   <li>{@code host-join} is after {@code edge-ready} and after {@code target-localhost}, which
+     *       settles the target id it joins as;
+     *   <li>and before {@code target-runner} — whose warm-rerun pull is a host pull of the private
+     *       registry — and before {@code plan-train}, whose deploys all are.
+     * </ul>
+     */
+    @Test
+    void theHostJoinsAfterTheEdgeAndTheTargetAndBeforeAnyPrivatePull() {
+        for (Map<String, String> env : List.of(Map.<String, String>of(),
+                Map.of("QITS_SKIP_BUILD", "1"))) {
+            List<String> ids = ids(plan(env));
+
+            int networkAccess = ids.indexOf("seed-deploy-network-access");
+            assertThat(networkAccess).isNotNegative();
+            assertThat(ids.get(networkAccess + 1)).isEqualTo("seed-deploy-edge");
+            int join = ids.indexOf("host-join");
+            assertThat(join).isGreaterThan(ids.indexOf("edge-ready"))
+                    .isGreaterThan(ids.indexOf("target-localhost"))
+                    .isLessThan(ids.indexOf("target-runner"))
+                    .isLessThan(ids.indexOf("target-connected"))
+                    .isLessThan(ids.indexOf("plan-train"));
+            assertThat(ids.stream().filter("host-join"::equals)).hasSize(1);
+        }
+        // The train's every deploy pulls from the private registry: all of them after the join.
+        List<String> trained = ids(plan(Map.of()));
+        int join = trained.indexOf("host-join");
+        assertThat(trained.stream().filter(id -> id.startsWith("deploy-")))
+                .isNotEmpty()
+                .allSatisfy(id -> assertThat(trained.indexOf(id)).as(id).isGreaterThan(join));
     }
 
     /**
@@ -396,7 +440,7 @@ class BootstrapPlanTest {
                     "seed-deploy-projects", "seed-deploy-workspaces", "seed-deploy-events",
                     "seed-deploy-mirror", "seed-deploy-artifacts",
                     "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
-                    "seed-deploy-system", "seed-deploy-edge");
+                    "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-edge");
             // Contiguous: nothing builds, publishes or pushes in the middle of step two.
             int first = ids.indexOf("seed-deploy-idp");
             assertThat(ids.subList(first, first + seedDeploys.size())).isEqualTo(seedDeploys);
@@ -510,6 +554,10 @@ class BootstrapPlanTest {
         }
         assertThat(lastReplay).isLessThan(ids.indexOf("deploy-" + deploys.getFirst()));
         assertThat(ids).doesNotContain("deploy-cd", "deploy-serviceregistry");
+        // qits-network-access is seed-deployed (qits-2830) and, like every seed service, deployed
+        // again in the train from its release run's image — after the idp, whose client it holds.
+        assertThat(ids).containsSubsequence("seed-deploy-network-access", "host-join", "deploy-idp",
+                "deploy-network-access");
         // postgres is the seed database, never a train phase: re-reading its spec from qits-githost
         // (whose storage is postgres) is a circular dependency that crash-loops it.
         assertThat(ids).doesNotContain("deploy-oci-postgresql");
