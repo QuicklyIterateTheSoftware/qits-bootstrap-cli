@@ -232,6 +232,50 @@ class PlatformModelTest {
     }
 
     /**
+     * <b>The postgres server an application's new databases belong on is the deployer's rule</b>
+     * (qits-3210, DatabaseServer.forExposure): private applications on qits-oci-postgresql-private,
+     * the rest on qits-oci-postgresql — and each seed service's PG_HOST token says which.
+     */
+    @Test
+    void aPrivateApplicationsDatabasesBelongOnThePrivateServer() {
+        assertThat(PlatformModel.postgresServer("idp")).isEqualTo("oci-postgresql-private");
+        assertThat(PlatformModel.postgresServer("deployments")).isEqualTo("oci-postgresql-private");
+        assertThat(PlatformModel.postgresServer("edge")).isEqualTo("oci-postgresql");
+        assertThat(PlatformModel.wireAlias(PlatformModel.PRIVATE_POSTGRES, "dev"))
+                .isEqualTo("dev-qits-oci-postgresql-private");
+
+        Map<String, String> tokens = PlatformModel.modelTokens("dev", ESTATE);
+        assertThat(tokens).containsEntry("PG_HOST_IDP", "dev-qits-oci-postgresql-private")
+                .containsEntry("PG_HOST_GITHOST_GOSERVICE", "dev-qits-oci-postgresql-private")
+                .containsEntry("PG_HOST_EDGE", "dev-qits-oci-postgresql");
+    }
+
+    /**
+     * <b>The seed stack is CORE plus the private postgres</b>, which has no repository of its own
+     * and so no CORE entry (qits-3210).
+     */
+    @Test
+    void theSeedStackIsCorePlusThePrivatePostgres() {
+        assertThat(PlatformModel.SEED_STACK).containsAll(PlatformModel.CORE)
+                .contains(PlatformModel.PRIVATE_POSTGRES)
+                .hasSize(PlatformModel.CORE.size() + 1);
+        assertThat(PlatformModel.CORE).doesNotContain(PlatformModel.PRIVATE_POSTGRES);
+    }
+
+    /** A deployed private postgres container is not the public server's, prefix or not. */
+    @Test
+    void aPrivatePostgresContainerIsNotThePublicServers() {
+        String privateContainer = "qits-pd-dev-qits-oci-postgresql-private-a1b2c3d4";
+        assertThat(PlatformModel.pdContainerOf("oci-postgresql", "dev", privateContainer)).isFalse();
+        assertThat(PlatformModel.pdContainerOf("oci-postgresql-private", "dev", privateContainer))
+                .isTrue();
+        assertThat(PlatformModel.pdContainerOf("oci-postgresql", "dev",
+                "qits-pd-dev-qits-oci-postgresql-a1b2c3d4")).isTrue();
+        assertThat(PlatformModel.pdContainerOf("ci", "dev", "qits-pd-dev-qits-ci-a1b2c3d4"))
+                .isTrue();
+    }
+
+    /**
      * <b>The latch moves a label only for a public application</b> — and every label the run
      * latches is private today, so it moves none of them. A label the model cannot place stays on
      * its alias too.

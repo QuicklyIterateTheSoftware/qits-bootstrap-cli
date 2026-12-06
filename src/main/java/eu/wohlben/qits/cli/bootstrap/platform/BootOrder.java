@@ -157,6 +157,10 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
      * postgres's own cutover that read misses, the deployer falls back to its HTTP-probe default,
      * and swarm kills a bare postgres that cannot answer it — a crash-loop out of a circular
      * dependency. The bootstrapper stands the database up directly, so the train leaves it alone.
+     * <p>
+     * The same holds for its {@code variants: private} application, qits-oci-postgresql-private
+     * (qits-3210): the seed stands it up beside the public server, every private application's
+     * data is on it, and holding qits-database-oci back holds both.
      */
     static final Set<String> SEED_HELD_RESOURCES = Set.of("postgresql");
 

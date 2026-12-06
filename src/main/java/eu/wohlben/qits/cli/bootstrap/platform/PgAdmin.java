@@ -369,6 +369,15 @@ public final class PgAdmin {
     }
 
     /**
+     * Whether the server behind {@code admin} has a database of that name — the question
+     * {@code seed-postgres} asks of both servers before it places an application's databases
+     * (qits-3210). A bound parameter, so the name needs no identifier check here.
+     */
+    public static boolean hasDatabase(Connection admin, String database) throws SQLException {
+        return exists(admin, "select 1 from pg_catalog.pg_database where datname = ?", database);
+    }
+
+    /**
      * The database, owned by its own role and closed to everyone else.
      *
      * @return what happened, for the phase log

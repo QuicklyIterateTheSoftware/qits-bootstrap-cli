@@ -384,6 +384,64 @@ class ComposeTemplateTest {
                 .contains("networks: [qits-net]").doesNotContain("qits-private]");
         assertThat(serviceBlock(compose, ENV + "-qits-deployments"))
                 .contains("networks: [qits-net, qits-private]");
+        // The private postgres (qits-3210) is on qits-private ALONE: no private server sits on
+        // qits-net (owner ruling 2026-11-13).
+        assertThat(serviceBlock(compose, ENV + "-qits-oci-postgresql-private").lines()
+                .map(String::strip).filter(line -> line.startsWith("networks:")).toList())
+                .containsExactly("networks: [qits-private]");
+    }
+
+    /**
+     * <b>The private postgres is a seed stack service</b> (qits-3210): qits-database-oci's
+     * {@code variants: private} application, from the same image, with its own cluster on the
+     * volume the deployer derives for it and the same superuser as the public server. The deployer
+     * finds a server through the swarm service under its alias, so without this block the first
+     * private seed deploy has no server to provision on.
+     */
+    @Test
+    void thePrivatePostgresIsASeedServiceOnItsOwnVolume() {
+        String compose = ComposeTemplate.compose(tokens());
+        String block = serviceBlock(compose, ENV + "-qits-oci-postgresql-private");
+
+        assertThat(block).contains("image: qits/oci-postgresql:latest")
+                .contains("POSTGRES_PASSWORD: \"0123456789abcdef\"")
+                .contains("- qits-oci-postgresql-private-data:/var/lib/postgresql\n")
+                .contains("pg_isready -U postgres")
+                .doesNotContain("ports:")
+                .doesNotContain("- qits-oci-postgresql-data:");
+        assertThat(compose).contains("  qits-oci-postgresql-private-data:\n"
+                + "    name: qits-oci-postgresql-private-data\n");
+    }
+
+    /**
+     * <b>Every private seed service dials its databases on the private server, and the edge on
+     * the public one</b> (qits-3210) — the deployer's DatabaseServer.forExposure, so the seed deploy
+     * finds the database where the rule puts it and plans no move.
+     */
+    @Test
+    void everySeedDatabaseIsDialledOnTheServerItsApplicationBelongsOn() {
+        String compose = ComposeTemplate.compose(tokens());
+
+        for (String name : PlatformModel.CORE) {
+            if (name.equals("certificates") || name.equals("oci-postgresql")) {
+                continue;
+            }
+            List<String> hosts = serviceBlock(compose, PlatformModel.wireAlias(name, ENV)).lines()
+                    .map(String::strip)
+                    .filter(line -> line.startsWith("QITS_RESOURCE_") && line.contains("_URL: jdbc:"))
+                    .map(line -> line.substring(line.indexOf("//") + 2, line.lastIndexOf(':')))
+                    .distinct().toList();
+            assertThat(hosts).as("the postgres %s dials", name).containsExactly(
+                    PlatformModel.privateExposure(name)
+                            ? ENV + "-qits-oci-postgresql-private" : ENV + "-qits-oci-postgresql");
+        }
+        // A placement seed-postgres decided otherwise — a database an earlier boot left on the
+        // public server — reaches the file through the same token.
+        Map<String, String> kept = new LinkedHashMap<>(tokens());
+        kept.put("PG_HOST_IDP", ENV + "-qits-oci-postgresql");
+        assertThat(serviceBlock(ComposeTemplate.compose(kept), ENV + "-qits-idp"))
+                .contains("jdbc:postgresql://" + ENV + "-qits-oci-postgresql:5432/qits_platform_idp")
+                .doesNotContain("-private:5432");
     }
 
     @Test
@@ -395,7 +453,7 @@ class ComposeTemplateTest {
         // qits-certificates is CORE's one exception (qits-2645, PlatformModel.CORE's own javadoc):
         // it has no hand-started container for the deployer to adopt, so there is nothing here to
         // look for.
-        for (String name : PlatformModel.CORE) {
+        for (String name : PlatformModel.SEED_STACK) {
             if (name.equals("certificates")) {
                 continue;
             }
@@ -407,8 +465,9 @@ class ComposeTemplateTest {
         // during the seed window, so nothing waits on them — and a seed block for one of them
         // would be a service standing beside its own deployed container, which no `depends_on`
         // and no rerun ever recovers from.
+        // The private postgres (qits-3210) is SEED_STACK's one addition to CORE.
         assertThat(serviceKeys(compose)).containsExactlyInAnyOrderElementsOf(
-                PlatformModel.CORE.stream()
+                PlatformModel.SEED_STACK.stream()
                         .filter(name -> !name.equals("certificates"))
                         .map(name -> PlatformModel.wireAlias(name, ENV))
                         .toList());
@@ -609,13 +668,13 @@ class ComposeTemplateTest {
         // Adopter #1 of the generic resource contract: its own store arrives as the same triple it
         // hands every application that declares one.
         assertThat(block).contains("QITS_RESOURCE_DB_URL: "
-                + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_deployments");
+                + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_deployments");
         assertThat(block).contains("QITS_RESOURCE_DB_USERNAME: qits_deployments");
         assertThat(block).contains("QITS_RESOURCE_DB_PASSWORD: \"fedcba9876543210\"");
         // Two stores, two Flyway lineages: its own, and the outbox of the eventstream library it
         // joined on 2026-08-10. Compose starts it before any deployer exists to inject either.
         assertThat(block).contains("QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://"
-                        + "prod-qits-oci-postgresql:5432/qits_deployments_eventstream")
+                        + "prod-qits-oci-postgresql-private:5432/qits_deployments_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_deployments_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"1111222233334444\"");
         // The bus, at its wire alias — bare since the bus moved plane, and stated anyway because
@@ -705,7 +764,7 @@ class ComposeTemplateTest {
         assertThat(compose).contains("image: qits/artifacts:latest");
         assertThat(artifacts).doesNotContain("ports:")
                 .contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_artifacts")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_artifacts")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_artifacts")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"cafecafecafecafe\"")
                 .doesNotContain("QUARKUS_DATASOURCE_ARTIFACTS_JDBC_URL")
@@ -721,7 +780,7 @@ class ComposeTemplateTest {
         assertThat(compose).contains("image: qits/mirror:latest");
         assertThat(mirror).doesNotContain("ports:")
                 .contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_platform_mirror")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_platform_mirror")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"1234123412341234\"")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
                 .doesNotContain("volumes:");
@@ -732,9 +791,9 @@ class ComposeTemplateTest {
         assertThat(compose).contains("image: qits/githost-goservice:latest");
         assertThat(githost).doesNotContain("ports:")
                 .contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_goservice")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_githost_goservice")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_githost_goservice_eventstream")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_githost_goservice_eventstream")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
                 .contains("QITS_GITHOST_DATA_DIR: /data")
                 .contains("- qits-githost-goservice-data:/data")
@@ -908,7 +967,8 @@ class ComposeTemplateTest {
         // upstream postgres. A hand-picked pair would still pass while the next reader of the
         // domain silently got nothing.
         List<String> qitsServices = serviceKeys(domain).stream()
-                .filter(service -> !service.endsWith("-qits-oci-postgresql"))
+                .filter(service -> !service.endsWith("-qits-oci-postgresql")
+                        && !service.endsWith("-qits-oci-postgresql-private"))
                 .toList();
         assertThat(qitsServices).isNotEmpty();
         for (String service : qitsServices) {
@@ -1115,7 +1175,7 @@ class ComposeTemplateTest {
         // The deployer's own default derivation of the database name, so the row it registers on the
         // first pipeline deployment is the row the bootstrap created.
         assertThat(block).contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_events")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_events")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_events")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"bbbbccccddddeeee\"");
         // No volume and no machine auth: the store is the postgres beside it, and this service
@@ -1143,11 +1203,11 @@ class ComposeTemplateTest {
         // Two stores, two Flyway lineages: the registry of rows, and the eventstream outbox. Both
         // names are the deployer's own derivation, so the rows it registers later are these.
         assertThat(block).contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_containers")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_containers")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_containers")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"def0def0def0def0\"")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://"
-                        + "prod-qits-oci-postgresql:5432/qits_containers_eventstream")
+                        + "prod-qits-oci-postgresql-private:5432/qits_containers_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_containers_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"0f0f0f0f0f0f0f0f\"");
         assertThat(block).contains("QITS_EVENTS_URL: http://prod-qits-events:8080");
@@ -1327,11 +1387,11 @@ class ComposeTemplateTest {
 
         // Two stores, two Flyway lineages, two databases: ci's own and the eventstream outbox's.
         assertThat(ci).contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_ci")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_ci")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_ci")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"aaaabbbbccccdddd\"")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_ci_eventstream")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_ci_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_ci_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"eeeeffff00001111\"");
         // ci's /data held the H2 files and, before that, a git mirror per repository. The image has
@@ -1344,11 +1404,11 @@ class ComposeTemplateTest {
         // Two stores, two Flyway lineages for the idp too, since qits-1977: its own store and the
         // eventstream outbox it joined the bus with.
         assertThat(idp).contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_platform_idp")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_platform_idp")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_platform_idp")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"2222333344445555\"")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql:5432/qits_idp_eventstream")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_idp_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_idp_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"4444555566667777\"");
         assertThat(idp).doesNotContain("QUARKUS_DATASOURCE_IDP_JDBC_URL")
@@ -1453,13 +1513,13 @@ class ComposeTemplateTest {
         // this container before any deployer exists, and the urls have no fallback behind them.
         assertThat(block)
                 .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://" + ENV
-                        + "-qits-oci-postgresql:5432/qits_projects")
+                        + "-qits-oci-postgresql-private:5432/qits_projects")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"7777888899990000\"")
                 .contains("QITS_RESOURCE_EPICS_URL: jdbc:postgresql://" + ENV
-                        + "-qits-oci-postgresql:5432/qits_epics")
+                        + "-qits-oci-postgresql-private:5432/qits_epics")
                 .contains("QITS_RESOURCE_EPICS_PASSWORD: \"3333444455556666\"")
                 .contains("QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://" + ENV
-                        + "-qits-oci-postgresql:5432/qits_projects_eventstream")
+                        + "-qits-oci-postgresql-private:5432/qits_projects_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"abcdabcdabcdabcd\"");
         // The git host it creates bares on, and the credential every one of those calls needs:
         // this service refuses to open a socket to the git host without a bearer, so a seed on the

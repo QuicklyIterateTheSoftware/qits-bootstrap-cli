@@ -156,10 +156,17 @@ public class PipelinePhases {
             // Asking for the ALIAS is what makes this leave a deployed postgres alone: the deployer
             // names its own containers qits-pd-…, and a stack names its own <stack>_<service>.<n>.…
             // — so a container answering to the bare alias was started by hand and by this run.
-            String postgres = PlatformModel.wireAlias("oci-postgresql", boot.config.envName());
-            if (boot.docker.allNames().contains(postgres)) {
-                ctx.log("  handing the seed postgres over to the stack, from the same volume");
-                boot.docker.removeContainer(postgres, ctx::log);
+            //
+            // Both servers (qits-3210): seed-postgres hand-starts the private one beside the public
+            // one, and the stack declares both.
+            for (String server : List.of(PlatformModel.PUBLIC_POSTGRES,
+                    PlatformModel.PRIVATE_POSTGRES)) {
+                String postgres = PlatformModel.wireAlias(server, boot.config.envName());
+                if (boot.docker.allNames().contains(postgres)) {
+                    ctx.log("  handing the seed " + postgres
+                            + " over to the stack, from the same volume");
+                    boot.docker.removeContainer(postgres, ctx::log);
+                }
             }
             SeedPlan plan = seedPlan(boot.docker.runningNames(), boot.docker.serviceNames(),
                     boot.config.envName());
@@ -211,8 +218,9 @@ public class PipelinePhases {
         List<String> deploy = new ArrayList<>();
         List<String> managed = new ArrayList<>();
         List<String> stale = new ArrayList<>();
-        for (String name : PlatformModel.CORE) {
-            String prefix = PlatformModel.pdNamePrefix(name, envName);
+        // SEED_STACK, not CORE: the private postgres is a stack service with no repository of its
+        // own (qits-3210), and it is deployed, left to the deployer or retired by the same rule.
+        for (String name : PlatformModel.SEED_STACK) {
             String alias = PlatformModel.wireAlias(name, envName);
             // Deployer-managed shows up two ways: a SERVICE under the bare wire alias (the swarm
             // driver's shape — its task containers carry swarm's own names, so the qits-pd-
@@ -220,7 +228,8 @@ public class PipelinePhases {
             // over each), or a qits-pd- container (the docker driver's shape, and what a platform
             // from before the flip still runs).
             if (!services.contains(alias)
-                    && running.stream().noneMatch(container -> container.startsWith(prefix))) {
+                    && running.stream().noneMatch(container ->
+                            PlatformModel.pdContainerOf(name, envName, container))) {
                 deploy.add(alias);
                 continue;
             }
@@ -245,7 +254,7 @@ public class PipelinePhases {
      */
     private Path stackFile(PhaseContext ctx, List<String> deploy) throws IOException {
         Path whole = boot.state.composeFile;
-        if (deploy.size() == PlatformModel.CORE.size()) {
+        if (deploy.size() == PlatformModel.SEED_STACK.size()) {
             return whole;
         }
         Path subset = whole.resolveSibling("docker-stack.qits.partial.yml");
@@ -253,7 +262,7 @@ public class PipelinePhases {
         Files.writeString(subset, ComposeTemplate.only(
                 Files.readString(whole, StandardCharsets.UTF_8), deploy), StandardCharsets.UTF_8);
         ctx.log("  " + subset.getFileName() + ": " + deploy.size() + " of "
-                + PlatformModel.CORE.size() + " services, the rest being deployer-managed");
+                + PlatformModel.SEED_STACK.size() + " services, the rest being deployer-managed");
         return subset;
     }
 

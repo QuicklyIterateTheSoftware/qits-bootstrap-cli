@@ -319,10 +319,44 @@ class PipelinePhasesTest {
         PipelinePhases.SeedPlan plan = PipelinePhases.seedPlan(List.of(), List.of(), ENV);
 
         assertThat(plan.deploy()).containsExactlyElementsOf(
-                PlatformModel.CORE.stream()
+                PlatformModel.SEED_STACK.stream()
                         .map(PipelinePhasesTest::alias).toList());
+        // The private postgres included (qits-3210): the first private seed deploy provisions on
+        // it, and the deployer finds it through this stack service.
+        assertThat(plan.deploy()).contains(ENV + "-qits-oci-postgresql-private");
         assertThat(plan.managed()).isEmpty();
         assertThat(plan.stale()).isEmpty();
+    }
+
+    /**
+     * <b>The private postgres follows the public one's rule</b> (qits-3210): once the deployer
+     * runs it as a service under its alias, the stack leaves it alone and its seed twin goes.
+     */
+    @Test
+    void aDeployedPrivatePostgresIsLeftToTheDeployerAndItsSeedTwinRemoved() {
+        PipelinePhases.SeedPlan plan = PipelinePhases.seedPlan(List.of(),
+                List.of(ENV + "-qits-oci-postgresql-private",
+                        "qits_" + ENV + "-qits-oci-postgresql-private",
+                        "qits_" + ENV + "-qits-oci-postgresql"), ENV);
+
+        assertThat(plan.managed()).containsExactly(ENV + "-qits-oci-postgresql-private");
+        assertThat(plan.stale()).containsExactly("qits_" + ENV + "-qits-oci-postgresql-private");
+        assertThat(plan.deploy()).contains(alias("oci-postgresql"))
+                .doesNotContain(ENV + "-qits-oci-postgresql-private");
+    }
+
+    /**
+     * <b>A deployed private postgres container is not the public one</b> (qits-3210): the public
+     * server's {@code qits-pd-} prefix is a prefix of the private one's, so a prefix test alone
+     * would leave the public server unstarted.
+     */
+    @Test
+    void aPrivatePostgresContainerDoesNotPassForThePublicOne() {
+        PipelinePhases.SeedPlan plan = PipelinePhases.seedPlan(
+                List.of("qits-pd-" + ENV + "-qits-oci-postgresql-private-a1b2c3d4"), List.of(), ENV);
+
+        assertThat(plan.managed()).containsExactly(ENV + "-qits-oci-postgresql-private");
+        assertThat(plan.deploy()).contains(alias("oci-postgresql"));
     }
 
     /** The rule the stack file has no depends_on for: never a seed service beside a deployment. */
@@ -768,7 +802,7 @@ class PipelinePhasesTest {
     /** Everything deployed: there is nothing left for this phase to start. */
     @Test
     void aFullyDeployedPlatformDeploysNothing() {
-        List<String> running = PlatformModel.CORE.stream()
+        List<String> running = PlatformModel.SEED_STACK.stream()
                 .map(app -> PlatformModel.pdNamePrefix(app, ENV) + "abcd1234")
                 .toList();
 

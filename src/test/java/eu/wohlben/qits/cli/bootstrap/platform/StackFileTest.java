@@ -103,7 +103,7 @@ class StackFileTest {
         String stack = stack();
 
         assertThat(keysOnly(stack)).doesNotContain("restart: unless-stopped");
-        for (String app : PlatformModel.CORE) {
+        for (String app : PlatformModel.SEED_STACK) {
             // qits-certificates has no block in this file at all (qits-2645,
             // PlatformModel.CORE's own javadoc): nothing hand-starts it, so there is no deploy
             // block of its own to check.
@@ -246,7 +246,8 @@ class StackFileTest {
     @Test
     void keepingEveryServiceChangesNothingThatMatters() {
         String stack = stack();
-        List<String> all = PlatformModel.CORE.stream().map(StackFileTest::alias).toList();
+        // SEED_STACK: the private postgres (qits-3210) is a stack service with no CORE entry.
+        List<String> all = PlatformModel.SEED_STACK.stream().map(StackFileTest::alias).toList();
 
         assertThat(ComposeTemplate.only(stack, all).stripTrailing())
                 .isEqualTo(stack.stripTrailing());

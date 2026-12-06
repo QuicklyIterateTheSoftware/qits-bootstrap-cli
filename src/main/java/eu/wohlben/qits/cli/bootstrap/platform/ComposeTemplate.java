@@ -181,6 +181,13 @@ public final class ComposeTemplate {
               # every byte is written into the container's own layer and lost on the next recreate.
               qits-oci-postgresql-data:
                 name: qits-oci-postgresql-data
+              # THE PRIVATE SERVER'S OWN CLUSTER (qits-3210), never the public one's: every
+              # `exposure: private` application keeps its data here. The name is the deployer's
+              # derivation for qits-database-oci's `deployments.private.yml` — `private:data` under
+              # `application: qits-oci-postgresql-private` — so the server the deployer deploys later
+              # opens this very cluster. A character of drift is an empty volume and a fresh initdb.
+              qits-oci-postgresql-private-data:
+                name: qits-oci-postgresql-private-data
               # Each one holds FILES that no database replaced: qits-projects' git mirrors and the
               # credentials beside them, qits-workspaces' per-repository trees, qits-stt's models.
               # qits-githost's repositories joined them with the Go service (qits-3155).
@@ -232,14 +239,14 @@ public final class ComposeTemplate {
                   # from qits-platform-deployments, which reads `resources: postgresql:db:qits_platform_idp,
                   # postgresql:eventstream:qits_idp_eventstream, idp:client` in this repository's
                   # deployments.yml — which is why the deployer's settings carry no datasource env at all.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_platform_idp
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_IDP}:5432/qits_platform_idp
                   QITS_RESOURCE_DB_USERNAME: qits_platform_idp
                   QITS_RESOURCE_DB_PASSWORD: "${PG_PLATFORM_IDP_PASSWORD}"
                   # THE OUTBOX, beside the store above — the idp joined the event bus for qits-1977:
                   # it is a consumer of qits-eventstream now, which keeps its own Flyway lineage in a
                   # second database, exactly the pair qits-ci, the deployer, the git host, the
                   # orchestrator and qits-system already carry.
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_idp_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_IDP}:5432/qits_idp_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_idp_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD}"
                   # Nothing is spelled for the token issuer here (qits-730). The idp derives its own `iss` —
@@ -418,10 +425,10 @@ public final class ComposeTemplate {
                   QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
                   QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_EDGE}
                   QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_EDGE}"
-                  QITS_RESOURCE_EDGE_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_platform_edge
+                  QITS_RESOURCE_EDGE_URL: jdbc:postgresql://${PG_HOST_EDGE}:5432/qits_platform_edge
                   QITS_RESOURCE_EDGE_USERNAME: qits_platform_edge
                   QITS_RESOURCE_EDGE_PASSWORD: "${PG_PLATFORM_EDGE_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_platform_edge_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_EDGE}:5432/qits_platform_edge_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_platform_edge_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD}"
                   QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
@@ -481,9 +488,49 @@ public final class ComposeTemplate {
                   interval: 10s
                   timeout: 5s
                   retries: 30
-                # qits-net ALONE: the database says `exposure: public`, and every seed twin still finds
-                # it there — a private twin is on qits-net as well as qits-private.
+                # qits-net ALONE: the database says `exposure: public`. Since qits-3210 only the edge
+                # keeps its data here on a cold boot (a private application's databases are on the
+                # private server below), plus whatever an earlier boot already put here.
                 networks: [qits-net]
+                deploy:
+                  replicas: 1
+                  restart_policy:
+                    condition: any
+                    delay: 5s
+
+              # THE PRIVATE POSTGRES (qits-2175, qits-3210): qits-database-oci's `variants: private`
+              # application, qits-oci-postgresql-private, from the same image. Every `exposure: private`
+              # application keeps its data here — qits-deployments' DatabaseServer.forExposure — so the
+              # seed creates their databases here too, and each seed twin dials it through its
+              # PG_HOST_<APP> token.
+              #
+              # IN THE STACK, NOT ONLY HAND-STARTED, because the deployer finds a server through the
+              # swarm SERVICE under its alias or under the stack's qits_<alias> (its runningImage):
+              # the first private seed deploy provisions its claim through a one-shot container in this
+              # service's image, and with no service there is no server to provision on.
+              #
+              # THE SAME SUPERUSER as the public server: the deployer initialises the private variant
+              # with its own qits.deployments.postgres.admin-password, which the seed sets to this value.
+              # It applies at initdb only, like the public server's.
+              #
+              # NO PUBLISHED PORT, NO HOST ACCESS: every consumer dials the alias on 5432 over
+              # qits-private, this CLI included — the `network` phase joined it there.
+              ${ENV_NAME}-qits-oci-postgresql-private:
+                image: qits/oci-postgresql:latest
+                environment:
+                  POSTGRES_PASSWORD: "${PG_SUPERUSER_PASSWORD}"
+                volumes:
+                  # /var/lib/postgresql, NOT /var/lib/postgresql/data — the public server's note.
+                  - qits-oci-postgresql-private-data:/var/lib/postgresql
+                healthcheck:
+                  test: ["CMD-SHELL", "pg_isready -U postgres"]
+                  interval: 10s
+                  timeout: 5s
+                  retries: 30
+                # qits-private ALONE: the variant says `exposure: private`, and no private server ever
+                # sits on qits-net (owner ruling 2026-11-13, qits-2174). Every twin that dials it is on
+                # qits-private already (qits-2811).
+                networks: [qits-private]
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -545,10 +592,10 @@ public final class ComposeTemplate {
                   # from `resources: postgresql:db, postgresql:eventstream:qits_deployments_eventstream`
                   # in this repository's deployments.yml — which is why the deployer's settings carry
                   # neither triple.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_deployments
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_DEPLOYMENTS}:5432/qits_deployments
                   QITS_RESOURCE_DB_USERNAME: qits_deployments
                   QITS_RESOURCE_DB_PASSWORD: "${PG_DEPLOYMENTS_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_deployments_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_DEPLOYMENTS}:5432/qits_deployments_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_deployments_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_DEPLOYMENTS_EVENTSTREAM_PASSWORD}"
                   # The event bus, and the same override the seed ci carries one block down. Spelled
@@ -657,7 +704,7 @@ public final class ComposeTemplate {
                   # deployment after this one is handed the same three by qits-platform-deployments, from
                   # `resources: postgresql:db` in this repository's deployments.yml — which is why the
                   # deployer's settings carry no datasource env either.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_artifacts
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_ARTIFACTS}:5432/qits_artifacts
                   QITS_RESOURCE_DB_USERNAME: qits_artifacts
                   QITS_RESOURCE_DB_PASSWORD: "${PG_ARTIFACTS_PASSWORD}"
                   # Machine auth, INBOUND ONLY. The admin writes under /artifacts/api demand a bearer
@@ -710,7 +757,7 @@ public final class ComposeTemplate {
                   # one is handed the same three by qits-platform-deployments, from `resources:
                   # postgresql:db` in this repository's deployments.yml — which is why the deployer's
                   # settings carry no datasource env either.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_platform_mirror
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_MIRROR}:5432/qits_platform_mirror
                   QITS_RESOURCE_DB_USERNAME: qits_platform_mirror
                   QITS_RESOURCE_DB_PASSWORD: "${PG_PLATFORM_MIRROR_PASSWORD}"
                   # AND THE CACHED BYTES ARE IN THERE TOO. There is no blobs directory and no volume:
@@ -756,10 +803,10 @@ public final class ComposeTemplate {
                   #
                   # SPELLED HERE, AND ONLY HERE: the seed stack starts this container before any deployer
                   # exists. Later deployments are handed the same six from its `resources:` line.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/${GITHOST_DATABASE}
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_GITHOST_GOSERVICE}:5432/${GITHOST_DATABASE}
                   QITS_RESOURCE_DB_USERNAME: ${GITHOST_DATABASE}
                   QITS_RESOURCE_DB_PASSWORD: "${PG_GITHOST_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/${GITHOST_EVENTSTREAM_DATABASE}
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_GITHOST_GOSERVICE}:5432/${GITHOST_EVENTSTREAM_DATABASE}
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: ${GITHOST_EVENTSTREAM_DATABASE}
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_GITHOST_EVENTSTREAM_PASSWORD}"
                   # ITS OWN IDP CLIENT, as the resource triple. The Go service refuses to start without
@@ -842,13 +889,13 @@ public final class ComposeTemplate {
                   # this container before any deployer exists. The urls are expressions with no
                   # fallback behind them, so one missing variable is not a misconfiguration anybody
                   # sees — it is a process that dies at Flyway naming it.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_projects
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_PROJECTS}:5432/qits_projects
                   QITS_RESOURCE_DB_USERNAME: qits_projects
                   QITS_RESOURCE_DB_PASSWORD: "${PG_PROJECTS_PASSWORD}"
-                  QITS_RESOURCE_EPICS_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_epics
+                  QITS_RESOURCE_EPICS_URL: jdbc:postgresql://${PG_HOST_PROJECTS}:5432/qits_epics
                   QITS_RESOURCE_EPICS_USERNAME: qits_epics
                   QITS_RESOURCE_EPICS_PASSWORD: "${PG_EPICS_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_projects_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_PROJECTS}:5432/qits_projects_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_projects_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_PROJECTS_EVENTSTREAM_PASSWORD}"
                   # THE SELF-SEED IS HELD, AND THE BOOTSTRAP RELEASES IT. This service creates the
@@ -956,10 +1003,10 @@ public final class ComposeTemplate {
                   # variables by qits-platform-deployments, from
                   # `resources: postgresql:db, postgresql:eventstream:qits_ci_eventstream` in this
                   # repository's deployments.yml.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_ci
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_CI}:5432/qits_ci
                   QITS_RESOURCE_DB_USERNAME: qits_ci
                   QITS_RESOURCE_DB_PASSWORD: "${PG_CI_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_ci_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_CI}:5432/qits_ci_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_ci_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_CI_EVENTSTREAM_PASSWORD}"
                   # ci's own fetch of the pushed ref.
@@ -1112,10 +1159,10 @@ public final class ComposeTemplate {
                   # having: the rows ARE the record of which containers may exist, so an orchestrator
                   # that came up on a store it invented would see every running container as claimed
                   # by no row.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_containers
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_CONTAINERS}:5432/qits_containers
                   QITS_RESOURCE_DB_USERNAME: qits_containers
                   QITS_RESOURCE_DB_PASSWORD: "${PG_CONTAINERS_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_containers_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_CONTAINERS}:5432/qits_containers_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_containers_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_CONTAINERS_EVENTSTREAM_PASSWORD}"
                   # The bus the outbox drains to, at its wire alias — bare since the bus moved to the
@@ -1178,10 +1225,10 @@ public final class ComposeTemplate {
                   # AND ONLY HERE: the seed stack starts this container before any deployer exists.
                   # Every deployment after this one is handed the same six by qits-deployments, from
                   # `resources: postgresql:db, postgresql:eventstream:qits_system_eventstream`.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_system
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_SYSTEM}:5432/qits_system
                   QITS_RESOURCE_DB_USERNAME: qits_system
                   QITS_RESOURCE_DB_PASSWORD: "${PG_SYSTEM_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_system_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_SYSTEM}:5432/qits_system_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_system_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_SYSTEM_EVENTSTREAM_PASSWORD}"
                   QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
@@ -1222,10 +1269,10 @@ public final class ComposeTemplate {
                 environment:
                   # TWO STORES, TWO TRIPLES, from `resources: postgresql:db,
                   # postgresql:eventstream:qits_workspaces_eventstream, idp:client`.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_workspaces
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_WORKSPACES}:5432/qits_workspaces
                   QITS_RESOURCE_DB_USERNAME: qits_workspaces
                   QITS_RESOURCE_DB_PASSWORD: "${PG_WORKSPACES_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_workspaces_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_WORKSPACES}:5432/qits_workspaces_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_workspaces_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_WORKSPACES_EVENTSTREAM_PASSWORD}"
                   QITS_CONTAINERS_URL: http://${ENV_NAME}-qits-containers:8080
@@ -1290,7 +1337,7 @@ public final class ComposeTemplate {
                   # It REFUSES TO BOOT without them — the events jar's datasource is an expression over
                   # these three with no fallback URL — and for the bus that is the failure worth having:
                   # a bus that came up storing nothing would swallow every announcement silently.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${ENV_NAME}-qits-oci-postgresql:5432/qits_events
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_EVENTS}:5432/qits_events
                   QITS_RESOURCE_DB_USERNAME: qits_events
                   QITS_RESOURCE_DB_PASSWORD: "${PG_EVENTS_PASSWORD}"
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
