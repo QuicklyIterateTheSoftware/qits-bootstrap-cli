@@ -146,25 +146,35 @@ public final class PlatformModel {
      * Seed-deployed in standby it changes nothing; seed-deployed after the cutover it is the
      * tunnel {@code host-join} joins. Like qits-network-access it has <b>no block in the seed
      * STACK</b>: nothing in the compose window dials it.
+     * <p>
+     * <b>qits-dns joined on 2026-12-07 (qits-3256, task D6), and it is in the seed because both
+     * edge resolvers forward to it.</b> The edges' forward rows name {@code <env>-qits-dns:53} and
+     * {@code :5300} from their first deployment, so qits-dns has to answer before
+     * {@code seed-deploy-edge}. It is also the zone's record writer
+     * ({@code QITS_DNS_ZONE_MODE=write}) and the deployed edges write none. It too has <b>no block
+     * in the seed STACK</b>: in the compose window the seed edge still writes the records
+     * {@code dns-records} waits for, with its direct Hetzner token. The seed edge is retired at
+     * {@code seed-deploy-edge}, and the deployed qits-dns writes through qits-egress from the train
+     * on, so the two writers never overlap.
      */
     public static final List<String> CORE = List.of(
             "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
-            "workspaces", "network-access", "gateway", "oci-postgresql");
+            "workspaces", "network-access", "gateway", "dns", "oci-postgresql");
 
     /**
      * <b>The {@link #CORE} entries with no block in the generated seed STACK</b>: built here and
      * seed-deployed, but never hand-started, because nothing in the compose window dials them. The
      * deployer creates each fresh at its {@code seed-deploy-} phase. qits-certificates was the first
      * (qits-2524, qits-2645), qits-network-access the second (qits-2830), qits-gateway the third
-     * (qits-3284); see {@link #CORE}.
+     * (qits-3284), qits-dns the fourth (qits-3256); see {@link #CORE}.
      * <p>
      * <b>A member with no release yet is passed by</b>: its seed image is not built
      * ({@code SeedPhases.seedImage}), and its seed deploy has no version to hand over. Nothing else
      * reads its image, and a repository that has never released may hold no Dockerfile at all.
      */
     public static final java.util.Set<String> SEED_DEPLOY_ONLY =
-            java.util.Set.of("certificates", "network-access", "gateway");
+            java.util.Set.of("certificates", "network-access", "gateway", "dns");
 
     /**
      * <b>THE REPOSITORIES PHASE 1 DOES NOT BUILD BECAUSE NOTHING THE BOOT BRINGS UP CALLS THEM
@@ -183,10 +193,6 @@ public final class PlatformModel {
     public static final Map<String, String> DEFERRED_TO_PHASE_4 = deferred(
             // Speech-to-text: nothing on the platform calls it at runtime.
             "stt", "speech-to-text — nothing calls it at runtime",
-            // The platform's DNS (qits-3256): in shadow until its cutovers, so nothing asks it. Its
-            // seed build would also need the golden-masters Go modules it pins, which the seed
-            // cannot make (GoSeed reads only the platform Go libraries' trees).
-            "dns", "the platform's DNS — in shadow until its cutovers, nothing asks it",
             // The one public host (qits-3262): no service the boot brings up claims a path on it.
             "public", "the public host — no service the boot brings up claims a path on it",
             // The documentation reader: no service the boot brings up reads documentation.
@@ -262,9 +268,13 @@ public final class PlatformModel {
      * the gateway cutover it holds UDP 47812 and the private edge no longer does: {@code host-join}
      * then joins through the gateway, and an edge deployed first would leave the tunnel without a
      * holder. In standby it holds nothing, and the order costs nothing.
+     * <p>
+     * <b>qits-dns sits directly after qits-events</b> (qits-3256, D6): it reads its routes and
+     * projects off the bus and holds an idp client, and both edge resolvers forward to it, so it
+     * answers before the edge's deployment.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
-            "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
+            "idp", "certificates", "projects", "workspaces", "events", "dns", "mirror", "artifacts",
             GITHOST, "containers", "ci", "system", "network-access", "gateway", "edge");
 
     /**
@@ -404,7 +414,8 @@ public final class PlatformModel {
      * modules, not jars, so the seed points them at {@code GoSeed}'s sources rather than at the
      * Maven file repository, and no pom of theirs is read.
      */
-    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of(GITHOST, "gateway");
+    public static final java.util.Set<String> GO_SEED_IMAGES =
+            java.util.Set.of(GITHOST, "gateway", "dns");
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -714,7 +725,8 @@ public final class PlatformModel {
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway");
+            GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway",
+            "dns");
 
     /** Whether the application named is {@code exposure: private} — see {@link #PRIVATE_EXPOSURE}. */
     public static boolean privateExposure(String name) {

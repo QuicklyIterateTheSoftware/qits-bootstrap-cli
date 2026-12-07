@@ -163,6 +163,10 @@ public final class BootstrapPlan {
             // the edge. A Go build with no platform module: its production code imports none, so
             // every module comes from proxy.golang.org. Passed by while it has no release.
             phases.add(seed.seedImage("gateway"));
+            // THE PLATFORM'S DNS (qits-3256, D6), seed-deployed after qits-events and before the
+            // edges, which forward to it. A Go build: its platform libraries come from their
+            // release trees, its golden-masters modules from the providers' golden-masters/.
+            phases.add(seed.seedImage("dns"));
             for (String image : SeedPhases.STEP_IMAGES) {
                 phases.add(seed.stepImage(image));
             }

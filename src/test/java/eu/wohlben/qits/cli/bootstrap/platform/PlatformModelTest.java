@@ -534,15 +534,17 @@ class PlatformModelTest {
         // before anything pulls from a private name.
         // qits-gateway is in it since 2026-12-07 (qits-3284) on the same terms: the tunnel's
         // holder after the gateway cutover, which host-join has to find up before the edge.
+        // qits-dns is in it since 2026-12-07 (qits-3256, D6): both edge resolvers forward to it
+        // from their first deployment.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
                 "edge", "mirror", "artifacts", "githost-goservice", "projects", "ci",
                 "containers", "deployments", "idp", "certificates", "events", "system",
-                "workspaces", "network-access", "gateway", "oci-postgresql");
+                "workspaces", "network-access", "gateway", "dns", "oci-postgresql");
         assertThat(PlatformModel.SEED_DEPLOY_ONLY)
-                .containsExactlyInAnyOrder("certificates", "network-access", "gateway");
-        // qits-dns and qits-public are train deploys, never seeded: neither is asked anything
-        // before their cutovers.
-        assertThat(PlatformModel.CORE).doesNotContain("dns", "public");
+                .containsExactlyInAnyOrder("certificates", "network-access", "gateway", "dns");
+        // qits-public is a train deploy, never seeded: no service the boot brings up claims a
+        // path on it.
+        assertThat(PlatformModel.CORE).doesNotContain("public");
         assertThat(PlatformModel.CORE).containsAll(PlatformModel.SEED_DEPLOY_ONLY);
         assertThat(PlatformModel.SEED_DEPLOYED).containsAll(PlatformModel.SEED_DEPLOY_ONLY);
         // Every seed service is also deployed through the pipeline afterwards, with ONE exception:
@@ -564,9 +566,9 @@ class PlatformModelTest {
     @Test
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
-                "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-                "githost-goservice", "containers", "ci", "system", "network-access", "gateway",
-                "edge");
+                "idp", "certificates", "projects", "workspaces", "events", "dns", "mirror",
+                "artifacts", "githost-goservice", "containers", "ci", "system", "network-access",
+                "gateway", "edge");
         assertThat(PlatformModel.SEED_DEPLOYED).doesNotContain("deployments", "oci-postgresql");
     }
 
@@ -1290,7 +1292,7 @@ class PlatformModelTest {
     void deferredToPhaseFourIsExactlyTheSixSatellitesAndNotBuiltTheThreeRetiredEntries() {
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet()).containsExactlyInAnyOrder(
                 "stt", "docs", "observability", "maintenance", "orchestrator", "landing-app",
-                "bootstrap-javalib", "dns", "public");
+                "bootstrap-javalib", "public");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
                 "oci-workspace-editor");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())

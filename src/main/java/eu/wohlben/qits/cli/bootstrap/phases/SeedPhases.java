@@ -950,30 +950,34 @@ public class SeedPhases {
         StringBuilder script = new StringBuilder("set -eu\nmkdir -p /repo/" + GoSeed.VOLUME_DIR
                 + "\n");
         java.util.Set<String> trees = new java.util.LinkedHashSet<>();
+        Map<GoSeed.Module, String> sources = new LinkedHashMap<>();
         for (GoSeed.Module module : modules) {
-            String source = PlatformModel.sourceNameOf(module.repository());
+            // A golden-masters module is packed from its PROVIDER's release (qits-3256): it is no
+            // repository of its own.
+            String provider = GoSeed.goldenMastersProvider(module);
+            String source = provider != null ? provider
+                    : PlatformModel.sourceNameOf(module.repository());
             if (source == null || !boot.state.sourceRepos().contains(source)) {
                 throw new IllegalStateException(module.path() + " " + module.version()
-                        + " is released from " + module.repository()
-                        + ", which this boot does not clone");
+                        + " is released from " + (provider != null ? PlatformModel.repo(provider)
+                                : module.repository()) + ", which this boot does not clone");
             }
             String ref = boot.git.releaseRef(boot.state.repoDir(source), module.release());
             if (ref == null) {
                 throw new IllegalStateException(module.path() + " " + module.version() + " — "
-                        + module.repository() + " has neither the tag " + module.release()
+                        + PlatformModel.repo(source) + " has neither the tag " + module.release()
                         + " nor a release(" + module.release() + ") commit");
             }
             if (trees.add(module.tree())) {
                 refs.put(module, ref);
-                String staged = "/" + module.tree().replace('/', '-');
-                script.append("rm -rf /repo/").append(module.tree()).append("\ncp -a ")
-                        .append(staged).append(" /repo/").append(module.tree()).append("\n");
+                sources.put(module, source);
+                script.append(GoSeed.installScript(module, "/" + module.tree().replace('/', '-')));
             }
         }
         String cid = create(ctx, temporary("alpine:3").user("root").entrypoint("sh")
                 .volume(SEED_REPO_VOLUME + ":/repo").args("-c", script.toString()));
-        refs.forEach((module, ref) -> copyTag(ctx, PlatformModel.sourceNameOf(module.repository()),
-                ref, cid, "/" + module.tree().replace('/', '-')));
+        refs.forEach((module, ref) -> copyTag(ctx, sources.get(module), ref, cid,
+                "/" + module.tree().replace('/', '-')));
         startAndReap(ctx, cid, "copying the Go module sources into " + SEED_REPO_VOLUME + " failed");
     }
 

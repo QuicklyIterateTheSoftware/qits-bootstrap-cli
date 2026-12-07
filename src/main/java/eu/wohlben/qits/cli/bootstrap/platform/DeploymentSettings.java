@@ -26,8 +26,11 @@ import java.util.List;
  */
 public final class DeploymentSettings {
 
-    /** The value of an edge variant's DNS forward key that keeps forward mode off (qits-3256). */
-    public static final String DNS_FORWARD_OFF = "off";
+    /** qits-dns's tunnel view, which the private edge forwards to (qits-3256). */
+    public static final int DNS_TUNNEL_PORT = 5300;
+
+    /** qits-dns's overlay view, which the overlay edge forwards to (qits-3256). */
+    public static final int DNS_OVERLAY_PORT = 53;
 
     /** The deployer's own default for {@code QITS_PORT}, which a setting need not repeat. */
     public static final int DEFAULT_PORT = 8080;
@@ -110,8 +113,8 @@ public final class DeploymentSettings {
                 // it the deployed edge keeps no public record at all.
                 settings.add(plain(edge, "QITS_EDGE_DNS_NODE_ADDRESS", in.nodeAddress()));
                 // THE SAME ADDRESS FOR qits-dns (qits-3256), under the same key: a setting of
-                // qits-dns itself, since a main application cannot inherit one. In shadow mode it is
-                // what the zone diff compares against; after its writer cutover, what it writes.
+                // qits-dns itself, since a main application cannot inherit one. It is what qits-dns
+                // writes node.<domain> with, as the zone's writer.
                 settings.add(plain(PlatformModel.application("dns"), "QITS_EDGE_DNS_NODE_ADDRESS",
                         in.nodeAddress()));
             }
@@ -126,14 +129,23 @@ public final class DeploymentSettings {
                         "QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES", String.join(",", in.extraSans())));
             }
         }
-        // THE EDGE VARIANTS' DNS FORWARD TARGETS (qits-3256), one row each, ALWAYS. Each variant
-        // inherits its own key from qits-edge, and the deployer refuses a variant whose inherited
-        // key has no row, so a boot without them deploys no private edge. The word `off` keeps the
-        // edges answering DNS themselves, which is the platform today. The cutover value is
-        // <env>-qits-dns:5300 for the private edge and <env>-qits-dns:53 for the overlay edge, and
-        // a bootstrap can only write it once qits-dns is up before the edges: it is not, yet.
-        settings.add(plain(edge, "QITS_EDGE_PRIVATE_DNS_FORWARD_TO", DNS_FORWARD_OFF));
-        settings.add(plain(edge, "QITS_EDGE_OVERLAY_DNS_FORWARD_TO", DNS_FORWARD_OFF));
+        // qits-dns ANSWERS AND WRITES THE ZONE, AND THE EDGES DO NEITHER (qits-3256, D6), from
+        // the first deployment on: the live platform's end state, with no flip. This holds because
+        // qits-dns is seed-deployed after qits-events and before the edges (SEED_DEPLOYED), so
+        // every forward target answers before an edge forwards to it. Each edge variant inherits
+        // its own forward key, and the private edge the record switch; the deployer refuses a
+        // variant whose inherited key has no row, so all are written on every boot.
+        //
+        // Who writes the zone when: in the compose window the SEED edge, with its direct token,
+        // because nothing else can (dns-records waits for its records). From seed-deploy-edge on,
+        // the seed edge is gone and no deployed edge writes; qits-dns writes through qits-egress
+        // once the train deploys it, and until then the zone keeps the seed edge's records.
+        String dns = PlatformModel.application("dns");
+        String dnsAlias = PlatformModel.wireAlias("dns", in.envName());
+        settings.add(plain(edge, "QITS_EDGE_PRIVATE_DNS_FORWARD_TO", dnsAlias + ":" + DNS_TUNNEL_PORT));
+        settings.add(plain(edge, "QITS_EDGE_OVERLAY_DNS_FORWARD_TO", dnsAlias + ":" + DNS_OVERLAY_PORT));
+        settings.add(plain(edge, "QITS_EDGE_DNS_RECORDS_ENABLED", "false"));
+        settings.add(plain(dns, "QITS_DNS_ZONE_MODE", "write"));
 
         String ci = PlatformModel.application("ci");
         // THE DAEMON EVERY STEP CONTAINER DOWNLOADS, as the override: a freshly bootstrapped

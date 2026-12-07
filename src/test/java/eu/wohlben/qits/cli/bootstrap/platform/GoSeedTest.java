@@ -47,4 +47,103 @@ class GoSeedTest {
         assertThatThrownBy(() -> GoSeed.calver("v1.2.3"))
                 .isInstanceOf(IllegalStateException.class).hasMessageContaining("v0.YYYYMMDD");
     }
+    /**
+     * <b>A golden-masters module is packed from its provider</b> (qits-3256): qits-dns and the Go
+     * git host pin {@code qits-events-golden-masters} and {@code qits-idp-golden-masters}, which no
+     * repository is called. The provider is the model name the coordinate names, as for the maven
+     * coordinate; a library module has none.
+     */
+    @Test
+    void aGoldenMastersModulesSourceIsItsProvider() {
+        var modules = GoSeed.modules("""
+                module qits.wohlben.eu/qits-dns-service
+
+                require (
+                	qits.wohlben.eu/qits-events-golden-masters v0.20261205.183202
+                	qits.wohlben.eu/qits-eventstream-golib v0.20261207.115706
+                )
+                """);
+
+        assertThat(modules).extracting(GoSeed::goldenMastersProvider).containsExactly("events", null);
+        assertThat(modules.getFirst().tree())
+                .isEqualTo("go/qits-events-golden-masters@2026.1205.183202");
+    }
+
+    /**
+     * <b>The copy script</b>: a library is its release tree; a golden-masters module is what the
+     * CLI's contract packager publishes — {@code go.mod}, the {@code goldenmasters} package that
+     * embeds the tree, and the provider's {@code golden-masters/}, which must be there.
+     */
+    @Test
+    void aGoldenMastersModuleIsBuiltTheWayThePackagerPublishesIt() {
+        var modules = GoSeed.modules("""
+                require qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906
+                require qits.wohlben.eu/qits-integrations-golib v0.20261207.115625
+                """);
+
+        String golden = GoSeed.installScript(modules.get(0), "/staged");
+        String tree = "/repo/go/qits-idp-golden-masters@2026.1205.183906";
+        assertThat(golden).contains("rm -rf " + tree + "\n")
+                .contains("test -d /staged/golden-masters || { echo "
+                        + "'qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906: the release"
+                        + " of its provider has no golden-masters/' >&2; exit 1; }\n")
+                .contains("cp -a /staged/golden-masters " + tree + "/golden-masters\n")
+                .contains("cat > " + tree + "/go.mod <<'QITS_GO_EOF'\n"
+                        + "module qits.wohlben.eu/qits-idp-golden-masters\n\ngo 1.18\nQITS_GO_EOF\n")
+                .contains("cat > " + tree + "/goldenmasters.go <<'QITS_GO_EOF'\n")
+                .contains("package goldenmasters\n")
+                .contains("//go:embed all:golden-masters\nvar FS embed.FS\nQITS_GO_EOF\n");
+
+        assertThat(GoSeed.installScript(modules.get(1), "/staged")).isEqualTo(
+                "rm -rf /repo/go/qits-integrations-golib@2026.1207.115625\n"
+                        + "cp -a /staged /repo/go/qits-integrations-golib@2026.1207.115625\n");
+    }
+    /**
+     * <b>The script runs</b>, two golden-masters modules in a row: a quote in one module's lines
+     * must not swallow the next module (it did once, through an apostrophe in the refusal).
+     */
+    @Test
+    void theCopyScriptInstallsEveryModule(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        var modules = GoSeed.modules("""
+                require qits.wohlben.eu/qits-events-golden-masters v0.20261205.183202
+                require qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906
+                """);
+        StringBuilder script = new StringBuilder("set -eu\n");
+        for (var module : modules) {
+            java.nio.file.Path staged = dir.resolve("staged-" + module.repository());
+            java.nio.file.Files.createDirectories(staged.resolve("golden-masters"));
+            java.nio.file.Files.writeString(staged.resolve("golden-masters/a.json"), "{}");
+            script.append(GoSeed.installScript(module, staged.toString()));
+        }
+        Process sh = new ProcessBuilder("sh", "-c",
+                script.toString().replace("/repo/", dir.resolve("repo") + "/"))
+                .redirectErrorStream(true).start();
+        String output = new String(sh.getInputStream().readAllBytes());
+
+        assertThat(sh.waitFor()).as(output).isZero();
+        for (var module : modules) {
+            java.nio.file.Path tree = dir.resolve("repo").resolve(module.tree());
+            assertThat(tree.resolve("go.mod")).content()
+                    .isEqualTo("module " + module.path() + "\n\ngo 1.18\n");
+            assertThat(tree.resolve("goldenmasters.go")).exists();
+            assertThat(tree.resolve("golden-masters/a.json")).exists();
+        }
+    }
+
+    /** A provider release without {@code golden-masters/} stops the copy, naming the module. */
+    @Test
+    void aProviderWithoutGoldenMastersStopsTheCopy(@org.junit.jupiter.api.io.TempDir
+            java.nio.file.Path dir) throws Exception {
+        var module = GoSeed.modules(
+                "require qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906\n").getFirst();
+        Process sh = new ProcessBuilder("sh", "-c", "set -eu\n" + GoSeed.installScript(module,
+                dir.resolve("empty").toString()).replace("/repo/", dir.resolve("repo") + "/"))
+                .redirectErrorStream(true).start();
+        String output = new String(sh.getInputStream().readAllBytes());
+
+        assertThat(sh.waitFor()).isEqualTo(1);
+        assertThat(output).contains("qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906: "
+                + "the release of its provider has no golden-masters/");
+    }
 }

@@ -340,9 +340,10 @@ forced. Add to that list rather than deviating quietly.
   seed build in the store as `qits/<application>:<real release tag>`, and `seed-deploy-*` hands the
   deployer that version at its manual door — qits-network-access, then qits-gateway (qits-3284,
   in standby until its cutover; passed by while it has no release), directly before the edge, the
-  edge last, whose phase retires the ingress. qits-dns and qits-public are train deploys only:
-  nothing asks either before their cutovers, and their Go builds pin golden-masters modules the
-  seed cannot resolve yet. (3) `edge-ready`, then this host's target, with the
+  edge last, whose phase retires the ingress. qits-dns (qits-3256, D6) is seeded directly after
+  qits-events, because both edge resolvers forward to it. qits-public is a train deploy only. A Go
+  seed build resolves a pinned `qits-<app>-golden-masters` module from the provider's
+  `golden-masters/` at that release, packed the way the CLI's contract packager publishes it. (3) `edge-ready`, then this host's target, with the
   host joined to the private network between its declaration and its runner (`host-join`, see the
   bullet below). (4) Only then the first build: the release replays, then
   the train, in which the seed-deployed applications are deployed AGAIN from their release run's
@@ -392,11 +393,12 @@ forced. Add to that list rather than deviating quietly.
   stack file — because qits-egress is deployed by the train, which needs the certificate the seed
   edge orders. qits-dns gets its own copy of `QITS_EDGE_DNS_NODE_ADDRESS` beside the edge's, and
   qits-certificates its own `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES` beside the edge's extra SANs
-  (qits-3256, qits-3273). **Both edge variants' forward rows are written on every boot**,
-  `QITS_EDGE_PRIVATE_DNS_FORWARD_TO=off` and `QITS_EDGE_OVERLAY_DNS_FORWARD_TO=off`: each variant
-  inherits its key and the deployer refuses a variant whose key has no row; `off` keeps the edges
-  answering DNS, as the live platform does. The cutover values name qits-dns, which a bootstrap
-  deploys after the edges, so the bootstrap does not write them yet. **Its place is the
+  (qits-3256, qits-3273). **The edges forward to qits-dns and write no records, on every boot**:
+  `QITS_EDGE_PRIVATE_DNS_FORWARD_TO=<env>-qits-dns:5300`,
+  `QITS_EDGE_OVERLAY_DNS_FORWARD_TO=<env>-qits-dns:53`, `QITS_EDGE_DNS_RECORDS_ENABLED=false`, and
+  qits-dns's `QITS_DNS_ZONE_MODE=write`. Each variant inherits its key and the deployer refuses a
+  variant whose key has no row. No flip: qits-dns is seed-deployed before the edges. The SEED edge
+  still writes the zone in the compose window, and is retired before qits-dns can write. **Its place is the
   whole ordering argument**: after `environment`, which proves the seed deployer answers writes,
   and immediately before the first `seed-deploy-*`, because every deployment reads the rows — the
   edge's ACME account rows above all, or its cutover orders no certificate for the domain it is

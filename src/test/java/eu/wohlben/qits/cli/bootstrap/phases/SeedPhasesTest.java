@@ -1312,14 +1312,15 @@ class SeedPhasesTest {
 
     /**
      * Only the seed images that are Maven builds are checked: the database image is a FROM line,
-     * and the git host and the gateway Go builds (qits-3155, qits-3284).
+     * and the git host, the gateway and qits-dns Go builds (qits-3155, qits-3284, qits-3256).
      */
     @Test
     void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
         assertThat(SeedPhases.mavenSeedImages()).containsExactlyElementsOf(
                 PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
                         .filter(name -> !name.equals(PlatformModel.GITHOST))
-                        .filter(name -> !name.equals("gateway")).toList());
+                        .filter(name -> !name.equals("gateway"))
+                        .filter(name -> !name.equals("dns")).toList());
     }
 
     /**

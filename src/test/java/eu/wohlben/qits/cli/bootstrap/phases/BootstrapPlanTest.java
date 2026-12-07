@@ -446,7 +446,7 @@ class BootstrapPlanTest {
                     .toList();
             assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
                     "seed-deploy-projects", "seed-deploy-workspaces", "seed-deploy-events",
-                    "seed-deploy-mirror", "seed-deploy-artifacts",
+                    "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-artifacts",
                     "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
                     "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-gateway",
                     "seed-deploy-edge");
@@ -567,13 +567,18 @@ class BootstrapPlanTest {
         // again in the train from its release run's image — after the idp, whose client it holds.
         assertThat(ids).containsSubsequence("seed-deploy-network-access", "host-join", "deploy-idp",
                 "deploy-network-access");
-        // The same for qits-gateway (qits-3284). qits-dns and qits-public are train deploys only:
-        // nothing asks either before their cutovers.
+        // The same for qits-gateway (qits-3284) and qits-dns (qits-3256, D6). qits-public is a
+        // train deploy only: no service the boot brings up claims a path on it.
         assertThat(ids).containsSubsequence("seed-deploy-gateway", "host-join", "deploy-idp",
                 "deploy-gateway");
-        assertThat(ids).contains("deploy-dns", "deploy-public")
-                .doesNotContain("seed-deploy-dns", "seed-deploy-public", "seed-image-dns",
-                        "seed-image-public");
+        assertThat(ids).containsSubsequence("seed-image-dns", "seed-deploy-events",
+                "seed-deploy-dns", "seed-deploy-edge", "deploy-idp", "deploy-dns");
+        assertThat(ids).contains("deploy-public")
+                .doesNotContain("seed-deploy-public", "seed-image-public");
+        // THE EDGES FORWARD TO qits-dns FROM THEIR FIRST DEPLOYMENT, so it answers first, and the
+        // rows that say so are written before any seed deploy reads them.
+        assertThat(ids.indexOf("seed-deploy-dns")).isLessThan(ids.indexOf("seed-deploy-edge"))
+                .isGreaterThan(ids.indexOf("deployment-settings"));
         // postgres is the seed database, never a train phase: re-reading its spec from qits-githost
         // (whose storage is postgres) is a circular dependency that crash-loops it.
         assertThat(ids).doesNotContain("deploy-oci-postgresql");

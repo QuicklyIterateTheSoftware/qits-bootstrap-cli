@@ -112,6 +112,62 @@ public final class GoSeed {
         return List.copyOf(modules);
     }
 
+    /**
+     * <b>The provider of a golden-masters module, or null for any other module</b> (qits-3256).
+     * {@code qits-<app>-golden-masters} is no repository: {@code qits artifacts publish contract}
+     * packs it from the provider's {@code golden-masters/} at the provider's release, so its source
+     * is the provider's tree at {@link Module#release()}. The model name is the platform's coordinate
+     * rule, the same one the maven coordinate follows ({@link MavenPins#goldenMastersApp}).
+     */
+    public static String goldenMastersProvider(Module module) {
+        return module.dir().isEmpty() ? MavenPins.goldenMastersApp(module.repository()) : null;
+    }
+
+    /**
+     * <b>The shell lines that put one module's source at {@code /repo/<tree>}</b>, from the
+     * release tree copied in at {@code staged}. An ordinary module is that tree. A golden-masters
+     * module is what the CLI's contract packager publishes ({@code ContractPackager.go}): a
+     * {@code go.mod}, one package {@code goldenmasters} that embeds the tree as {@code FS}, and the
+     * provider's {@code golden-masters/}. A build replaces the module with this directory, so it
+     * needs no zip and no checksum; a release without the directory stops the copy by name.
+     */
+    public static String installScript(Module module, String staged) {
+        String tree = "/repo/" + module.tree();
+        StringBuilder script = new StringBuilder("rm -rf " + tree + "\n");
+        if (goldenMastersProvider(module) == null) {
+            return script.append("cp -a ").append(staged).append(" ").append(tree).append("\n")
+                    .toString();
+        }
+        return script.append("test -d ").append(staged).append("/golden-masters || { echo '")
+                .append(module.path()).append(" ").append(module.version())
+                .append(": the release of its provider has no golden-masters/' >&2; exit 1; }\n")
+                .append("mkdir -p ").append(tree).append("\n")
+                .append("cp -a ").append(staged).append("/golden-masters ").append(tree)
+                .append("/golden-masters\n")
+                .append("cat > ").append(tree).append("/go.mod <<'QITS_GO_EOF'\n")
+                .append(goldenMastersGoMod(module.path())).append("QITS_GO_EOF\n")
+                .append("cat > ").append(tree).append("/goldenmasters.go <<'QITS_GO_EOF'\n")
+                .append(goldenMastersSource()).append("QITS_GO_EOF\n")
+                .toString();
+    }
+
+    /** The {@code go.mod} of a golden-masters module, as the contract packager writes it. */
+    static String goldenMastersGoMod(String path) {
+        return "module " + path + "\n\ngo 1.18\n";
+    }
+
+    /** The one Go file of a golden-masters module, as the contract packager writes it. */
+    static String goldenMastersSource() {
+        return "// Package goldenmasters holds the golden masters: the files under golden-masters/, as FS.\n"
+                + "// qits artifacts publish contract generated it; do not edit.\n"
+                + "package goldenmasters\n\n"
+                + "import \"embed\"\n\n"
+                + "// FS holds golden-masters/ and every file beneath it.\n"
+                + "//\n"
+                + "//go:embed all:golden-masters\n"
+                + "var FS embed.FS\n";
+    }
+
     /** Whether a module path is a platform module: {@code qits.<domain>/<repository>[/<dir>]}. */
     public static boolean platformModule(String path) {
         return path != null && PLATFORM_MODULE.matcher(path).matches();
