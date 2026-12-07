@@ -68,7 +68,7 @@ class RunStateTest {
 
         assertThat(state.platformRepos()).containsExactly("ci", "coding-agents", "spa-projects");
         assertThat(state.sourceRepos()).containsExactly("ci", "coding-agents", "spa-projects",
-                "bootstrap-cli", "landing-app", "platform-access-monorepo", "githost-java");
+                "bootstrap-cli", "landing-app", "platform-access-monorepo");
         RunState none = new RunState();
         none.wrapperDir = temp.resolve("no-wrapper-yet");
         assertThat(none.platformRepos()).as("a cold start before the wrapper phase").isEmpty();
