@@ -63,7 +63,7 @@
         <qits.ci-golden-masters.version>2026.1207.95501</qits.ci-golden-masters.version>
         <qits.deployments-golden-masters.version>2026.1207.132712</qits.deployments-golden-masters.version>
         <qits.idp-golden-masters.version>2026.1202.215958</qits.idp-golden-masters.version>
-        <qits.githost-golden-masters.version>2026.1207.163120</qits.githost-golden-masters.version>
+        <qits.githost-golden-masters.version>2026.1207.171040</qits.githost-golden-masters.version>
         <qits.artifacts-golden-masters.version>2026.1207.63116</qits.artifacts-golden-masters.version>
         <!-- qits-system's (qits-1535): the targets doors the target-* phases call. The pinned
              release predates the targets module, so every row against it is pending until a
