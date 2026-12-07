@@ -838,7 +838,10 @@ class PipelinePhasesTest {
                 "qits-ci/prod/QITS_CI_DAEMON_VERSION_OVERRIDE",
                 "qits-githost-goservice/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
-                "qits-oci-postgresql/prod/POSTGRES_PASSWORD")) {
+                "qits-oci-postgresql/prod/POSTGRES_PASSWORD",
+                // Both edge variants' forward keys, `off` (qits-3256).
+                "qits-edge/prod/QITS_EDGE_PRIVATE_DNS_FORWARD_TO",
+                "qits-edge/prod/QITS_EDGE_OVERLAY_DNS_FORWARD_TO")) {
             http.answer("PUT " + base + row, 200, "{}");
         }
         Ctx ctx = new Ctx();
@@ -846,7 +849,10 @@ class PipelinePhasesTest {
         new PipelinePhases(boot).deploymentSettings().action().run(ctx);
 
         List<String> puts = http.calls.stream().filter(call -> call.startsWith("PUT ")).toList();
-        assertThat(puts).hasSize(9).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(puts).hasSize(11).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(http.bodies.get("PUT " + base
+                + "qits-edge/prod/QITS_EDGE_PRIVATE_DNS_FORWARD_TO"))
+                .isEqualTo("{\"value\":\"off\",\"secret\":false}");
         assertThat(puts).doesNotContain(
                 "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
                 "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
@@ -862,7 +868,7 @@ class PipelinePhasesTest {
         assertThat(String.join("\n", ctx.lines)).doesNotContain("pg-superuser-secret")
                 .doesNotContain(boot.config.pushToken())
                 .contains("qits-oci-postgresql POSTGRES_PASSWORD (secret)");
-        assertThat(ctx.note).isEqualTo("9 settings");
+        assertThat(ctx.note).isEqualTo("11 settings");
     }
 
     /** A refused write stops the boot, naming the row and the status — never the answer's body. */
@@ -1942,6 +1948,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-ci:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-system:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-network-access:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-gateway:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-edge:" + RELEASE);
         // The deployer's own image is not among them: its deployment stays last of the train.
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits-deployments:"));
@@ -1972,7 +1979,7 @@ class PipelinePhasesTest {
         assertThatThrownBy(() -> new PipelinePhases(rerun).seedImagesPublish().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(PhaseSkipped.class)
-                .hasMessageContaining("the registry holds all 13 seed-deployed images");
+                .hasMessageContaining("the registry holds all 14 seed-deployed images");
         assertThat(again.lines()).noneMatch(line -> line.startsWith("docker tag")
                 || line.contains(" push "));
     }

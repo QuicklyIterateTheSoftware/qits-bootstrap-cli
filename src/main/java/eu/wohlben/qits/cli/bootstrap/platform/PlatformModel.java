@@ -137,20 +137,34 @@ public final class PlatformModel {
      * STACK</b>, because nothing in the compose window dials it. The deployer creates it fresh at
      * {@code seed-deploy-network-access}, with its two databases on the private postgres and its
      * idp client, the ordinary way {@code resources:} are provisioned.
+     * <p>
+     * <b>qits-gateway joined on 2026-12-07 (qits-3284, task T7.1 of qits-3259), and it is in the
+     * seed so that the tunnel has a holder on the day the private edge gives it up.</b> Its own
+     * release decides what it does, not this program: the standby release declares no publish and
+     * no mount of the edge's key volume, and runs beside the edge doing nothing a peer sees; the
+     * cutover release publishes UDP 47812 with {@code takes_over_publishes_from: qits-edge-private}.
+     * Seed-deployed in standby it changes nothing; seed-deployed after the cutover it is the
+     * tunnel {@code host-join} joins. Like qits-network-access it has <b>no block in the seed
+     * STACK</b>: nothing in the compose window dials it.
      */
     public static final List<String> CORE = List.of(
             "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
-            "workspaces", "network-access", "oci-postgresql");
+            "workspaces", "network-access", "gateway", "oci-postgresql");
 
     /**
      * <b>The {@link #CORE} entries with no block in the generated seed STACK</b>: built here and
      * seed-deployed, but never hand-started, because nothing in the compose window dials them. The
      * deployer creates each fresh at its {@code seed-deploy-} phase. qits-certificates was the first
-     * (qits-2524, qits-2645), qits-network-access the second (qits-2830); see {@link #CORE}.
+     * (qits-2524, qits-2645), qits-network-access the second (qits-2830), qits-gateway the third
+     * (qits-3284); see {@link #CORE}.
+     * <p>
+     * <b>A member with no release yet is passed by</b>: its seed image is not built
+     * ({@code SeedPhases.seedImage}), and its seed deploy has no version to hand over. Nothing else
+     * reads its image, and a repository that has never released may hold no Dockerfile at all.
      */
     public static final java.util.Set<String> SEED_DEPLOY_ONLY =
-            java.util.Set.of("certificates", "network-access");
+            java.util.Set.of("certificates", "network-access", "gateway");
 
     /**
      * <b>THE REPOSITORIES PHASE 1 DOES NOT BUILD BECAUSE NOTHING THE BOOT BRINGS UP CALLS THEM
@@ -169,6 +183,12 @@ public final class PlatformModel {
     public static final Map<String, String> DEFERRED_TO_PHASE_4 = deferred(
             // Speech-to-text: nothing on the platform calls it at runtime.
             "stt", "speech-to-text — nothing calls it at runtime",
+            // The platform's DNS (qits-3256): in shadow until its cutovers, so nothing asks it. Its
+            // seed build would also need the golden-masters Go modules it pins, which the seed
+            // cannot make (GoSeed reads only the platform Go libraries' trees).
+            "dns", "the platform's DNS — in shadow until its cutovers, nothing asks it",
+            // The one public host (qits-3262): no service the boot brings up claims a path on it.
+            "public", "the public host — no service the boot brings up claims a path on it",
             // The documentation reader: no service the boot brings up reads documentation.
             "docs", "the documentation reader — nothing the boot brings up reads it",
             // Telemetry's sink: every service runs without it; its address only collects.
@@ -236,10 +256,16 @@ public final class PlatformModel {
      * door answers 409 until it has seen one. And {@code host-join}, after {@code edge-ready},
      * calls that door to give this host its {@code qits0} tunnel. Like qits-certificates it has no
      * hand-started container to adopt: the deployer creates it fresh.
+     * <p>
+     * <b>qits-gateway sits between qits-network-access and the edge</b> (qits-3284). It takes its
+     * peers from qits-network-access, so it comes after it. It comes before the edge because after
+     * the gateway cutover it holds UDP 47812 and the private edge no longer does: {@code host-join}
+     * then joins through the gateway, and an edge deployed first would leave the tunnel without a
+     * holder. In standby it holds nothing, and the order costs nothing.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "network-access", "edge");
+            GITHOST, "containers", "ci", "system", "network-access", "gateway", "edge");
 
     /**
      * <b>There is no platform plane, and this is where it used to be listed.</b>
@@ -380,7 +406,7 @@ public final class PlatformModel {
      * modules, not jars, so the seed points them at {@code GoSeed}'s sources rather than at the
      * Maven file repository, and no pom of theirs is read.
      */
-    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of(GITHOST);
+    public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of(GITHOST, "gateway");
 
     /**
      * <b>The repository that released a provider's golden masters before this one did</b>, or
@@ -521,6 +547,12 @@ public final class PlatformModel {
             Map.entry("projects", "qits-projects-service"),
             Map.entry("stt", "qits-stt-service"),
             Map.entry("workspaces", "qits-workspaces-service"),
+            // THE DIRECT-ACCESS CHAIN'S THREE (qits-3256, qits-3259, qits-3262). Their
+            // deployments.yml names the application without the role, so without an entry here the
+            // train would deploy and wait for qits-dns-service, a row the deployer never writes.
+            Map.entry("dns", "qits-dns-service"),
+            Map.entry("gateway", "qits-gateway-service"),
+            Map.entry("public", "qits-public-service"),
 
             // What used to be the platform tier. Both halves of the plane have moved: these
             // repositories dropped the -platform- modifier and their applications dropped the
@@ -695,7 +727,7 @@ public final class PlatformModel {
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
             "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "deployments", "network-access");
+            GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway");
 
     /** Whether the application named is {@code exposure: private} — see {@link #PRIVATE_EXPOSURE}. */
     public static boolean privateExposure(String name) {

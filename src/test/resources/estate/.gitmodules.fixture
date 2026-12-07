@@ -268,3 +268,21 @@
 	branch = main
 	ignore = all
 	update = merge
+[submodule "qits-dns-service"]
+	path = components/qits-dns/qits-dns-service
+	url = ../qits-dns-service.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-gateway-service"]
+	path = components/qits-gateway/qits-gateway-service
+	url = ../qits-gateway-service.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-public-service"]
+	path = components/qits-public/qits-public-service
+	url = ../qits-public-service.git
+	branch = main
+	ignore = all
+	update = merge

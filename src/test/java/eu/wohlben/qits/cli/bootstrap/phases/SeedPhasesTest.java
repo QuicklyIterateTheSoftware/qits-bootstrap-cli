@@ -639,6 +639,29 @@ class SeedPhasesTest {
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker create"));
     }
 
+    /**
+     * <b>A seed-deploy-only service with no release is passed by, not built</b> (qits-3284): its
+     * seed deploy hands over a release or nothing, so an image built from a checkout with no
+     * release tag would be read by nobody. qits-gateway is that case until its first release.
+     */
+    @Test
+    void aSeedDeployOnlyImageWithNoReleaseIsNotBuilt() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            return line.contains(" tag --list") ? ScriptedRunner.ok("not-a-release")
+                    : ScriptedRunner.ok();
+        });
+        Boot boot = new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
+        boot.state.srcDir = temp;
+
+        assertThatThrownBy(() -> new SeedPhases(boot).seedImage("gateway").action()
+                .run(new CiLogStreamTest.Recorder()))
+                .isInstanceOf(PhaseSkipped.class)
+                .hasMessageContaining("qits-gateway-service has no release tag");
+        assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker")
+                || line.contains("submodule"));
+    }
+
     /** The file registry holds it: nothing is built, which is every warm rerun. */
     @Test
     void aProtocolJarTheFileRegistryHoldsIsNotSeededAgain() throws Exception {
@@ -1289,13 +1312,14 @@ class SeedPhasesTest {
 
     /**
      * Only the seed images that are Maven builds are checked: the database image is a FROM line,
-     * and the git host a Go build (qits-3155).
+     * and the git host and the gateway Go builds (qits-3155, qits-3284).
      */
     @Test
     void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
         assertThat(SeedPhases.mavenSeedImages()).containsExactlyElementsOf(
                 PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
-                        .filter(name -> !name.equals(PlatformModel.GITHOST)).toList());
+                        .filter(name -> !name.equals(PlatformModel.GITHOST))
+                        .filter(name -> !name.equals("gateway")).toList());
     }
 
     /**

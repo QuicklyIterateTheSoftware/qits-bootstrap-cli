@@ -53,6 +53,12 @@ class DeploymentSettingsGuardTest {
                 // through it and holds none.
                 "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
                 "qits-edge QITS_EDGE_DNS_NODE_ADDRESS",
+                // qits-dns's own copy of the node address (qits-3256).
+                "qits-dns QITS_EDGE_DNS_NODE_ADDRESS",
+                // Both edge variants inherit one forward key each, and the deployer refuses a
+                // variant whose key has no row (qits-3256).
+                "qits-edge QITS_EDGE_PRIVATE_DNS_FORWARD_TO",
+                "qits-edge QITS_EDGE_OVERLAY_DNS_FORWARD_TO",
                 "qits-ci QITS_CI_DAEMON_VERSION_OVERRIDE",
                 "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects QITS_REPOSITORIES_GIT_PUSH_TOKEN",
@@ -123,6 +129,36 @@ class DeploymentSettingsGuardTest {
                 "qits-ci QITS_ARTIFACTS_REGISTRY_HOST");
         assertThat(value(moved, "qits-edge", "QITS_EDGE_ACME_ADDITIONAL_NAMES"))
                 .isEqualTo("status.support.qits-dev.eu");
+        // qits-certificates wants the same names as the edge (qits-3273), and none when there are
+        // none; qits-dns gets the node address only with the token, as the edge does.
+        assertThat(value(moved, "qits-certificates", "QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES"))
+                .isEqualTo("status.support.qits-dev.eu");
+        assertThat(plain).doesNotContain("qits-certificates QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES",
+                "qits-dns QITS_EDGE_DNS_NODE_ADDRESS");
+        assertThat(value(moved, "qits-dns", "QITS_EDGE_DNS_NODE_ADDRESS")).isEqualTo("203.0.113.7");
+    }
+
+    /**
+     * <b>Both edge variants' DNS forward rows are written, and both say {@code off}</b>
+     * (qits-3256). Each variant inherits its own key from qits-edge and the deployer refuses a
+     * variant whose key has no row, so the rows are owed on every boot, ACME or not, token or not.
+     * {@code off} is the platform today: the edges answer DNS themselves. A cold boot cannot write
+     * the qits-dns targets while qits-dns is deployed after the edges.
+     */
+    @Test
+    void bothEdgeVariantsAreToldToAnswerDnsThemselves() {
+        for (DeploymentSettings.Inputs in : List.of(inputs(8080, List.of(), "hetzner-secret"),
+                inputs(8080, List.of(), ""),
+                new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, false, "off",
+                        "hostmaster@qits-dev.eu", "", "203.0.113.7", List.of(), "pg", "push", ""))) {
+            List<DeploymentSettings.Setting> settings = DeploymentSettings.of(in);
+            assertThat(value(settings, "qits-edge", "QITS_EDGE_PRIVATE_DNS_FORWARD_TO"))
+                    .isEqualTo("off");
+            assertThat(value(settings, "qits-edge", "QITS_EDGE_OVERLAY_DNS_FORWARD_TO"))
+                    .isEqualTo("off");
+            assertThat(settings).filteredOn(s -> s.key().endsWith("_DNS_FORWARD_TO"))
+                    .allSatisfy(s -> assertThat(s.secret()).isFalse());
+        }
     }
 
     @Test

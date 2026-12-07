@@ -858,6 +858,14 @@ public class SeedPhases {
     public Phase seedImage(String name) {
         return new Phase("seed-image-" + name, "build the seed image qits/" + name + ":latest", ctx -> {
             Path repo = boot.state.repoDir(name);
+            // A seed-deploy-only image is read by its seed deploy alone, and that deploy hands over
+            // a release or nothing (qits-3284). With no release there is nothing to build for, and
+            // the checkout may hold no Dockerfile yet.
+            if (PlatformModel.SEED_DEPLOY_ONLY.contains(name)
+                    && PlatformModel.newestRelease(boot.git.tagsNewestFirst(repo, "main")).isBlank()) {
+                ctx.skip(PlatformModel.repo(name) + " has no release tag reachable from main, so "
+                        + "its seed deploy has no version to hand over and nothing reads this image");
+            }
             ctx.status("fetching submodules of qits-" + name);
             Boot.must(boot.git.submodulesShallow(repo, orgSubmoduleUrls(name, repo), ctx::log),
                     "submodule checkout of qits-" + name + " failed");

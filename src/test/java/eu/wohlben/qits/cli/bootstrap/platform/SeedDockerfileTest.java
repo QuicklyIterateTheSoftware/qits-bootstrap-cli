@@ -213,6 +213,28 @@ class SeedDockerfileTest {
                 .contains("microdnf install");
     }
 
+    /**
+     * <b>qits-gateway's Dockerfile (qits-3284): a Go build that pins no platform module.</b> Its
+     * download RUN asks proxy.golang.org alone, with no edit and no volume, and nothing a build
+     * executes names a platform host.
+     */
+    @Test
+    void theGatewayResolvesEveryModuleUpstream() {
+        String dockerfile = fixture("qits-gateway-service.Dockerfile");
+        List<GoSeed.Module> modules = GoSeed.modules("module qits.wohlben.eu/qits-gateway-service\n");
+        String seed = SeedDockerfile.localGo(SeedDockerfile.rewrite(dockerfile),
+                "qits-gateway-service/docker/Dockerfile", modules);
+
+        assertThat(modules).isEmpty();
+        assertThat(buildLines(seed)).noneMatch(line -> line.contains("registry.qits.")
+                || line.contains("mirror.qits."));
+        assertThat(seed).contains("GOPROXY=https://proxy.golang.org,off go mod download")
+                .doesNotContain("go mod edit").doesNotContain("qits-netrc")
+                .contains("GOPROXY=off go build");
+        assertThat(seed).contains("FROM docker.io/library/golang:")
+                .contains("FROM registry.access.redhat.com/ubi9/ubi-minimal:");
+    }
+
     /** A Go Dockerfile that downloads nothing is a shape the rewrite does not know. */
     @Test
     void aGoDockerfileWithoutADownloadIsRefused() {

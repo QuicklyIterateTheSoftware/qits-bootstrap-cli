@@ -317,8 +317,11 @@ forced. Add to that list rather than deviating quietly.
   serving the progress page the whole time. (2) Bring the platform up as it
   runs in steady state: `seed-images-publish` puts each `PlatformModel.SEED_DEPLOYED` application's
   seed build in the store as `qits/<application>:<real release tag>`, and `seed-deploy-*` hands the
-  deployer that version at its manual door — qits-network-access directly before the edge, the
-  edge last, whose phase retires the ingress. (3) `edge-ready`, then this host's target, with the
+  deployer that version at its manual door — qits-network-access, then qits-gateway (qits-3284,
+  in standby until its cutover; passed by while it has no release), directly before the edge, the
+  edge last, whose phase retires the ingress. qits-dns and qits-public are train deploys only:
+  nothing asks either before their cutovers, and their Go builds pin golden-masters modules the
+  seed cannot resolve yet. (3) `edge-ready`, then this host's target, with the
   host joined to the private network between its declaration and its runner (`host-join`, see the
   bullet below). (4) Only then the first build: the release replays, then
   the train, in which the seed-deployed applications are deployed AGAIN from their release run's
@@ -366,7 +369,13 @@ forced. Add to that list rather than deviating quietly.
   Hetzner through qits-egress and holds no token. The SEED edge alone talks to Hetzner directly —
   the swarm secret, `QITS_EDGE_ACME_HETZNER_TOKEN_FILE` and `QITS_EDGE_ACME_HETZNER_API_URL` in the
   stack file — because qits-egress is deployed by the train, which needs the certificate the seed
-  edge orders. **Its place is the
+  edge orders. qits-dns gets its own copy of `QITS_EDGE_DNS_NODE_ADDRESS` beside the edge's, and
+  qits-certificates its own `QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES` beside the edge's extra SANs
+  (qits-3256, qits-3273). **Both edge variants' forward rows are written on every boot**,
+  `QITS_EDGE_PRIVATE_DNS_FORWARD_TO=off` and `QITS_EDGE_OVERLAY_DNS_FORWARD_TO=off`: each variant
+  inherits its key and the deployer refuses a variant whose key has no row; `off` keeps the edges
+  answering DNS, as the live platform does. The cutover values name qits-dns, which a cold boot
+  deploys after the edges, so the bootstrap does not write them yet. **Its place is the
   whole ordering argument**: after `environment`, which proves the seed deployer answers writes,
   and immediately before the first `seed-deploy-*`, because every deployment reads the rows — the
   edge's ACME account rows above all, or its cutover orders no certificate for the domain it is

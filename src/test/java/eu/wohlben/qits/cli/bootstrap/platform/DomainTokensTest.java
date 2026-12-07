@@ -59,11 +59,13 @@ class DomainTokensTest {
                 new DeploymentSettings.Inputs("prod", "wohlben.dev", 8080, true, "production",
                         "hostmaster@wohlben.dev", TOKEN, "198.51.100.4", List.of(), "pg", "push",
                         ""));
+        // The deployed edge, and qits-dns under the same key (qits-3256).
         assertThat(settings).filteredOn(s -> s.key().equals("QITS_EDGE_DNS_NODE_ADDRESS"))
-                .singleElement()
-                .satisfies(s -> assertThat(s.application()).isEqualTo("qits-edge"))
-                .satisfies(s -> assertThat(s.value()).isEqualTo("198.51.100.4"))
-                .satisfies(s -> assertThat(s.secret()).isFalse());
+                .extracting(DeploymentSettings.Setting::application)
+                .containsExactly("qits-edge", "qits-dns");
+        assertThat(settings).filteredOn(s -> s.key().equals("QITS_EDGE_DNS_NODE_ADDRESS"))
+                .allSatisfy(s -> assertThat(s.value()).isEqualTo("198.51.100.4"))
+                .allSatisfy(s -> assertThat(s.secret()).isFalse());
     }
 
     /**

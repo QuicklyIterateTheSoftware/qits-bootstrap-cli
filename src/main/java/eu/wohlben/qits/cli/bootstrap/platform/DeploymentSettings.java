@@ -26,6 +26,9 @@ import java.util.List;
  */
 public final class DeploymentSettings {
 
+    /** The value of an edge variant's DNS forward key that keeps forward mode off (qits-3256). */
+    public static final String DNS_FORWARD_OFF = "off";
+
     /** The deployer's own default for {@code QITS_PORT}, which a setting need not repeat. */
     public static final int DEFAULT_PORT = 8080;
 
@@ -106,13 +109,31 @@ public final class DeploymentSettings {
                 // What the edge writes node.<domain> with (qits-2292), through qits-egress. Without
                 // it the deployed edge keeps no public record at all.
                 settings.add(plain(edge, "QITS_EDGE_DNS_NODE_ADDRESS", in.nodeAddress()));
+                // THE SAME ADDRESS FOR qits-dns (qits-3256), under the same key: a setting of
+                // qits-dns itself, since a main application cannot inherit one. In shadow mode it is
+                // what the zone diff compares against; after its writer cutover, what it writes.
+                settings.add(plain(PlatformModel.application("dns"), "QITS_EDGE_DNS_NODE_ADDRESS",
+                        in.nodeAddress()));
             }
             // Names the derived wildcards cannot reach; usually none, and then no key.
             if (in.extraSans() != null && !in.extraSans().isEmpty()) {
                 settings.add(plain(edge, "QITS_EDGE_ACME_ADDITIONAL_NAMES",
                         String.join(",", in.extraSans())));
+                // AND THE SAME NAMES FOR qits-certificates (qits-3257, qits-3273), so the names it
+                // wants are the edge's. In follower mode they shape its staging proof; after its
+                // writer cutover, what it orders.
+                settings.add(plain(PlatformModel.application("certificates"),
+                        "QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES", String.join(",", in.extraSans())));
             }
         }
+        // THE EDGE VARIANTS' DNS FORWARD TARGETS (qits-3256), one row each, ALWAYS. Each variant
+        // inherits its own key from qits-edge, and the deployer refuses a variant whose inherited
+        // key has no row, so a boot without them deploys no private edge. The word `off` keeps the
+        // edges answering DNS themselves, which is the platform today. The cutover value is
+        // <env>-qits-dns:5300 for the private edge and <env>-qits-dns:53 for the overlay edge, and
+        // a cold boot can only write it once qits-dns is up before the edges: it is not, yet.
+        settings.add(plain(edge, "QITS_EDGE_PRIVATE_DNS_FORWARD_TO", DNS_FORWARD_OFF));
+        settings.add(plain(edge, "QITS_EDGE_OVERLAY_DNS_FORWARD_TO", DNS_FORWARD_OFF));
 
         String ci = PlatformModel.application("ci");
         // THE DAEMON EVERY STEP CONTAINER DOWNLOADS, as the override: a freshly bootstrapped

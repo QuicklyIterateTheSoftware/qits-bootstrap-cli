@@ -106,6 +106,12 @@ class BootstrapPlanTest {
         assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
                 "seed-deploy-network-access", "seed-deploy-edge", "edge-ready", "target-localhost",
                 "host-join", "target-runner", "target-connected");
+        // qits-gateway is built after qits-network-access and seed-deployed between it and the
+        // edge, so host-join finds the tunnel's holder up whichever of the two holds it
+        // (qits-3284, task T7.1 of qits-3259).
+        assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
+                "seed-image-gateway", "seed-deploy-network-access", "seed-deploy-gateway",
+                "seed-deploy-edge", "host-join");
         assertThat(ids(phases)).endsWith("deploy-deployments", "summary",
                 "teardown-bootstrap-builder");
         assertThat(phases).allSatisfy(phase -> assertThat(phase.title()).isNotBlank());
@@ -396,7 +402,9 @@ class BootstrapPlanTest {
 
             int networkAccess = ids.indexOf("seed-deploy-network-access");
             assertThat(networkAccess).isNotNegative();
-            assertThat(ids.get(networkAccess + 1)).isEqualTo("seed-deploy-edge");
+            // The gateway between the peers' source and the edge (qits-3284).
+            assertThat(ids.get(networkAccess + 1)).isEqualTo("seed-deploy-gateway");
+            assertThat(ids.get(networkAccess + 2)).isEqualTo("seed-deploy-edge");
             int join = ids.indexOf("host-join");
             assertThat(join).isGreaterThan(ids.indexOf("edge-ready"))
                     .isGreaterThan(ids.indexOf("target-localhost"))
@@ -440,7 +448,8 @@ class BootstrapPlanTest {
                     "seed-deploy-projects", "seed-deploy-workspaces", "seed-deploy-events",
                     "seed-deploy-mirror", "seed-deploy-artifacts",
                     "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
-                    "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-edge");
+                    "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-gateway",
+                    "seed-deploy-edge");
             // Contiguous: nothing builds, publishes or pushes in the middle of step two.
             int first = ids.indexOf("seed-deploy-idp");
             assertThat(ids.subList(first, first + seedDeploys.size())).isEqualTo(seedDeploys);
@@ -558,6 +567,13 @@ class BootstrapPlanTest {
         // again in the train from its release run's image — after the idp, whose client it holds.
         assertThat(ids).containsSubsequence("seed-deploy-network-access", "host-join", "deploy-idp",
                 "deploy-network-access");
+        // The same for qits-gateway (qits-3284). qits-dns and qits-public are train deploys only:
+        // nothing asks either before their cutovers.
+        assertThat(ids).containsSubsequence("seed-deploy-gateway", "host-join", "deploy-idp",
+                "deploy-gateway");
+        assertThat(ids).contains("deploy-dns", "deploy-public")
+                .doesNotContain("seed-deploy-dns", "seed-deploy-public", "seed-image-dns",
+                        "seed-image-public");
         // postgres is the seed database, never a train phase: re-reading its spec from qits-githost
         // (whose storage is postgres) is a circular dependency that crash-loops it.
         assertThat(ids).doesNotContain("deploy-oci-postgresql");

@@ -159,6 +159,10 @@ public final class BootstrapPlan {
             // masters out of the file repository; its Go stage, which builds qits-node-tunnel,
             // fetches its modules from proxy.golang.org.
             phases.add(seed.seedImage("network-access"));
+            // THE TUNNEL'S NEXT HOLDER (qits-3284), seed-deployed between qits-network-access and
+            // the edge. A Go build with no platform module: its production code imports none, so
+            // every module comes from proxy.golang.org. Passed by while it has no release.
+            phases.add(seed.seedImage("gateway"));
             for (String image : SeedPhases.STEP_IMAGES) {
                 phases.add(seed.stepImage(image));
             }
@@ -319,6 +323,11 @@ public final class BootstrapPlan {
         // qits0 tunnel. The join needs the target's id, which target-localhost settles; the runner
         // pull is target-runner's, after it. qits-network-access, whose door the join calls, was
         // seed-deployed just before the edge.
+        //
+        // AFTER THE GATEWAY CUTOVER THE SAME JOIN GOES THROUGH qits-gateway (qits-3284). It holds
+        // UDP 47812 and reports itself to qits-network-access, which then hands out its key and
+        // endpoint; it was seed-deployed before the edge for that. Before the cutover it is in
+        // standby and the join goes to the private edge, as it always did. Nothing here chooses.
         phases.add(pipeline.localhostTarget());
         phases.add(pipeline.hostJoin());
         phases.add(pipeline.localhostRunner());
