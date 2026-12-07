@@ -2116,20 +2116,6 @@ public class SeedPhases {
                 String from = source;
                 Path repo = boot.state.repoDir(source);
                 String ref = boot.git.releaseRef(repo, version);
-                // A golden-masters version the Go git host never released is a Java one
-                // (qits-3155): its consumers may still pin qits-githost-golden-masters from before
-                // the cutover, and the Java repository is read for exactly that.
-                String earlier = pacts ? null : PlatformModel.earlierProvider(source);
-                if (ref == null && earlier != null
-                        && boot.estate().sourceRepos().contains(earlier)) {
-                    Path earlierRepo = boot.state.repoDir(earlier);
-                    String earlierRef = boot.git.releaseRef(earlierRepo, version);
-                    if (earlierRef != null) {
-                        from = earlier;
-                        repo = earlierRepo;
-                        ref = earlierRef;
-                    }
-                }
                 if (ref == null) {
                     ctx.warn(artifactId + " " + version + " — " + PlatformModel.repo(source)
                             + " has neither the tag nor a release(" + version + ") commit, so it"

@@ -308,9 +308,8 @@ class PlatformModelTest {
         expected.put("docs", "qits-docs-service");
         // Seed-deployed since qits-2830: the node tunnel's door.
         expected.put("network-access", "qits-network-access-service");
-        // The Go service since qits-3155; the Java one is read for its events jar alone.
+        // The Go service since qits-3155; the Java one is read no more (qits-3299).
         expected.put("githost-goservice", "qits-githost-goservice");
-        assertThat(PlatformModel.repo("githost-java")).isEqualTo("qits-githost-service");
         expected.put("observability", "qits-observability-service");
         expected.put("projects", "qits-projects-service");
         expected.put("stt", "qits-stt-service");
@@ -1246,8 +1245,7 @@ class PlatformModelTest {
     @Test
     void theReadOnlyRepositoriesAreClonedButNeverHosted() {
         assertThat(PlatformModel.READ_ONLY_REPOS)
-                .containsExactly("bootstrap-cli", "landing-app", "platform-access-monorepo",
-                        "githost-java");
+                .containsExactly("bootstrap-cli", "landing-app", "platform-access-monorepo");
         assertThat(ESTATE.sourceRepos()).containsAll(ESTATE.repos())
                 .containsAll(PlatformModel.READ_ONLY_REPOS);
         assertThat(ESTATE.repos()).doesNotContainAnyElementsOf(

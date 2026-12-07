@@ -277,7 +277,7 @@ public final class PlatformModel {
      * nowhere else.
      * <p>
      * They exist because a seed image build resolves every qits coordinate its poms pin, test
-     * scope included, out of the run's own file repository (qits-889), and three of those
+     * scope included, out of the run's own file repository (qits-889), and some of those
      * coordinates are cut from repositories that are no part of the platform's pipeline:
      * <ul>
      *   <li>{@code qits-bootstrap-cli} and {@code qits-landing-app} are pact CONSUMERS — nine seed
@@ -287,16 +287,14 @@ public final class PlatformModel {
      *   <li>{@code qits-platform-access-monorepo} is a pact consumer too, and the producer of
      *       {@code qits-platform-access-cli-binary}, which qits-ci COMPILES against (the pin of the
      *       {@code qits} binary its release steps download).
-     *   <li>{@code qits-githost-service}, the Java git host, model name {@code githost-java}
-     *       (qits-3155). The Go service replaced it as the git host, but consumers may still pin
-     *       the golden masters it released ({@code qits-githost-golden-masters}), so it is read for
-     *       those and never hosted, deployed or replayed.
      * </ul>
+     * The Java git host ({@code qits-githost-service}) was read here for its golden masters until
+     * every consumer pinned the Go git host's (qits-3299); it is read no more.
      * Kept out of the platform's repositories on purpose: those get a git-host repository,
      * a main push and an inventory row, and none of these is this platform's to host.
      */
     public static final List<String> READ_ONLY_REPOS =
-            List.of("bootstrap-cli", "landing-app", "platform-access-monorepo", "githost-java");
+            List.of("bootstrap-cli", "landing-app", "platform-access-monorepo");
 
     /**
      * The model name of a repository, by its repository name — {@link #nameOf} for the pipeline's
@@ -381,15 +379,6 @@ public final class PlatformModel {
      * Maven file repository, and no pom of theirs is read.
      */
     public static final java.util.Set<String> GO_SEED_IMAGES = java.util.Set.of(GITHOST);
-
-    /**
-     * <b>The repository that released a provider's golden masters before this one did</b>, or
-     * null. The Go git host's are {@code githost-java}'s (the Java git host) up to the Go
-     * service's cutover (qits-3155), and a consumer may still pin a version from then.
-     */
-    public static String earlierProvider(String name) {
-        return GITHOST.equals(name) ? "githost-java" : null;
-    }
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -514,9 +503,7 @@ public final class PlatformModel {
             Map.entry("docs", "qits-docs-service"),
             Map.entry("network-access", "qits-network-access-service"),
             // THE GIT HOST IS THE GO SERVICE (qits-3155): qits-githost-goservice, model GITHOST by
-            // the plain derivation. The Java githost it replaced is read for one thing only, the
-            // golden masters it released, under this name.
-            Map.entry("githost-java", "qits-githost-service"),
+            // the plain derivation.
             Map.entry("observability", "qits-observability-service"),
             Map.entry("projects", "qits-projects-service"),
             Map.entry("stt", "qits-stt-service"),

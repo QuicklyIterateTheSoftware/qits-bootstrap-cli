@@ -7,7 +7,7 @@
       "comments": {
         "references": {
           "qits-call": {
-            "app": "qits-githost-service",
+            "app": "qits-githost-goservice",
             "operationId": "createRepository"
           },
           "qits-trigger": {
@@ -60,7 +60,7 @@
       "comments": {
         "references": {
           "qits-call": {
-            "app": "qits-githost-service",
+            "app": "qits-githost-goservice",
             "operationId": "createRepository"
           },
           "qits-trigger": {
@@ -119,6 +119,6 @@
     "plugins": []
   },
   "provider": {
-    "name": "qits-githost-service"
+    "name": "qits-githost-goservice"
   }
 }
