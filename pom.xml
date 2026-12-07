@@ -58,18 +58,18 @@
              (qits-1149). One pin per provider that publishes golden masters; qits-maintenance
              bumps them, and a changed answer the bootstrap cannot read goes red here before it
              ships. Do not hand-edit them to chase a release. -->
-        <qits.projects-golden-masters.version>2026.1206.74635</qits.projects-golden-masters.version>
+        <qits.projects-golden-masters.version>2026.1206.233755</qits.projects-golden-masters.version>
         <qits.events-golden-masters.version>2026.1201.102620</qits.events-golden-masters.version>
         <qits.ci-golden-masters.version>2026.1119.60052</qits.ci-golden-masters.version>
-        <qits.deployments-golden-masters.version>2026.1128.140256</qits.deployments-golden-masters.version>
+        <qits.deployments-golden-masters.version>2026.1207.31644</qits.deployments-golden-masters.version>
         <qits.idp-golden-masters.version>2026.1202.215958</qits.idp-golden-masters.version>
         <qits.githost-golden-masters.version>2026.1109.41303</qits.githost-golden-masters.version>
-        <qits.artifacts-golden-masters.version>2026.1206.123542</qits.artifacts-golden-masters.version>
+        <qits.artifacts-golden-masters.version>2026.1207.63116</qits.artifacts-golden-masters.version>
         <!-- qits-system's (qits-1535): the targets doors the target-* phases call. The pinned
              release predates the targets module, so every row against it is pending until a
              qits-maintenance bump brings its states. qits-workspaces has no pin any more: the
              bootstrap calls none of its doors since the target replaced its runner. -->
-        <qits.system-golden-masters.version>2026.1206.202456</qits.system-golden-masters.version>
+        <qits.system-golden-masters.version>2026.1207.4146</qits.system-golden-masters.version>
         <qits.containers-golden-masters.version>2026.1114.40637</qits.containers-golden-masters.version>
         <!-- pact-jvm, test scope only. An external library, so it moves by hand; the same version
              as the providers' verifiers and every other consumer on the estate. -->
