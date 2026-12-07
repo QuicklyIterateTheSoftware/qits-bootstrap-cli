@@ -97,7 +97,7 @@ public record GithostDeclaration(String application, String database, String eve
         String expected = PlatformModel.application(PlatformModel.GITHOST);
         if (!expected.equals(application)) {
             throw new IllegalStateException(PlatformModel.repo(PlatformModel.GITHOST)
-                    + " deploys as " + application + ", and a cold boot runs the git host as "
+                    + " deploys as " + application + ", and a bootstrap runs the git host as "
                     + expected + ": the seed twin would never be replaced. Move "
                     + "PlatformModel.GITHOST with the application");
         }

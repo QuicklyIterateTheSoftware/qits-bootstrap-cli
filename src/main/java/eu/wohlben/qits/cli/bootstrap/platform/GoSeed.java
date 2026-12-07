@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
  * (qits-3155).
  * <p>
  * A Go service's committed Dockerfile downloads its modules through the platform: the registry's
- * hosted Go modules first, then qits-mirror's cache of proxy.golang.org. During a cold boot that is
+ * hosted Go modules first, then qits-mirror's cache of proxy.golang.org. During a bootstrap that is
  * the live platform, or nothing. Maven seed builds solve the same problem with a file repository;
  * Go has no such thing that keeps the {@code go.sum} hashes of a published module zip, so a seed
  * build does not fetch the platform's modules at all. It points each of them, with a

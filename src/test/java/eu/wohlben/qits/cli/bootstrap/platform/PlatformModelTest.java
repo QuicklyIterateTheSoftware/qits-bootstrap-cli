@@ -513,7 +513,7 @@ class PlatformModelTest {
         // green build is ci -> outbox -> qits-events -> the deployer's subscriber, and every hop has
         // to exist before the FIRST deployment. Deployed at phase 46 it did not.
         // The orchestrator is in it since 2026-08-11, because qits-ci is: ci runs every pipeline
-        // step as a container it asks that service for, and the first pipeline of a cold boot is
+        // step as a container it asks that service for, and the first pipeline of a bootstrap is
         // minutes after the seed comes up. Deployed at its own place in the train it would not be
         // there in time.
         // qits-projects is in it since 2026-08-21, because a repository has a NAME: it owns the
@@ -521,7 +521,7 @@ class PlatformModelTest {
         // repository of this platform is created minutes into the boot. Deployed sixth of
         // seventeen it answered nothing until half the boot was over.
         // qits-system is in it since 2026-10-23 (qits-1547), because a run is a LEASE: every CI
-        // run is one on a qits-system target, so the first release replay of a cold boot needs the
+        // run is one on a qits-system target, so the first release replay of a bootstrap needs the
         // service the localhost target registers with — up, with its database and idp client.
         // qits-workspaces is in it since 2026-10-30 (qits-889), because phase 1 builds everything
         // the platform runs in steady state. qits-configuration joined with it and left with its

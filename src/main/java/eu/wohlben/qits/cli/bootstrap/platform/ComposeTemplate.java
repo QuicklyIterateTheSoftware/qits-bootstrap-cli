@@ -465,7 +465,7 @@ public final class ComposeTemplate {
               #
               # AND IT PUBLISHES NO HOST PORT. Every consumer dials this alias on 5432 over qits-net,
               # this CLI included — it runs in a container on that network. The loopback publish this
-              # block used to carry had exactly one consumer, this bootstrap's cold-boot DDL, and it
+              # block used to carry had exactly one consumer, this bootstrap's DDL, and it
               # dials the alias too. Swarm could not have kept it loopback-only in any case: a publish
               # has no ip field, so the line would have become every interface on the host. An operator
               # with a psql goes in through `docker exec`.
@@ -491,8 +491,8 @@ public final class ComposeTemplate {
                   timeout: 5s
                   retries: 30
                 # qits-net ALONE: the database says `exposure: public`. Since qits-3210 only the edge
-                # keeps its data here on a cold boot (a private application's databases are on the
-                # private server below), plus whatever an earlier boot already put here.
+                # keeps its data here on a bootstrap from nothing (a private application's databases
+                # are on the private server below), plus whatever an earlier boot already put here.
                 networks: [qits-net]
                 deploy:
                   replicas: 1
@@ -554,8 +554,8 @@ public final class ComposeTemplate {
               # names the component, not the repository. The component is what moved — the platform tier is
               # retired, so the word distinguishes nothing — and the segment is /deployments now. The
               # service reroutes the old spelling internally with a WARN per hit, which is an inventory of
-              # stale callers rather than a second address; for a cold boot that reroute would be the only
-              # thing between a wrong segment here and a health wait that never clears.
+              # stale callers rather than a second address; for a bootstrap that reroute would be
+              # the only thing between a wrong segment here and a health wait that never clears.
               ${ALIAS_DEPLOYMENTS}:
                 image: qits/deployments:latest
                 # THE DOCKER SOCKET'S GROUP, AS THE PRIMARY ONE — and that spelling is forced.
@@ -1209,7 +1209,7 @@ public final class ComposeTemplate {
 
               # THE TARGETS' OWNER, in the seed since 2026-10-23 (qits-1547) BECAUSE EVERY RUN IS A LEASE.
               # A CI run is one lease on a qits-system target since the CI step of epic qits-1481, so
-              # the first release replay of a cold boot runs on this host's target or nowhere — and
+              # the first release replay of a bootstrap runs on this host's target or nowhere — and
               # the target registers with this service. It is deployed again at its own place in the
               # train, from its release run's image, like every seed service.
               #
@@ -1313,7 +1313,7 @@ public final class ComposeTemplate {
               # THE BUS, and last in this file because everything above publishes to it or subscribes to
               # it. In the seed since 2026-08-10, when ci's direct POST to the deployer was retired: a
               # green build now travels ci -> outbox -> here -> the deployer's durable subscriber, and
-              # every hop of that chain has to exist before the FIRST deployment of a cold boot. The
+              # every hop of that chain has to exist before the FIRST deployment of a bootstrap. The
               # pipeline deploys it too, at its ordinary place in the train — the seed is only what
               # carries the first six deployments, which used to announce into nothing.
               #

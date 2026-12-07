@@ -563,7 +563,7 @@ public interface BootstrapConfig {
      * caller, so a stale spelling is an entry on an inventory to be cleared, not a supported
      * address.
      * <p>
-     * <b>This is the caller that could not afford to lean on that reroute.</b> A cold bootstrap is
+     * <b>This is the caller that could not afford to lean on that reroute.</b> A bootstrap is
      * the only thing that dials the deployer before anything else on the estate exists to, and a
      * wrong segment here never clears the deployer health wait: the reroute would have been the
      * single thing between a stale spelling and a boot that hangs on its timeout, with no running

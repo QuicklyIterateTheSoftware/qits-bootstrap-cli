@@ -9,7 +9,7 @@ package eu.wohlben.qits.cli.bootstrap.ingress;
  * over afterwards. On a machine that has never run this platform that volume is empty, the ingress
  * dies at startup on {@code NoSuchFileException: /cert/lets-encrypt.key}, nothing holds the host's
  * ports — and every seed image build, which resolves the qits jars through the address below, fails
- * with "Connection refused" seconds later. That is where the 2026-09-05 cold boot of a fresh Debian
+ * with "Connection refused" seconds later. That is where the 2026-09-05 bootstrap of a fresh Debian
  * host died, at the first seed image.
  * <p>
  * <b>So the mode is decided by what is on the volume rather than by configuration.</b> A certificate

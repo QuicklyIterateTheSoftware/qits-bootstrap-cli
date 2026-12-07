@@ -1163,7 +1163,7 @@ class ComposeTemplateTest {
     }
 
     /**
-     * <b>The bus is a seed service.</b> Every green build of a cold boot travels it, so it has to
+     * <b>The bus is a seed service.</b> Every green build of a bootstrap travels it, so it has to
      * answer before the first deployment rather than at its own place in the deploy train — which is
      * six deployables later. Its container name is its wire alias, which is both what ci and the
      * deployer dial and what the deployer searches for when it adopts this container's successor.

@@ -177,9 +177,10 @@ class PgAdminTest {
     }
 
     /**
-     * <b>A cold boot has no registry at all</b> — qits-deployments' Flyway has not run, so there is
-     * no database, no table and no column. That answers the same as "nothing recorded", because it
-     * is the same answer: the caller creates the clients and records them on the next run.
+     * <b>A bootstrap from nothing has no registry at all</b> — qits-deployments' Flyway has not
+     * run, so there is no database, no table and no column. That answers the same as "nothing
+     * recorded", because it is the same answer: the caller creates the clients and records them on
+     * the next run.
      */
     @Test
     void aMachineWithNoDeployerRegistryAnswersNothingRatherThanFailing() {
@@ -189,7 +190,7 @@ class PgAdminTest {
 
     /**
      * The same belt on the WRITE side, and it throws rather than answering false: a false says
-     * "there is no table yet", which is a stage of a cold boot, while a triple this program should
+     * "there is no table yet", which is a stage of a bootstrap, while a triple this program should
      * never have derived is a bug in the caller.
      */
     @Test

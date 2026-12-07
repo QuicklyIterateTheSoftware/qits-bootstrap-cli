@@ -131,7 +131,7 @@ public final class DeploymentSettings {
         // key has no row, so a boot without them deploys no private edge. The word `off` keeps the
         // edges answering DNS themselves, which is the platform today. The cutover value is
         // <env>-qits-dns:5300 for the private edge and <env>-qits-dns:53 for the overlay edge, and
-        // a cold boot can only write it once qits-dns is up before the edges: it is not, yet.
+        // a bootstrap can only write it once qits-dns is up before the edges: it is not, yet.
         settings.add(plain(edge, "QITS_EDGE_PRIVATE_DNS_FORWARD_TO", DNS_FORWARD_OFF));
         settings.add(plain(edge, "QITS_EDGE_OVERLAY_DNS_FORWARD_TO", DNS_FORWARD_OFF));
 

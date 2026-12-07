@@ -255,7 +255,7 @@ public class Git {
      * their consumer's repository, local or remote (qits-projects-service 2026.1028.12758 among
      * them), while the release commit is on main with the pact in it. The release commit is the
      * one the tag would have named — every surviving tag points at its {@code release(<tag>):}
-     * commit — so it is the same bytes, found offline. Null when neither exists.
+     * commit — so it is the same bytes, found in the local clone. Null when neither exists.
      */
     public String releaseRef(Path repo, String version) {
         if (in(repo, null, "rev-parse", "-q", "--verify", "refs/tags/" + version + "^{commit}")

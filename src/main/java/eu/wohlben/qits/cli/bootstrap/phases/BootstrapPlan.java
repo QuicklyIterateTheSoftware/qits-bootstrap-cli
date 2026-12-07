@@ -64,8 +64,8 @@ public final class BootstrapPlan {
             // the providers' golden masters and the consumers' pacts. The edge pins fourteen pacts
             // and qits-idp's golden masters, and it is the first image; maven-seed itself builds
             // two contracts kits that COMPILE against golden masters. Both phases pack from the
-            // checkouts' release tags into the file repository and dial no server, which is what
-            // lets them run before any part of the platform is up. The store's copy of them is
+            // checkouts' release tags into the file repository and dial no platform server, which is
+            // what lets them run before any part of the platform is up. The store's copy of them is
             // store-seed's, once there is a store and an idp.
             phases.add(seed.seedGoldenMasters());
             phases.add(seed.seedPacts());

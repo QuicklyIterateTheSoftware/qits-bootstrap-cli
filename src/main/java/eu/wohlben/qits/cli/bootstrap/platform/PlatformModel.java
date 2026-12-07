@@ -99,7 +99,7 @@ public final class PlatformModel {
      * <p>
      * <b>qits-system joined on 2026-10-23 (qits-1547), and it is in the seed because a run needs a
      * TARGET.</b> Since the CI step of epic qits-1481 every CI run is a lease on a qits-system
-     * target, so the first release replay of a cold boot is the localhost target's or nobody's —
+     * target, so the first release replay of a bootstrap is the localhost target's or nobody's —
      * and the target registers with qits-system, which therefore has to be up with its database,
      * its eventstream outbox and its idp client before it. No deployer exists yet to provision any
      * of the three, so this boot does, as it does for every seed service.
@@ -107,7 +107,7 @@ public final class PlatformModel {
      * <b>qits-workspaces joined on 2026-10-30 (qits-889), because phase 1 builds everything the
      * platform needs.</b> It is not called during the seed window, but the platform runs it in
      * steady state, and step two of the boot is bringing it up as it runs in steady state. Built
-     * here, a cold boot's first workspace no longer waits on a release build of the train; deployed
+     * here, a bootstrap's first workspace no longer waits on a release build of the train; deployed
      * again in the train, from its release run's image, like every other seed service.
      * qits-configuration joined beside it and left again with its retirement (qits-1396): the
      * deployer reads its settings store and nothing reads qits-configuration, so the boot neither
@@ -1074,8 +1074,8 @@ public final class PlatformModel {
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is
      * the exception: it is the credential the bootstrap creates all the others WITH. There is
-     * nowhere else to keep it — qits-deployments' registry does not exist on a cold boot, and the
-     * idp issues a secret once and never says it again — so it stays in
+     * nowhere else to keep it — qits-deployments' registry does not exist on a bootstrap from
+     * nothing, and the idp issues a secret once and never says it again — so it stays in
      * {@code .qits-bootstrap.env} under {@code IDP_SECRET_<clientKey>}, exactly where every boot
      * before this one already wrote it.
      * <p>

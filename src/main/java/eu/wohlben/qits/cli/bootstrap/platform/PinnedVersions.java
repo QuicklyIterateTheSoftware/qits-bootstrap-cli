@@ -23,12 +23,12 @@ import java.util.regex.Pattern;
  * <b>Why the seed cannot publish one version per library.</b> A consumer names the library version
  * it builds against in a root-pom property — {@code <qits.eventstream.version>} and its siblings —
  * and those properties LAG. On the live platform that is the normal state: the store holds every
- * version ever released, so a pom a week behind resolves fine. A cold boot has no store. Its
- * temporary file repository and the store that replaces it hold exactly what the seed publishes, so
- * one lagging pin anywhere in the estate ends the boot minutes into the maven phase, naming a
- * version nothing ever published. That is how the 2026-09-05 cold boot of a fresh host died:
- * qits-githost-events pinned qits-eventstream 2026.904.82646 while the eventstream checkout stood
- * at 2026.905.25646.
+ * version ever released, so a pom a week behind resolves fine. A bootstrap from nothing has no
+ * store. Its temporary file repository and the store that replaces it hold exactly what the seed
+ * publishes, so one lagging pin anywhere in the estate ends the boot minutes into the maven phase,
+ * naming a version nothing ever published. That is how the 2026-09-05 bootstrap of a fresh host
+ * died: qits-githost-events pinned qits-eventstream 2026.904.82646 while the eventstream checkout
+ * stood at 2026.905.25646.
  * <p>
  * So the seed publishes a SET per library: the checkout's own version plus every version anything
  * still pins, and every version those pinned poms pin in turn — a pinned pom is a consumer too.

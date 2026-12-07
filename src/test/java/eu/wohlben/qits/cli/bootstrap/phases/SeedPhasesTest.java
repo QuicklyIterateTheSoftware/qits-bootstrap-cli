@@ -79,10 +79,10 @@ class SeedPhasesTest {
     }
 
     /**
-     * <b>A cold boot: both networks are made, and the run joins both.</b> qits-private is created
-     * the deployer's way — encrypted, attachable, on its fixed subnet — because the deployer puts
-     * every private service there and nowhere else, and from the first seed deploy those aliases
-     * answer only on it.
+     * <b>A bootstrap from nothing: both networks are made, and the run joins both.</b> qits-private
+     * is created the deployer's way — encrypted, attachable, on its fixed subnet — because the
+     * deployer puts every private service there and nowhere else, and from the first seed deploy
+     * those aliases answer only on it.
      */
     @Test
     void theNetworkPhaseMakesBothNetworksAndJoinsBoth() throws Exception {
@@ -362,7 +362,7 @@ class SeedPhasesTest {
         assertThat(SeedPhases.SEED_LIBRARIES).endsWith("containers");
         // <b>qits-userflows resolves nothing of ours and seventeen root poms resolve it.</b> It is
         // TEST-scoped in every one of them, which buys a store nothing: `mvn package -DskipTests`
-        // resolves test-scoped dependencies too, so a cold boot's first seed image build died on
+        // resolves test-scoped dependencies too, so a bootstrap's first seed image build died on
         // qits-userflows:pom (absent) while the repository was seeded but never published. First,
         // because the skip probe asks for the LAST entry.
         assertThat(SeedPhases.SEED_LIBRARIES).startsWith("userflows");
@@ -538,7 +538,7 @@ class SeedPhasesTest {
 
     /**
      * <b>Anything that is not a released version stops the boot, and says which thing it is.</b> A
-     * cold boot can only publish what a release tag holds: a snapshot has no tag, and a reference
+     * bootstrap can only publish what a release tag holds: a snapshot has no tag, and a reference
      * to another property is a value this reader cannot follow.
      */
     @Test
@@ -1605,7 +1605,7 @@ class SeedPhasesTest {
     /**
      * The coordinates are the ARG default's, so the file lands exactly where the Dockerfile's own
      * {@code ADD} would have looked for it — and the plugin is pinned rather than resolved by
-     * prefix, because a cold boot's answer to "which version is newest" is whatever the mirror
+     * prefix, because a bootstrap's answer to "which version is newest" is whatever the mirror
      * happened to cache.
      */
     @Test
@@ -2001,12 +2001,13 @@ class SeedPhasesTest {
     // --- which postgres server a seed application's databases go on (qits-3210) -----------------
 
     /**
-     * <b>A cold boot puts every private application's databases on the private server</b>, where
-     * the deployer's DatabaseServer.forExposure will look for them, and the edge's on the public
-     * one. A seed deploy then finds no claim to move and the database already in place.
+     * <b>A bootstrap from nothing puts every private application's databases on the private
+     * server</b>, where the deployer's DatabaseServer.forExposure will look for them, and the
+     * edge's on the public one. A seed deploy then finds no claim to move and the database already
+     * in place.
      */
     @Test
-    void aColdBootPlacesPrivateApplicationsOnThePrivateServer() {
+    void aBootstrapFromNothingPlacesPrivateApplicationsOnThePrivateServer() {
         for (String app : List.of("deployments", "idp", "ci", "events", "artifacts", "mirror",
                 PlatformModel.GITHOST, "projects", "containers", "system", "workspaces")) {
             assertThat(SeedPhases.pgPlacement(app, false, false)).as(app)
@@ -2112,7 +2113,7 @@ class SeedPhasesTest {
     /**
      * The deployer's edge is a service under the bare alias (the swarm driver's shape) or a
      * {@code qits-pd-} container (the docker driver's). The seed stack's own edge,
-     * {@code qits_<alias>}, is not the deployer's: that is the cold boot's, and the ingress stands
+     * {@code qits_<alias>}, is not the deployer's: that is the bootstrap's, and the ingress stands
      * beside it for the whole local-build step.
      */
     @Test

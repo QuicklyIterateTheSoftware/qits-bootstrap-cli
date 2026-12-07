@@ -811,12 +811,12 @@ public class PipelinePhases {
      * <b>THE STEP IMAGES AND THE RUNNER IMAGE, PUSHED INTO THE STORE — because a run is refused
      * until the store answers for them.</b>
      * <p>
-     * A cold boot builds {@code qits/build-images/*:latest} on the host daemon and tags them under
+     * A bootstrap builds {@code qits/build-images/*:latest} on the host daemon and tags them under
      * the registry host, which used to be enough: a step's {@code docker run} found the image
      * locally and pulled nothing. Since 2026-09-22 qits-ci pins each step image before it accepts
      * a run — a {@code HEAD} on the store's manifest, answered with a digest — and a store that
      * has never seen the tag answers 404, which is {@code UNRESOLVED} and no run at all. That is
-     * every release replay of a cold boot. So the images go into the store here, before the first
+     * every release replay of a bootstrap. So the images go into the store here, before the first
      * run is asked for. Since the CI step (qits-1547) the one a run really pins is
      * {@code qits/build-images/ci-slot:latest}: every step of a run executes in that one slot
      * container, and the others ride along for the repositories whose recipes still name them.
@@ -1162,11 +1162,11 @@ public class PipelinePhases {
      * <b>A NAME THAT ALREADY RESOLVES IS NOT CREATED AGAIN, and that is what makes a rerun work at
      * all.</b> The deployed git host closes {@code /git/<id>} to everything but qits-projects'
      * client ({@code qits.githost.storage-client}), so this phase's own PUT is 403 there — it runs
-     * before that deployment on a cold boot and against a guarded host on every rerun. Asking
-     * qits-projects first costs nothing when the answer is yes, and the id it answers with is the
-     * one this run then uses. A repository that is neither registered nor creatable fails here with
-     * both facts named, which is the honest end of a rerun that added a repository to the model
-     * after the cutover.
+     * before that deployment on a bootstrap from nothing and against a guarded host on every rerun.
+     * Asking qits-projects first costs nothing when the answer is yes, and the id it answers with
+     * is the one this run then uses. A repository that is neither registered nor creatable fails
+     * here with both facts named, which is the honest end of a rerun that added a repository to the
+     * model after the cutover.
      */
     public Phase gitRepositories() {
         return new Phase("git-repos",
@@ -1844,7 +1844,7 @@ public class PipelinePhases {
      * <b>STEP TWO: A SEED IMAGE PUT LIVE BY THE DEPLOYER, before this host's runner exists and
      * before the first build.</b>
      * <p>
-     * The cold boot goes in four steps, and this phase is the second: build locally everything the
+     * The bootstrap goes in four steps, and this phase is the second: build locally everything the
      * platform needs; bring the platform up as it runs in steady state; start the runner; and only
      * then build. So each {@link PlatformModel#SEED_DEPLOYED} application is handed to
      * qits-deployments here exactly as it will be for the rest of its life — a released VERSION,

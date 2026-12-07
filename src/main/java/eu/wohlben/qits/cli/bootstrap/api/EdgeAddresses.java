@@ -14,7 +14,7 @@ import java.util.function.Supplier;
  * This run dials a platform service at its own alias ({@code <env>-qits-<app>:8080}) — on qits-net,
  * or on qits-private for a private application. A PUBLIC application may move onto its public
  * name {@code https://<label>.qits.<domain>} once the edge serves it, and this class is where that
- * is decided. During a COLD BOOT there is no edge to go through yet: the seed edge starts with a
+ * is decided. Early in a bootstrap there is no edge to go through yet: the seed edge starts with a
  * placeholder certificate and the deployed one comes last of the seed deploys. From the moment
  * {@code edge-ready} has proved the edge serves a public application's name, every call to that
  * service goes to the name instead, with the bootstrap's own bearer, and stays there for the rest

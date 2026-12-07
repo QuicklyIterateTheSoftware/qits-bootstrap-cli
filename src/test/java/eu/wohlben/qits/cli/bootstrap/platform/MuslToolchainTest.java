@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * The two tarballs read out of qits-ci-daemon's builder Dockerfile. What this decides is what a
- * cold boot uploads into an empty store and what it checks the bytes against, so a parse that
+ * bootstrap uploads into an empty store and what it checks the bytes against, so a parse that
  * quietly found nothing would be a boot that dies in an {@code ADD} thirty-seven phases in.
  */
 class MuslToolchainTest {

@@ -109,7 +109,7 @@ public class SeedPhases {
      *       rest-assured, junit. It is here at all because seventeen root poms pin it and every one
      *       of those builds resolves it: it is TEST-scoped, and {@code mvn package -DskipTests}
      *       resolves test-scoped dependencies all the same. It was a pushed repository and
-     *       nothing else, so a cold boot's first seed image build died on
+     *       nothing else, so a bootstrap's first seed image build died on
      *       {@code qits-userflows:pom:2026.904.223009 (absent)} — 2026-09-05, phase 9. First
      *       rather than last because the phase's own skip probe asks for the LAST entry.
      *   <li><b>qits-coding-agents is SECOND and depends on nothing of ours either</b> — vertx-core
@@ -129,7 +129,7 @@ public class SeedPhases {
      * <p>
      * <b>Each entry is a SET OF VERSIONS, not one.</b> The checkout's own version is published, and
      * so is every version of that library some pom in the estate still pins — see {@link
-     * PinnedVersions}, and the cold boot of 2026-09-05 that died on a githost-events pin four hours
+     * PinnedVersions}, and the bootstrap of 2026-09-05 that died on a githost-events pin four hours
      * behind the eventstream checkout. The order above still decides which library is built before
      * which; within one library the pinned versions are built oldest first and the checkout last.
      * An older version of a library depends only on libraries ABOVE it here, whose own pinned
@@ -144,7 +144,7 @@ public class SeedPhases {
      * <p>
      * These containers are stock maven images with an empty local repository, so each one used to
      * pull the whole dependency world from Maven Central again — the seed phase, then one publish
-     * per library, then the ci-daemon build. Four cold bootstraps in one evening on 2026-08-11 and
+     * per library, then the ci-daemon build. Four bootstraps in one evening on 2026-08-11 and
      * Central's CDN throttled this host: the maven phases crawled for hours and attempt 4 died at
      * the qits-blobstore publish on a 502 from the mirror's central proxy. A named volume outlives
      * both the phase and the run, so the second bootstrap of an evening downloads nothing.
@@ -381,11 +381,11 @@ public class SeedPhases {
      * that polls something, as a timeout with a name that does not resolve.
      * <p>
      * FIRST, so nothing is dialled before it, and it ensures both networks exist rather than
-     * assuming a platform stands: on a cold boot this is what creates qits-net, as the attachable
-     * overlay every member of the platform joins — see {@link Docker#ensureNetwork} — and
-     * {@link Boot#PRIVATE_NETWORK}, as the encrypted attachable overlay the deployer would have made
-     * — see {@link Docker#ensurePrivateNetwork}. Attaching is measured to take effect at once — the
-     * embedded DNS answers on the next lookup, with no restart of this process.
+     * assuming a platform stands: on a bootstrap from nothing this is what creates qits-net, as the
+     * attachable overlay every member of the platform joins — see {@link Docker#ensureNetwork} —
+     * and {@link Boot#PRIVATE_NETWORK}, as the encrypted attachable overlay the deployer would have
+     * made — see {@link Docker#ensurePrivateNetwork}. Attaching is measured to take effect at once
+     * — the embedded DNS answers on the next lookup, with no restart of this process.
      * <p>
      * <b>Why both</b> (qits-2811): nearly every application the seed deploys is
      * {@code exposure: private}, and the deployer puts a private service on qits-private ALONE. From
@@ -1356,7 +1356,7 @@ public class SeedPhases {
     }
 
     /**
-     * The step images a cold boot builds, each {@code qits/build-images/<name>:latest}.
+     * The step images a bootstrap builds, each {@code qits/build-images/<name>:latest}.
      * <p>
      * <b>ci-slot is the one a run really uses since the CI step (qits-1547).</b> Every step of a
      * run executes in one {@code qits/build-images/ci-slot} container its CI lease starts, and
@@ -1555,7 +1555,7 @@ public class SeedPhases {
         String version = pin.group(1);
         if (version.endsWith("-SNAPSHOT") || version.contains("$")) {
             throw new IllegalStateException(owner + " pins <" + property + "> to " + version
-                    + ", which is not a released version. A cold boot publishes the jar from its "
+                    + ", which is not a released version. A bootstrap publishes the jar from its "
                     + "release tag and nothing else — release the protocol, bump the pin and rerun");
         }
         return version;
@@ -1592,7 +1592,7 @@ public class SeedPhases {
      * released jar, and took {@code qits-ci-runner-protocol} the same way until the CI runner
      * retired (qits-1547): external coordinates, belonging to a daemon repository rather than to a
      * library. No phase
-     * published either, so a cold boot died in the ci image build on
+     * published either, so a bootstrap died in the ci image build on
      * {@code qits-ci-daemon-protocol:jar (absent)}. The live platform never saw it — its store
      * holds every version ever released.
      * <p>
@@ -1765,7 +1765,7 @@ public class SeedPhases {
      * generated pom and the metadata — and {@code store-seed} carries all of it into the store. The
      * {@code ci-daemon} phase's builder build reads it there: its {@code ADD $MUSL_URL}/{@code ADD
      * $ZLIB_URL} are rewritten into copies out of that volume ({@link SeedDockerfile#localToolchain}),
-     * so the build dials no server. Whatever the volume already holds is skipped, one file at a time.
+     * so no server is dialled for them. Whatever the volume already holds is skipped, one file at a time.
      */
     public Phase toolchainSeed() {
         return new Phase("seed-toolchain",
@@ -2203,7 +2203,7 @@ public class SeedPhases {
      * contracts kits {@code maven-seed} builds COMPILE against them: qits-eventstream-contracts
      * against qits-events', qits-containers-client-contracts against qits-containers'.
      * <p>
-     * <b>Nothing here dials a server</b>: the bytes are {@code git archive}s of the checkouts, the
+     * <b>Nothing here dials a server of the platform's</b>: the bytes are {@code git archive}s of the checkouts, the
      * jar is the JDK's {@code jar}, and the deploy plugin — pinned, the toolchain seed's rule — is
      * resolved from Maven Central into the shared cache. That is what lets it run before anything
      * of the platform is up. The store's copy is {@code store-seed}'s, after the idp.
@@ -2530,7 +2530,7 @@ public class SeedPhases {
      * <b>{@code qits/qits-system-runner:<pin>}, built from the release tag qits-system pins.</b>
      * <p>
      * Since the CI step of epic qits-1481 (qits-1547) every CI run is a lease on a qits-system
-     * target, so the first release replay of a cold boot runs on this host's target or nowhere —
+     * target, so the first release replay of a bootstrap runs on this host's target or nowhere —
      * and a cold platform has no registry to pull the target's runner from and no CI to build it
      * with. So this program builds the first one the way it builds the first ci-daemon, straight
      * after it and on the musl builder image that phase just made: the runner's builder Dockerfile
@@ -2896,11 +2896,12 @@ public class SeedPhases {
      * musl toolchain on GraalVM CE and a static native compile, the qits-ci-daemon's shape.
      * <p>
      * The base's release downloads it from {@code registry.qits.<domain>/artifacts/daemons/
-     * qits-platform-access-cli/<version>}; a cold boot has no such store, so it is built here, from
-     * the {@code qits-maven-seed} volume and upstream only. The two toolchain tarballs are the ones
-     * {@code seed-toolchain} downloaded and verified against qits-ci-daemon's pins — the same two
-     * coordinates, which this phase checks rather than assumes. {@code daemon-publish} puts each
-     * binary in the store after the idp, for phase 4's release builds of the bases.
+     * qits-platform-access-cli/<version>}; a bootstrap from nothing has no such store, so it is
+     * built here, from the {@code qits-maven-seed} volume and upstream only. The two toolchain
+     * tarballs are the ones {@code seed-toolchain} downloaded and verified against qits-ci-daemon's
+     * pins — the same two coordinates, which this phase checks rather than assumes.
+     * {@code daemon-publish} puts each binary in the store after the idp, for phase 4's release
+     * builds of the bases.
      */
     public Phase qitsCliSeed() {
         return new Phase("seed-qits-cli", "build the qits binary the workspace bases carry", ctx -> {
@@ -3385,7 +3386,7 @@ public class SeedPhases {
      * carried one from the start, the deployer joined the bus on 2026-08-10, and the git host and
      * the orchestrator are the newest publishers on it.
      * Every one of them runs Flyway at boot against a database that has to exist
-     * already, and at that point in a cold boot no deployer exists to make one.
+     * already, and at that point in a bootstrap no deployer exists to make one.
      * qits-workspaces joined on 2026-10-30 (qits-889) with a pair, on the same terms; so did
      * qits-configuration, until its retirement (qits-1396) took it out of the seed again.
      * Everything else — observability, stt, docs and the rest — is pipeline-deployed only, so the
@@ -3857,9 +3858,9 @@ public class SeedPhases {
      *       server existed, kept with its volume; the seed twin goes on dialling the data it has,
      *       rather than an empty database beside it. Moving it is the deployer's: once it holds the
      *       claim, the next deployment finds it on the wrong server and moves it, streamed.
-     *   <li>Otherwise — a cold boot: the private server, where the deployer will look for it. A
-     *       seed deploy then finds no claim to move, provisions its claim on the private server, and
-     *       finds the role and database there already.
+     *   <li>Otherwise — a bootstrap from nothing: the private server, where the deployer will
+     *       look for it. A seed deploy then finds no claim to move, provisions its claim on the
+     *       private server, and finds the role and database there already.
      * </ul>
      * Creating them on the public server and moving them is not an option: with no claim recorded
      * (the seed writes none) the deployer moves nothing, and provisions an EMPTY database on the
@@ -4095,7 +4096,7 @@ public class SeedPhases {
      */
     private String deploymentsRegistryUrl() {
         // On the server seed-postgres placed the deployer's databases on — the private one on a
-        // cold boot (qits-3210), since the deployer is `exposure: private`.
+        // bootstrap from nothing (qits-3210), since the deployer is `exposure: private`.
         return "jdbc:postgresql://"
                 + PlatformModel.wireAlias(boot.state.pgServer("deployments"),
                         boot.config.envName())
@@ -4332,10 +4333,10 @@ public class SeedPhases {
 
     /**
      * <b>A RERUN OVER A DEPLOYED EDGE STARTS NO BOOTSTRAP INGRESS — neither its state file nor its
-     * container.</b> The ingress exists for the local-build step of a cold boot, and the edge's seed
-     * deploy retires it; on a rerun past that point the deployer's edge holds the public door, and a
-     * second one would bind 80/443 against it. The edge's seed deploy has moved to the middle of
-     * the boot, so a rerun that finds it live is the common rerun, not the rare one.
+     * container.</b> The ingress exists for the local-build step of a bootstrap, and the edge's
+     * seed deploy retires it; on a rerun past that point the deployer's edge holds the public door,
+     * and a second one would bind 80/443 against it. The edge's seed deploy has moved to the middle
+     * of the boot, so a rerun that finds it live is the common rerun, not the rare one.
      */
     private void standAsideForADeployedEdge(PhaseContext ctx) {
         if (!boot.config.bootstrapIngress()) {
@@ -4374,7 +4375,7 @@ public class SeedPhases {
     /**
      * <b>PORT 443 GOES TO THE SEED EDGE, before the seed stack starts it.</b>
      * <p>
-     * The cold boot pushes every image to {@code registry.qits.<domain>} and nothing else, and only
+     * The bootstrap pushes every image to {@code registry.qits.<domain>} and nothing else, and only
      * once that name serves its real certificate ({@code registry-ready}). The name resolves to
      * this host, so it has to arrive at an edge — and before the edge's seed deploy the only edge
      * is the seed one. A bootstrap ingress in {@code PUBLIC_TLS} mode holds 443
@@ -4509,13 +4510,13 @@ public class SeedPhases {
      * <b>A self-signed certificate for the domain, so the edge can start at all.</b>
      * <p>
      * The edge's keystore names two files on the qits-edge-letsencrypt volume, and a keystore whose
-     * files are missing fails startup — so on a cold boot the volume has to hold something before
-     * compose starts the edge with that configuration. This writes it. It is a placeholder in the
-     * only sense that matters: browsers reject it, and the real PEMs land in the same two filenames
-     * later in this same run: the deployed edge orders them itself over DNS-01 once it is up, and the
-     * TLS registry reloads. It is also what the edge keeps when that order does not go
-     * through, which is why the placeholder is still written on every path rather than only on the
-     * paths that end without a certificate.
+     * files are missing fails startup — so on a bootstrap from nothing the volume has to hold
+     * something before compose starts the edge with that configuration. This writes it. It is a
+     * placeholder in the only sense that matters: browsers reject it, and the real PEMs land in the
+     * same two filenames later in this same run: the deployed edge orders them itself over DNS-01
+     * once it is up, and the TLS registry reloads. It is also what the edge keeps when that order
+     * does not go through, which is why the placeholder is still written on every path rather than
+     * only on the paths that end without a certificate.
      * <p>
      * <b>Skipped whenever a certificate is already there</b>, and that check is not an optimisation:
      * overwriting would replace a REAL certificate with a self-signed one, on a running public

@@ -242,7 +242,7 @@ class StackFileTest {
                 .doesNotContain("THE BUS, and last in this file");
     }
 
-    /** Everything named, which is a cold boot, is the file itself rather than a copy of it. */
+    /** Everything named, a bootstrap from nothing, is the file itself and not a copy of it. */
     @Test
     void keepingEveryServiceChangesNothingThatMatters() {
         String stack = stack();

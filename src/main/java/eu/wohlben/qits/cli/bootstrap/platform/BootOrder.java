@@ -83,7 +83,7 @@ import java.util.stream.Collectors;
  *   <li><b>qits-bootstrap-javalib</b> (qits-3) publishes {@code qits-bootstrap-graph}, the
  *       manifest readers and project graph qits-maintenance-service pins and this CLI links.
  *   <li><b>Gone, and why:</b> qits-ci-runner-daemon (2026-09-30, qits-588, to 2026-10-23,
- *       qits-1547) built the runner that executed every run of a cold boot until CI runs became
+ *       qits-1547) built the runner that executed every run of a bootstrap until CI runs became
  *       leases on a qits-system target; qits-workspaces-runner-daemon (2026-10-05, qits-626) was a
  *       release publisher whose image the retired {@code workspaces-runner-localhost} phase started
  *       and whose {@code qits-workspaces-runner-protocol} jar a qits-workspaces release from before
@@ -232,7 +232,7 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
     /**
      * Whether another node pins one of this node's maven, npm, docker or Go coordinates at a
      * release. Go since qits-3155: the Go githost's release build resolves qits-integrations-golib
-     * and qits-eventstream-golib from the store, so a cold boot replays them first.
+     * and qits-eventstream-golib from the store, so a bootstrap replays them first.
      */
     private static boolean pinnedAtARelease(String node, ProjectGraph graph, ProjectSource source) {
         Set<Coordinate> published = new HashSet<>();

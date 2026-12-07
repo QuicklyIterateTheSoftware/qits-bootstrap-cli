@@ -29,10 +29,10 @@ import java.util.regex.Pattern;
  * <b>THE PER-PROJECT DEBT THIS KNOB CARRIED IS RETIRED.</b> It used to hold one name per project,
  * {@code <app>.<project>.<domain>}, because the edge derived no wildcard that could reach a
  * project label and the two generated files are written before qits-projects has answered anything
- * — so a list read from the platform would have been empty on every cold boot and one boot stale on
- * every warm one. The cost was a platform where <b>a project created later was not on the
- * certificate until somebody added its name here and the edge re-ordered</b>, and until then its
- * hosts served TLS a browser refuses. That is over: the edge derives the per-project
+ * — so a list read from the platform would have been empty on every bootstrap from nothing and one
+ * boot stale on every rerun. The cost was a platform where <b>a project created later was not on
+ * the certificate until somebody added its name here and the edge re-ordered</b>, and until then
+ * its hosts served TLS a browser refuses. That is over: the edge derives the per-project
  * wildcards LIVE from qits-projects' ProjectCreated events, so a project reaches the certificate at
  * the edge's next order — which its own creation event triggers. No bootstrap step, no restart, and
  * nothing to write here. The knob remains for names outside the derived shapes, and it is empty on

@@ -48,7 +48,7 @@ import java.util.Set;
  *       train pushes to, the same self-referential class as the deployer.
  *   <li><b>qits-docs after qits-artifacts, because it reads from it.</b> It used to be forced:
  *       qits-configuration rendered its {@code QITS_DOCS_ARTIFACTS_URL} from the target's recorded
- *       plane and refused the deployment before qits-artifacts had one (the wohlben.eu cold boot of
+ *       plane and refused the deployment before qits-artifacts had one (the wohlben.eu bootstrap of
  *       2026-09-10). That store is retired, so the order is now the general rule — an application
  *       that addresses another deploys after it. After qits-githost, and before qits-containers.
  *   <li><b>qits-containers before qits-ci, forced.</b> ci runs every pipeline step as a container

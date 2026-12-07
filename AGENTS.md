@@ -2,7 +2,7 @@
 
 ## What this repository is
 
-The qits platform's cold bootstrap, as a Quarkus command-mode CLI. It runs as a container on
+The qits platform's bootstrap, as a Quarkus command-mode CLI. It runs as a container on
 `qits-net` and `qits-private` (qits-2811) with the host's docker socket mounted, shells docker and git, calls the platform's HTTP
 APIs, and shows a live two-region terminal display of what it is doing. Started on the host it puts
 itself in that container: same program, image built from this checkout, exit code relayed. **Every
@@ -11,11 +11,31 @@ docker call goes through qits-containers-driver** (qits-2212): the argv comes fr
 git included, runs through its `ContainerProcess.stream` — the same library the platform's own
 docker callers use, so a docker behaviour fix lands once.
 
+## What a bootstrap build may fetch
+
+A bootstrap first builds everything locally, so that the first services can start. Then it
+hands every repository to the platform's own CI/CD, which builds and deploys all of it again.
+That second build proves the bootstrap.
+
+The local build fetches external dependencies from the internet: base images from Docker Hub,
+quay.io and registry.access.redhat.com, jars from Maven Central, npm packages from
+registry.npmjs.org, Go modules from proxy.golang.org, and the musl and zlib tarballs from their
+upstream addresses. It does not have to work offline.
+
+What a seed build may not use is the platform's own servers: qits-artifacts, qits-mirror and the
+git host. They do not exist yet. So the platform's own artifacts (jars, `@qits` npm packages, Go
+modules, golden masters, pacts, platform-built base images) come from the `qits-maven-seed`,
+`qits-npm-seed` and `qits-oci-seed` volumes, built from the checkouts' release tags. Where this
+repository says a seed build dials "no server", it means no server of the platform's.
+
+After the bootstrap, every build runs in the platform's CI/CD and fetches external dependencies
+through the platform's mirror.
+
 ## Read this first
 
-**This CLI is the bootstrap. There is no second implementation to fall back to.** It has done
-proven cold and warm bootstraps of the real platform, and `qits-local-up.sh` in the wrapper
-repository (qits-qits) is now a shim that compiles this CLI and runs it. The 1298-line shell port
+**This CLI is the bootstrap. There is no second implementation to fall back to.** It has
+bootstrapped the real platform, from nothing and over a running one, and `qits-local-up.sh` in
+the wrapper repository (qits-qits) is now a shim that compiles this CLI and runs it. The 1298-line shell port
 it replaced is in that repository's git history (`git log -- qits-local-up.sh`).
 
 That changes what care means here:
@@ -89,7 +109,7 @@ forced. Add to that list rather than deviating quietly.
   re-announcing into nothing.
 - **After `edge-ready`, the bearer-only APIs go through the edge, latched** (qits-1430, epic
   qits-428). `EdgeAddresses` (`Boot.addresses`) is the one resolver: qits-ci, qits-projects, the idp
-  and qits-artifacts are dialled at their aliases during the cold boot and at
+  and qits-artifacts are dialled at their aliases during the bootstrap and at
   `https://<label>.qits.<domain>` once `edge-ready` has proved that name, never back — but only a
   label whose application is PUBLIC moves (`PlatformModel.publicLabel`, qits-2811): today all four
   are `exposure: private`, so they stay on their aliases over `qits-private` for the whole run, and
@@ -97,7 +117,8 @@ forced. Add to that list rather than deviating quietly.
   stays on its alias (its name is projected only after its own self-update), and so do qits-system's
   forwarded-identity doors and git pushes. A new routed client is built with `addresses.route(...)`;
   no phase picks an address for itself. The seed pullers' `config.json` names
-  `registry.qits.<domain>` and `mirror.qits.<domain>`. The bullet below describes the cold-boot half.
+  `registry.qits.<domain>` and `mirror.qits.<domain>`. The bullet below describes the half
+  before `edge-ready`.
 - **Every address this CLI dials is a wire alias, and there is no second set.** The run joins
   `qits-net` and `qits-private` in its second phase (the `network` phase ensures `qits-private`
   with the deployer's own argv; every seed twin of a private application is on both networks, so
@@ -221,8 +242,8 @@ forced. Add to that list rather than deviating quietly.
   `|| true` reads an empty credential, and a file repository asks for none.
 - **Everything a seed service's poms pin is PRODUCED into that volume before its image, and the
   image's preflight proves it** (qits-889). `-DskipTests` resolves test scope, so that is more than
-  the libraries: `seed-golden-masters` and `seed-pacts` (before `maven-seed`, no server, no
-  network) pack every golden-masters and pact coordinate the seed builds pin from the PUBLISHING
+  the libraries: `seed-golden-masters` and `seed-pacts` (before `maven-seed`; no platform
+  server, and only the deploy plugin from Maven Central) pack every golden-masters and pact coordinate the seed builds pin from the PUBLISHING
   repository's release — the provider's for golden masters, the consumer's for pacts, because the
   platform publishes a contract under that repository's `$QITS_VERSION`, its release tag — by
   `git archive` of the tag, or of its `release(<version>):` commit where the tag is gone (four pact
@@ -311,7 +332,7 @@ forced. Add to that list rather than deviating quietly.
   cutover removed its container, while a SERVICE's task is restarted within seconds. So a rerun
   leaves a deployer-managed application out of the FILE (a stack deploy takes no service list) and
   removes any seed service of it outright.
-- **A cold boot is FOUR STEPS, in the owner's order, and `BootstrapPlan` is built around them.**
+- **A bootstrap is FOUR STEPS, in the owner's order, and `BootstrapPlan` is built around them.**
   (1) Build locally everything the platform needs, out of the `qits-maven-seed`, `qits-npm-seed`
   and `qits-oci-seed` volumes and upstream sources only, with the temporary bootstrap ingress
   serving the progress page the whole time. (2) Bring the platform up as it
@@ -374,7 +395,7 @@ forced. Add to that list rather than deviating quietly.
   (qits-3256, qits-3273). **Both edge variants' forward rows are written on every boot**,
   `QITS_EDGE_PRIVATE_DNS_FORWARD_TO=off` and `QITS_EDGE_OVERLAY_DNS_FORWARD_TO=off`: each variant
   inherits its key and the deployer refuses a variant whose key has no row; `off` keeps the edges
-  answering DNS, as the live platform does. The cutover values name qits-dns, which a cold boot
+  answering DNS, as the live platform does. The cutover values name qits-dns, which a bootstrap
   deploys after the edges, so the bootstrap does not write them yet. **Its place is the
   whole ordering argument**: after `environment`, which proves the seed deployer answers writes,
   and immediately before the first `seed-deploy-*`, because every deployment reads the rows — the
@@ -469,8 +490,8 @@ forced. Add to that list rather than deviating quietly.
 - **`unwrap` keeps the retired platform's patterns forever.** Cleaning a pre-merge-back machine is
   in scope, so the qits-cd labels and the pre-rename name prefixes stay beside the current ones.
   Adding a pattern is how this changes; removing one is not.
-- **A volume is data, config or CACHE, and the three sweeps differ.** `--with-data-volumes` is a
-  cold boot of this platform's state, so it takes `qits-*-data`, `qits-maven-seed` (the run's
+- **A volume is data, config or CACHE, and the three sweeps differ.** `--with-data-volumes` starts
+  this platform's state from nothing, so it takes `qits-*-data`, `qits-maven-seed` (the run's
   file repository of seed-built qits jars and the musl tarballs), `qits-npm-seed` (the `@qits`
   tarballs and seed client bundles) and `qits-oci-seed` (the platform-built bases as OCI layouts)
   and keeps

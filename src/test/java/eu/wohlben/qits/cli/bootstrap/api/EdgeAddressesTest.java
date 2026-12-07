@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The resolver every bearer call is dialled through: the alias during a cold boot, the public name
+ * The resolver every bearer call is dialled through: the alias during a bootstrap, the public name
  * once the edge is ready, and never back.
  */
 class EdgeAddressesTest {

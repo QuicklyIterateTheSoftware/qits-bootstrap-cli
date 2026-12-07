@@ -142,7 +142,7 @@ class DeploymentSettingsGuardTest {
      * <b>Both edge variants' DNS forward rows are written, and both say {@code off}</b>
      * (qits-3256). Each variant inherits its own key from qits-edge and the deployer refuses a
      * variant whose key has no row, so the rows are owed on every boot, ACME or not, token or not.
-     * {@code off} is the platform today: the edges answer DNS themselves. A cold boot cannot write
+     * {@code off} is the platform today: the edges answer DNS themselves. A bootstrap cannot write
      * the qits-dns targets while qits-dns is deployed after the edges.
      */
     @Test

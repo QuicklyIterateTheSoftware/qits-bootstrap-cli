@@ -323,7 +323,7 @@ public class Boot {
      * <b>The registry name the HOST's daemon pushes and pulls through, and there is one:
      * {@code registry.qits.<domain>}</b> — the name every puller of the platform uses, and the
      * name the docker credential a push writes is for. There is no loopback vhost any more (owner
-     * ruling 2026-11-05): a cold boot WAITS until the edge serves this name over a certificate the
+     * ruling 2026-11-05): a bootstrap WAITS until the edge serves this name over a certificate the
      * JVM trusts — {@code registry-ready}, see {@link #registryCertificateProven()} — and pushes
      * nothing before that. The seed deploys that pull these images dial the same name, so they
      * never needed anything earlier.
@@ -499,11 +499,11 @@ public class Boot {
      * <p>
      * <b>Null is the honest answer three times over, and none of them weakens a gated store.</b>
      * The gate is off, so nothing is being asked for; no bootstrap pair is recorded yet, which on a
-     * cold boot is every phase before {@code idp-bootstrap-client}; or the idp is not up yet, which
-     * is every phase before {@code seed-idp}. No phase before {@code seed-idp} reads the store at
-     * all since qits-889 — there is none to read until the seed stack is up — so the last two are
-     * the answer for a caller that asks too early, and a gated store answers its uncredentialed
-     * read with a 401, loudly, rather than quietly serving it.
+     * bootstrap from nothing is every phase before {@code idp-bootstrap-client}; or the idp is not
+     * up yet, which is every phase before {@code seed-idp}. No phase before {@code seed-idp} reads
+     * the store at all since qits-889 — there is none to read until the seed stack is up — so the
+     * last two are the answer for a caller that asks too early, and a gated store answers its
+     * uncredentialed read with a 401, loudly, rather than quietly serving it.
      * <p>
      * <b>Cached to its expiry</b>, because this is called per probe and a release replay probes
      * every few seconds for the length of a native build: minting a token per poll would be

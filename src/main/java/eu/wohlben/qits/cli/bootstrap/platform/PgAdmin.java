@@ -27,7 +27,7 @@ import java.util.regex.Pattern;
  * <b>Plain JDBC, no Quarkus wiring.</b> There is no datasource and no injected {@code DataSource}
  * — a handful of idempotent statements run once per bootstrap does not need a pool, and a
  * configured datasource would make this CLI refuse to start whenever postgres is down, which is
- * every cold boot until this phase runs.
+ * every bootstrap from nothing until this phase runs.
  * <p>
  * <b>Autocommit, which is not a default this class may lose.</b> {@code CREATE DATABASE} cannot
  * run inside a transaction block, so the connections here stay on JDBC's own autocommit.
@@ -64,8 +64,8 @@ public final class PgAdmin {
     /**
      * Waits until postgres answers a query, saying what the last attempt saw.
      * <p>
-     * A cold boot's first start is an initdb, so the first several polls are refused connections
-     * rather than errors — which is exactly what the display shows.
+     * On a bootstrap from nothing the first start is an initdb, so the first several polls are
+     * refused connections rather than errors — which is exactly what the display shows.
      */
     public static void awaitReady(String jdbcUrl, String user, String password, Duration timeout,
                                   PhaseContext ctx) throws Exception {
@@ -238,10 +238,10 @@ public final class PgAdmin {
      * says a secret once, at the call that issued it, so a row is the only place a working one can
      * be read back from at all.
      * <p>
-     * <b>Empty when there is nothing to ask</b>, and a cold boot is exactly that: qits-deployments'
-     * Flyway has not run, so there is no database, no table and no column. A connection that fails,
-     * a table that is not there and a table with no rows all mean "nothing recorded", which is one
-     * answer and is answered one way.
+     * <b>Empty when there is nothing to ask</b>, and a bootstrap from nothing is exactly that:
+     * qits-deployments' Flyway has not run, so there is no database, no table and no column. A
+     * connection that fails, a table that is not there and a table with no rows all mean "nothing
+     * recorded", which is one answer and is answered one way.
      * <p>
      * The same belt as everywhere in this class: a row that is not an application name, a client id
      * and a plausible secret never steers what a container is started with.
@@ -308,9 +308,9 @@ public final class PgAdmin {
      * <b>It never creates the table, and that is not a convenience it is missing.</b> The table
      * belongs to qits-deployments' Flyway lineage — {@code V1} owns it — and a table this program
      * created would be one Flyway did not, so the deployer's next migration would fail against a
-     * relation that already exists. A cold boot simply has no registry yet: this answers
-     * {@code false}, the caller says so, and the next run records the row once the deployer has
-     * migrated. The credential is not lost by that — the create/409/rotate arm re-issues one.
+     * relation that already exists. A bootstrap from nothing simply has no registry yet: this
+     * answers {@code false}, the caller says so, and the next run records the row once the deployer
+     * has migrated. The credential is not lost by that — the create/409/rotate arm re-issues one.
      * <p>
      * The upsert's conflict target is the registry's own unique key,
      * {@code (application_name, environment_name, resource_name)}.
@@ -324,7 +324,7 @@ public final class PgAdmin {
      * caller passes {@code boot.config.envName()} for every application, whatever plane it is on.
      *
      * @return whether the row is there now. False rather than a throw for the absent table, because
-     *         a missing registry is a stage of a cold boot and not a failure of one
+     *         a missing registry is a stage of a bootstrap and not a failure of one
      */
     public static boolean recordIdpClient(String jdbcUrl, String user, String password,
                                           String applicationName, String environmentName,

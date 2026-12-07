@@ -56,7 +56,7 @@ import java.util.function.Supplier;
  * there to remove, and a volumes-kept run counts what stands rather than what it expected.
  * <p>
  * <b>{@code --with-data-volumes} is the middle answer, and it exists for the re-bootstrap.</b>
- * Moving a service onto another database is a cold boot of that service's data and nothing else,
+ * Moving a service onto another database starts that service's data, and only that, from nothing,
  * so the data volumes go. There is no config volume to keep any more: {@code qits-deployments-config},
  * {@code qits-containers-config} and {@code qits-system-config} held only the seed pullers' docker
  * {@code config.json}, and each of those three services now writes its own under

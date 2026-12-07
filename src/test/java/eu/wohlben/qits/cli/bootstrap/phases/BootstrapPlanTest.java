@@ -82,7 +82,7 @@ class BootstrapPlanTest {
     }
 
     @Test
-    void aColdBootHasEveryPhaseAndEachOneOnlyOnce() {
+    void aBootstrapFromNothingHasEveryPhaseAndEachOneOnlyOnce() {
         List<Phase> phases = plan(Map.of());
 
         assertThat(ids(phases)).doesNotHaveDuplicates();
@@ -712,7 +712,8 @@ class BootstrapPlanTest {
     /**
      * The register token is minted at the first point the idp answers, and on every path. The row
      * it writes is in postgres, so it outlives the redeploys that follow — there is nothing to be
-     * gained by waiting for them, and a warm rerun deserves the same first account as a cold boot.
+     * gained by waiting for them, and a warm rerun deserves the same first account as a bootstrap
+     * from nothing.
      */
     @Test
     void theRegisterTokenIsMintedAsSoonAsTheIdpAnswers() {

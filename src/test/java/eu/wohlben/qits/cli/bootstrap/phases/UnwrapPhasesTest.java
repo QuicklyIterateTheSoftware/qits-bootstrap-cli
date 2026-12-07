@@ -52,7 +52,7 @@ class UnwrapPhasesTest {
         assertThat(UnwrapPhases.isData("qits-deployments-config")).isTrue();
         assertThat(UnwrapPhases.isData("qits-containers-config")).isTrue();
         assertThat(UnwrapPhases.isData("qits-system-config")).isTrue();
-        // The edge's certificate still stays: a re-bootstrap is a cold boot of the DATABASES; a
+        // The edge's certificate still stays: a re-bootstrap starts the DATABASES from nothing; a
         // Let's Encrypt certificate is neither data nor config but it is rate-limited to re-issue,
         // and the "matches neither list" rule is what keeps it. --with-volumes still takes it.
         assertThat(UnwrapPhases.isData("qits-edge-letsencrypt")).isFalse();

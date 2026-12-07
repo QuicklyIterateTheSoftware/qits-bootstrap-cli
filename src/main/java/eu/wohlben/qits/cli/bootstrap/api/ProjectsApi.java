@@ -17,7 +17,7 @@ import java.util.function.Supplier;
  * to the deployer's and ci's own authorized APIs. Owner ruling 2026-10-18: no forwarded
  * {@code X-Qits-User}/{@code X-Qits-Roles} pair beside it, and no pair as a fallback when there is
  * no bearer to present — the call fails closed instead. Because it carries nothing the edge strips,
- * it goes where every other bearer call goes: the service's alias during a cold boot, and
+ * it goes where every other bearer call goes: the service's alias during a bootstrap, and
  * {@code https://projects.qits.<domain>} once the edge is ready ({@link EdgeAddresses}).
  */
 public class ProjectsApi {

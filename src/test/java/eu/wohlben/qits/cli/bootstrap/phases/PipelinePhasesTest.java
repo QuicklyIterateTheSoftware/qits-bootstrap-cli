@@ -1205,7 +1205,8 @@ class PipelinePhasesTest {
         assertThat(PipelinePhases.storageIdIn(new eu.wohlben.qits.cli.bootstrap.api.Http.Response(
                 200, "{\"repositoryId\":\"8b1f0f0e-9a0c-4c3a-9a5b-000000000001\"}")))
                 .isEqualTo("8b1f0f0e-9a0c-4c3a-9a5b-000000000001");
-        // A name nothing holds. The 404 is the ordinary answer of a cold boot, once per repository.
+        // A name nothing holds. The 404 is the ordinary answer of a bootstrap from nothing, once
+        // per repository.
         assertThat(PipelinePhases.storageIdIn(new eu.wohlben.qits.cli.bootstrap.api.Http.Response(
                 404, ""))).isNull();
         // And an answer that is not one is not read as an id: a service that is up and says nothing

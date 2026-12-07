@@ -4,7 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <!-- qits-cli-bootstrap: the platform's cold bootstrap as a Quarkus command-mode CLI.
+    <!-- qits-cli-bootstrap: the platform's bootstrap as a Quarkus command-mode CLI.
          It replaces the wrapper repo's qits-local-up.sh and its 50-minute silences with a
          live-progress terminal UI.
 

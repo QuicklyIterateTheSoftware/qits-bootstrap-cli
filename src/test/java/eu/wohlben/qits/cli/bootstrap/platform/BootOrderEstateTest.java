@@ -242,7 +242,7 @@ class BootOrderEstateTest {
 
     /**
      * A Go module pin meets its producer (qits-3155): the githost's release build downloads both
-     * golibs from the store, so a cold boot replays them before the githost deploys.
+     * golibs from the store, so a bootstrap replays them before the githost deploys.
      */
     @Test
     void theGoLibrariesReplayBeforeTheGoGithost() {
