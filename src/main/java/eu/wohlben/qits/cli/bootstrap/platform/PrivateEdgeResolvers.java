@@ -46,7 +46,8 @@ import java.util.regex.Pattern;
  * The steps, read-only:
  * <ol>
  *   <li>{@code docker network inspect --format {{.Id}} qits-private} — the overlay's id;
- *   <li>{@link #APPLICATIONS} in order — {@code qits-edge-overlay}, then {@code qits-edge-private}:
+ *   <li>{@link #APPLICATIONS} in order — {@code qits-dns}, {@code qits-edge-overlay}, then
+ *       {@code qits-edge-private}:
  *       {@code docker service ls -q --filter label=qits.platform.deployments.app-name=<app>}. An
  *       application with NO service is skipped for the next (the ordinary state of
  *       {@code qits-edge-overlay} before anything deploys it); any other answer — two services, a
@@ -72,13 +73,15 @@ import java.util.regex.Pattern;
 public final class PrivateEdgeResolvers {
 
     /**
-     * The resolver preference, in order (qits-2304): {@code qits-edge-overlay}, the start-first
-     * resolver on {@code qits-private}, ahead of {@code qits-edge-private}, the WireGuard edge,
-     * which leaves a 90–180 s gap on every stop-first redeploy. The same order as
-     * {@code PrivateEdge.APPLICATIONS}, {@code PrivateEdgeResolver.applications()} and
-     * {@code SwarmDeploymentDriver.resolverApplications()}.
+     * The resolver preference, in order: {@code qits-dns} first (qits-3256, qits-3270), the
+     * platform's DNS, which answers every name; then the two edges it replaces (qits-2304) —
+     * {@code qits-edge-overlay}, the start-first resolver on {@code qits-private}, ahead of
+     * {@code qits-edge-private}. The same order as the deployer's
+     * {@code qits.deployments.swarm.private-edge.resolver-applications}. An application with no
+     * service is skipped, so the walk keeps working once qits-3261 retires both edges.
      */
-    public static final List<String> APPLICATIONS = List.of("qits-edge-overlay", "qits-edge-private");
+    public static final List<String> APPLICATIONS =
+            List.of("qits-dns", "qits-edge-overlay", "qits-edge-private");
 
     /** qits-deployments' {@code DeploymentDriver.APP_NAME_LABEL}: every swarm service it deploys carries it. */
     public static final String APP_NAME_LABEL = "qits.platform.deployments.app-name";
@@ -266,7 +269,7 @@ public final class PrivateEdgeResolvers {
         }
         return Lookup.miss("no resolver edge is deployed yet: no swarm service labelled "
                 + APP_NAME_LABEL + "=<application> for any of " + absentFrom
-                + " — it comes up at seed-deploy-edge");
+                + " — qits-dns comes up at seed-deploy-dns");
     }
 
     /** One preference's VIP, or {@code absent} for no service at all — the one skippable answer. */

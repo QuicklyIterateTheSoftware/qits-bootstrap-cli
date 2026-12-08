@@ -2881,8 +2881,8 @@ public class PipelinePhases {
             throw new IllegalStateException(gaveUp.getMessage() + "\n" + forWhat + " need the "
                     + "resolver edge: a container on this host reaches a private application's "
                     + "public name only by resolving through its VIP on " + Boot.PRIVATE_NETWORK
-                    + ", and nothing is started without it. It comes up at seed-deploy-edge — "
-                    + "rerun once it is deployed.");
+                    + ", and nothing is started without it. qits-dns, the first of them, comes "
+                    + "up at seed-deploy-dns — rerun once it is deployed.");
         }
     }
 

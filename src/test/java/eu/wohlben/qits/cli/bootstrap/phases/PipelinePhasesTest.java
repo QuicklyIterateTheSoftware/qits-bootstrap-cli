@@ -2644,7 +2644,7 @@ class PipelinePhasesTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no resolver edge is deployed yet")
                 .hasMessageContaining("qits-edge-overlay")
-                .hasMessageContaining("seed-deploy-edge")
+                .hasMessageContaining("seed-deploy-dns")
                 .hasMessageContaining("The private hosts' probes need the resolver edge");
         assertThat(http.calls).isEmpty();
         assertThat(((ScriptedRunner) boot.runner).lines())

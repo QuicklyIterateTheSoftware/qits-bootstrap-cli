@@ -53,6 +53,8 @@ class PrivateEdgeResolversTest {
                     ScriptedRunner.ok(OVERLAY_ID));
             answers.put("docker network inspect --format {{range .IPAM.Config}}",
                     ScriptedRunner.ok("10.231.0.0/20 "));
+            // No qits-dns unless a test deploys one: the edge tests below are its absent case.
+            services("qits-dns");
             return this;
         }
 
@@ -92,6 +94,38 @@ class PrivateEdgeResolversTest {
         assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("=qits-edge-private"));
     }
 
+    /**
+     * <b>qits-dns comes first</b> (qits-3256, qits-3270), as in the deployer's resolver list, and
+     * neither edge is asked once it answered.
+     */
+    @Test
+    void qitsDnsIsPreferredOverBothEdges() {
+        Daemon daemon = new Daemon().overlay()
+                .services("qits-dns", "svcdns01")
+                .vips("svcdns01", OVERLAY_ID + " 10.231.0.3/20")
+                .services("qits-edge-overlay", OVERLAY_SVC)
+                .vips(OVERLAY_SVC, OVERLAY_ID + " " + VIP + "/20");
+
+        PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
+
+        assertThat(lookup.resolvers().dns()).containsExactly("10.231.0.3", "1.1.1.1", "9.9.9.9");
+        assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("=qits-edge-"));
+    }
+
+    /** <b>After qits-3261 retires both edges</b>, qits-dns alone is the resolver. */
+    @Test
+    void withNoEdgeLeftQitsDnsIsTheResolver() {
+        Daemon daemon = new Daemon().overlay()
+                .services("qits-dns", "svcdns01")
+                .vips("svcdns01", OVERLAY_ID + " 10.231.0.3/20")
+                .services("qits-edge-overlay").services("qits-edge-private");
+
+        PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
+
+        assertThat(lookup.found()).as(lookup.why()).isTrue();
+        assertThat(lookup.resolvers().vip()).isEqualTo("10.231.0.3");
+    }
+
     /** No edge-overlay deployed at all: the WireGuard edge is the resolver. */
     @Test
     void onlyTheEdgePrivateIsThereAndItIsTheResolver() {
@@ -115,8 +149,8 @@ class PrivateEdgeResolversTest {
 
         assertThat(lookup.found()).isFalse();
         assertThat(lookup.value()).isEmpty();
-        assertThat(lookup.why()).contains("qits-edge-overlay").contains("qits-edge-private")
-                .contains("seed-deploy-edge");
+        assertThat(lookup.why()).contains("qits-dns").contains("qits-edge-overlay")
+                .contains("qits-edge-private").contains("seed-deploy-dns");
     }
 
     /** No qits-private on the daemon is a miss too, naming the network. */
@@ -265,7 +299,7 @@ class PrivateEdgeResolversTest {
                 Duration.ofSeconds(5), () -> RESOLV_CONF, () -> now[0], millis -> now[0] += millis))
                 .isInstanceOf(TimeoutException.class)
                 .hasMessageContaining("the resolver edge on qits-private")
-                .hasMessageContaining("seed-deploy-edge");
+                .hasMessageContaining("seed-deploy-dns");
     }
 
     private static final class Silent implements PhaseContext {
