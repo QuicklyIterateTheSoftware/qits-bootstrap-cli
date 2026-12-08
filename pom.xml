@@ -18,7 +18,7 @@
          verify` runs the tests and packages nothing. -->
     <groupId>eu.wohlben.qits</groupId>
     <artifactId>qits-cli-bootstrap</artifactId>
-    <version>2026.1208.145743</version>
+    <version>2026.1208.164648</version>
     <name>qits-cli-bootstrap</name>
 
     <properties>
@@ -62,7 +62,7 @@
         <qits.events-golden-masters.version>2026.1201.102620</qits.events-golden-masters.version>
         <qits.ci-golden-masters.version>2026.1207.230502</qits.ci-golden-masters.version>
         <qits.deployments-golden-masters.version>2026.1208.124713</qits.deployments-golden-masters.version>
-        <qits.idp-golden-masters.version>2026.1202.215958</qits.idp-golden-masters.version>
+        <qits.idp-golden-masters.version>2026.1208.153828</qits.idp-golden-masters.version>
         <qits.githost-golden-masters.version>2026.1208.101250</qits.githost-golden-masters.version>
         <qits.artifacts-golden-masters.version>2026.1207.63116</qits.artifacts-golden-masters.version>
         <!-- qits-system's (qits-1535): the targets doors the target-* phases call. The pinned
