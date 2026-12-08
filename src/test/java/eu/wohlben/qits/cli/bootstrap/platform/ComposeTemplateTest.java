@@ -56,6 +56,8 @@ class ComposeTemplateTest {
         values.put("PG_CONTAINERS_EVENTSTREAM_PASSWORD", "0f0f0f0f0f0f0f0f");
         values.put("PG_SYSTEM_PASSWORD", "5a5a5a5a5a5a5a5a");
         values.put("PG_SYSTEM_EVENTSTREAM_PASSWORD", "a5a5a5a5a5a5a5a5");
+        values.put("PG_WORKSPACES_PASSWORD", "c3c3c3c3c3c3c3c3");
+        values.put("PG_WORKSPACES_EVENTSTREAM_PASSWORD", "3c3c3c3c3c3c3c3c");
         // The idp derives its own issuer from QITS_DOMAIN now (qits-730); IDP_DIAL is still what
         // every consumer dials.
         values.put("IDP_DIAL", "http://" + ENV + "-qits-idp:8080/idp");
@@ -64,6 +66,8 @@ class ComposeTemplateTest {
         values.put("GITHOST_EVENTSTREAM_DATABASE", "qits_githost_goservice_eventstream");
         values.put("GITHOST_VOLUME", "qits-githost-goservice-data");
         values.put("GITHOST_DATA_PATH", "/data");
+        // The Go workspaces service's volume (qits-3354).
+        values.put("WORKSPACES_VOLUME", "qits-workspaces-goservice-data");
         values.put("PUSH_TOKEN", "local-dev");
         values.put("MACHINE_REQUIRED", "true");
         values.put("DOCKER_GID", "988");
@@ -244,8 +248,9 @@ class ComposeTemplateTest {
         // target's credentials with this client.
         byService.put(ENV + "-qits-system", ENV + "-qits-system");
         // qits-workspaces joined on 2026-10-30 (qits-889): its deployments.yml declares
-        // idp:client, and every peer call it makes carries a bearer minted from it.
-        byService.put(ENV + "-qits-workspaces", ENV + "-qits-workspaces");
+        // idp:client, and every peer call it makes carries a bearer minted from it. The Go
+        // service since qits-3354, under its own application.
+        byService.put(ENV + "-qits-workspaces-goservice", ENV + "-qits-workspaces-goservice");
         // qits-githost joined with the Go service (qits-3155), which refuses to start without it.
         byService.put(ENV + "-qits-githost-goservice", ENV + "-qits-githost-goservice");
         byService.forEach((service, client) -> assertThat(serviceBlock(compose, service))
@@ -1112,7 +1117,9 @@ class ComposeTemplateTest {
                 .contains("QITS_CI_GIT_HOST_URL: " + host)
                 .doesNotContain("QITS_CI_CONTAINER_GIT_AUDIENCE")
                 .doesNotContain("QITS_CI_CONTAINER_GIT_URL");
-        assertThat(serviceBlock(compose, ENV + "-qits-workspaces")).doesNotContain("QITS_GITHOST_AUDIENCE");
+        assertThat(serviceBlock(compose, ENV + "-qits-workspaces-goservice"))
+                .contains("QITS_GITHOST_URL: " + host)
+                .doesNotContain("QITS_GITHOST_AUDIENCE");
         assertThat(ComposeTemplate.compose(tokens()))
                 .contains("QITS_PLATFORM_DEPLOYMENTS_GIT_HOST_URL: " + host);
     }
@@ -1431,7 +1438,9 @@ class ComposeTemplateTest {
         // What is left is FILES that no database replaced, plus the postgres those databases are in
         // — which is what proves the sweep took the byte plane and not every volume in the file.
         assertThat(compose).contains("qits-projects-data:")
-                .contains("qits-workspaces-data:")
+                // The Go workspaces service's own (qits-3354); the Java service's is not mounted.
+                .contains("name: qits-workspaces-goservice-data")
+                .doesNotContain("qits-workspaces-data")
                 .contains("qits-stt-data:")
                 .contains("qits-oci-postgresql-data:");
     }
@@ -1745,5 +1754,42 @@ class ComposeTemplateTest {
         String url = "http://" + ENV + "-qits-projects:8080";
         assertThat(serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-ci"))
                 .contains("QITS_CI_PROJECTS_URL: " + url);
+    }
+
+    /**
+     * <b>The workspaces seed service is the Go one</b> (qits-3354): its image, its own two
+     * databases on the private server, its volume, and every peer at its wire alias, because the
+     * names it derives from the domain are the private edge's. No socket, no qits-containers: every
+     * workspace is a qits-system lease. The Java service has no block.
+     */
+    @Test
+    void theWorkspacesSeedServiceIsTheGoService() {
+        String compose = ComposeTemplate.compose(tokens());
+        String workspaces = serviceBlock(compose, ENV + "-qits-workspaces-goservice");
+
+        assertThat(workspaces).contains("image: qits/workspaces-goservice:latest")
+                .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://"
+                        + "prod-qits-oci-postgresql-private:5432/qits_workspaces_goservice")
+                .contains("QITS_RESOURCE_DB_USERNAME: qits_workspaces_goservice")
+                .contains("QITS_RESOURCE_DB_PASSWORD: \"c3c3c3c3c3c3c3c3\"")
+                .contains("QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://"
+                        + "prod-qits-oci-postgresql-private:5432/qits_workspaces_goservice_eventstream")
+                .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_workspaces_goservice_eventstream")
+                .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"3c3c3c3c3c3c3c3c\"")
+                .contains("QITS_SYSTEM_URL: http://prod-qits-system:8080")
+                .contains("QITS_PROJECTS_URL: http://prod-qits-projects:8080")
+                .contains("QITS_GITHOST_URL: http://prod-qits-githost-goservice:8080")
+                .contains("QITS_CI_URL: http://prod-qits-ci:8080")
+                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
+                .contains("QITS_ENVIRONMENT: prod")
+                .contains("- qits-workspaces-goservice-data:/data")
+                .contains("networks: [qits-net, qits-private]")
+                .doesNotContain("QITS_CONTAINERS_URL")
+                .doesNotContain("docker.sock")
+                .doesNotContain("QITS_WORKSPACES_DAEMON_HOST:");
+        assertThat(compose).doesNotContain("qits/workspaces:latest")
+                .doesNotContain("  " + ENV + "-qits-workspaces:\n")
+                .doesNotContain("qits_workspaces\n")
+                .doesNotContain("/qits_workspaces_eventstream");
     }
 }

@@ -137,7 +137,8 @@ public class RunState {
     public String pgSystemEventstreamPassword;
     /**
      * qits-workspaces' pair, in the seed since qits-889: a domain store and the eventstream
-     * outbox, two Flyway lineages.
+     * outbox, two Flyway lineages. Since qits-3354 the Go service's
+     * ({@code qits_workspaces_goservice} and its eventstream); the recorded keys kept their names.
      */
     public String pgWorkspacesPassword;
     public String pgWorkspacesEventstreamPassword;

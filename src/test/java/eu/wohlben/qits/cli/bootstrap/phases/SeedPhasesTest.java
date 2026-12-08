@@ -1312,13 +1312,15 @@ class SeedPhasesTest {
 
     /**
      * Only the seed images that are Maven builds are checked: the database image is a FROM line,
-     * and the git host, the gateway and qits-dns Go builds (qits-3155, qits-3284, qits-3256).
+     * and the git host, the workspaces service, the gateway and qits-dns Go builds (qits-3155,
+     * qits-3354, qits-3284, qits-3256).
      */
     @Test
     void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
         assertThat(SeedPhases.mavenSeedImages()).containsExactlyElementsOf(
                 PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
                         .filter(name -> !name.equals(PlatformModel.GITHOST))
+                        .filter(name -> !name.equals(PlatformModel.WORKSPACES))
                         .filter(name -> !name.equals("gateway"))
                         .filter(name -> !name.equals("dns")).toList());
     }
@@ -2010,7 +2012,8 @@ class SeedPhasesTest {
     @Test
     void aBootstrapFromNothingPlacesPrivateApplicationsOnThePrivateServer() {
         for (String app : List.of("deployments", "idp", "ci", "events", "artifacts", "mirror",
-                PlatformModel.GITHOST, "projects", "containers", "system", "workspaces")) {
+                PlatformModel.GITHOST, "projects", "containers", "system",
+                PlatformModel.WORKSPACES)) {
             assertThat(SeedPhases.pgPlacement(app, false, false)).as(app)
                     .isEqualTo(PlatformModel.PRIVATE_POSTGRES);
         }
@@ -2163,6 +2166,12 @@ class SeedPhasesTest {
                 + "></properties></project>";
     }
 
+    /** The Go workspaces service's pin file, as its internal/config/lifecycle.go spells it. */
+    private static String goPin(String version) {
+        return "package config\n\n// WorkspaceImageVersion is the workspace image a lease runs.\n"
+                + "const WorkspaceImageVersion = \"" + version + "\"\n";
+    }
+
     /** A checkout that answers the release files the closure reads, and nothing else. */
     private static SeedPhases.ReleaseFiles releases(Map<String, String> files) {
         return (repository, version, path) -> files.get(repository + "@" + version + ":" + path);
@@ -2177,7 +2186,7 @@ class SeedPhasesTest {
     @Test
     void theWorkspaceImagesAreClosedOverTheirBases() {
         Map<String, String> poms = Map.of(
-                "workspaces", pom(SeedPhases.WORKSPACE_IMAGE_PIN, "10"),
+                PlatformModel.WORKSPACES, goPin("10"),
                 "projects", pom(SeedPhases.WORKSPACE_IMAGE_PIN, "10")
                         .replace("</properties>", "<" + SeedPhases.AGENT_IMAGE_PIN + ">20</"
                                 + SeedPhases.AGENT_IMAGE_PIN + "></properties>"),
@@ -2212,17 +2221,79 @@ class SeedPhasesTest {
         assertThat(SeedPhases.workspaceImages(Map.of("system", "<project/>"),
                 releases(Map.of())).workspaces()).isEmpty();
         assertThatThrownBy(() -> SeedPhases.workspaceImages(
-                Map.of("workspaces", pom(SeedPhases.WORKSPACE_IMAGE_PIN, "10")),
+                Map.of(PlatformModel.WORKSPACES, goPin("10")),
                 releases(Map.of())))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("qits-workspace-daemon 10")
                 .hasMessageContaining("git fetch --tags");
         assertThatThrownBy(() -> SeedPhases.workspaceImages(
-                Map.of("workspaces", pom(SeedPhases.WORKSPACE_IMAGE_PIN, "10")),
+                Map.of(PlatformModel.WORKSPACES, goPin("10")),
                 releases(Map.of("workspace-daemon@10:docker/Dockerfile",
                         "ARG WORKSPACE_BASE=${BASE}\n"))))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("names no versioned base");
+    }
+
+    /**
+     * <b>The Go workspaces service pins the workspace image in Go</b> (qits-3354), in the constant
+     * its lifecycle config starts leases with. A pom-style pin under its name means nothing; a Go
+     * file without the constant stops the boot rather than build a guess. Read from the estate's own
+     * consumers list, so the Go service is one of them.
+     */
+    @Test
+    void theGoWorkspacesServicePinsTheWorkspaceImageInGo() {
+        assertThat(SeedPhases.WORKSPACE_IMAGE_CONSUMERS)
+                .containsExactly(PlatformModel.WORKSPACES, "projects", "system");
+        assertThat(SeedPhases.workspaceImagePin(PlatformModel.WORKSPACES,
+                "package config\n\nconst WorkspaceImageVersion = \"2026.1206.233553\"\n"))
+                .isEqualTo("2026.1206.233553");
+        assertThat(SeedPhases.workspaceImagePin(PlatformModel.WORKSPACES, null)).isNull();
+        assertThat(SeedPhases.workspaceImagePin("projects",
+                pom(SeedPhases.WORKSPACE_IMAGE_PIN, "7"))).isEqualTo("7");
+        assertThat(SeedPhases.workspaceImagePin("projects", "<project/>")).isNull();
+        assertThatThrownBy(() -> SeedPhases.workspaceImagePin(PlatformModel.WORKSPACES,
+                pom(SeedPhases.WORKSPACE_IMAGE_PIN, "7")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("qits-workspaces-goservice")
+                .hasMessageContaining(SeedPhases.GO_WORKSPACE_IMAGE_FILE);
+    }
+
+    /**
+     * The real file the boot reads, at the checkout the estate fixture was taken from: the shape
+     * {@link SeedPhases#workspaceImagePin} parses is the one the Go service ships.
+     */
+    @Test
+    void theGoWorkspacesServicesLifecycleFileCarriesThePin() throws Exception {
+        java.nio.file.Path file = java.nio.file.Path.of(
+                "src/test/resources/go-pins/qits-workspaces-goservice.lifecycle.go.fixture");
+        assertThat(SeedPhases.workspaceImagePin(PlatformModel.WORKSPACES,
+                java.nio.file.Files.readString(file))).matches("[0-9]{4}\\.[0-9]+\\.[0-9]+");
+    }
+
+    /**
+     * <b>The Go workspaces service's seed storage is what its deployments.yml declares</b>
+     * (qits-3354), read with the deployer's rules: the deployer hands its successor the same two
+     * databases and the same volume, so a cutover finds the data the seed wrote. The application
+     * is the model's.
+     */
+    @Test
+    void theGoWorkspacesServicesSeedStorageIsWhatItDeclares() throws Exception {
+        eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration declared =
+                eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration.parse(
+                        java.nio.file.Files.readString(java.nio.file.Path.of(
+                                "src/test/resources/estate/qits-workspaces-goservice/files/"
+                                        + ".config/qits/deployments.yml.fixture")),
+                        PlatformModel.repo(PlatformModel.WORKSPACES));
+        assertThat(declared.application())
+                .isEqualTo(PlatformModel.application(PlatformModel.WORKSPACES));
+        assertThat(declared.database()).isEqualTo(SeedPhases.WORKSPACES_DATABASE);
+        assertThat(declared.eventstreamDatabase())
+                .isEqualTo(SeedPhases.WORKSPACES_EVENTSTREAM_DATABASE);
+        assertThat(declared.volume()).isEqualTo(SeedPhases.WORKSPACES_VOLUME);
+        assertThat(declared.dataPath()).isEqualTo("/data");
+        assertThat(SeedPhases.SEED_DATABASES).contains(SeedPhases.WORKSPACES_DATABASE,
+                SeedPhases.WORKSPACES_EVENTSTREAM_DATABASE)
+                .doesNotContain("qits_workspaces", "qits_workspaces_eventstream");
     }
 
     /** A base's layout directory is named after its image, one per version. */

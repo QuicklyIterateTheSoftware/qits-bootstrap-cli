@@ -70,7 +70,7 @@ class BootOrderEstateTest {
     @Test
     void theDeploysAreTheRepositoriesThatDeclareADeployment() {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
-                "observability", "idp", "stt", "projects", "workspaces", "events", "mirror",
+                "observability", "idp", "stt", "projects", "workspaces-goservice", "events", "mirror",
                 "artifacts", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
                 "system", "edge", "deployments", "certificates", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
@@ -102,6 +102,8 @@ class BootOrderEstateTest {
                 "registries", "userflows", "coding-agents", "runner", "ci-daemon", "oci",
                 // The Go githost's go.mod pins both at a release (qits-3155).
                 "integrations-golib", "eventstream-golib",
+                // The Go workspaces service's go.mod pins it at a release (qits-3354).
+                "system-golib",
                 // qits-agents-service pins its protocol jar at a release (qits-3320).
                 "agents-daemon");
         assertThat(order.replays())
@@ -140,7 +142,7 @@ class BootOrderEstateTest {
             pair("maintenance", "deployments"), pair("system", "deployments"),
             pair("orchestrator", "edge"), pair("maintenance", "edge"), pair("system", "edge"),
             // idp second: every later application's tokens are minted by it (the RUNTIME edges)
-            pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces"),
+            pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces-goservice"),
             pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts"),
             pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
@@ -253,5 +255,19 @@ class BootOrderEstateTest {
         assertThat(order.replays()).contains("integrations-golib", "eventstream-golib");
         assertThat(order.deploys()).contains(PlatformModel.GITHOST)
                 .doesNotContain("integrations-golib", "eventstream-golib");
+    }
+
+    /**
+     * The Go workspaces service (qits-3354) deploys, and the Java one is no part of the estate:
+     * its release build downloads qits-system-golib beside the other two, so a bootstrap replays
+     * that one too.
+     */
+    @Test
+    void theGoWorkspacesServiceDeploysAndItsLibrariesReplay() {
+        assertThat(order.deploys()).contains(PlatformModel.WORKSPACES)
+                .doesNotContain("workspaces", "workspaces-service");
+        assertThat(order.pushes()).doesNotContain("workspaces", "workspaces-service");
+        assertThat(order.replays()).contains("system-golib", "integrations-golib",
+                "eventstream-golib");
     }
 }

@@ -191,17 +191,20 @@ public final class ComposeTemplate {
               qits-oci-postgresql-private-data:
                 name: qits-oci-postgresql-private-data
               # Each one holds FILES that no database replaced: qits-projects' git mirrors and the
-              # credentials beside them, qits-workspaces' per-repository trees, qits-stt's models.
-              # qits-githost's repositories joined them with the Go service (qits-3155).
+              # credentials beside them, the workspaces service's transcripts and git mirrors,
+              # qits-stt's models. qits-githost's repositories joined them with the Go service
+              # (qits-3155).
               #
-              # qits-projects' and qits-workspaces' are ALSO mounted by seed services below, and each
-              # is the same volume the deployed container gets: the seed clones mirrors into it,
-              # and a cutover that handed its successor an empty one would clone them all again.
-              # qits-stt's is mounted by a deployed container alone.
+              # qits-projects' and the workspaces service's are ALSO mounted by seed services below,
+              # and each is the same volume the deployed container gets: the seed clones mirrors
+              # into it, and a cutover that handed its successor an empty one would clone them all
+              # again. qits-stt's is mounted by a deployed container alone.
               qits-projects-data:
                 name: qits-projects-data
-              qits-workspaces-data:
-                name: qits-workspaces-data
+              # The Go workspaces service's (qits-3354): <application>-data from its
+              # `volumes: private:data:/data`. Nothing of the Java service's storage is reused.
+              ${WORKSPACES_VOLUME}:
+                name: ${WORKSPACES_VOLUME}
               # qits-githost's repositories (qits-3155): bare repositories on disk, named by the Go
               # service's own deployments.yml.
               ${GITHOST_VOLUME}:
@@ -1261,49 +1264,50 @@ public final class ComposeTemplate {
                     condition: any
                     delay: 5s
 
-              # THE WORKSPACES' OWNER, in the seed since 2026-10-30 (qits-889). It starts every
-              # regular workspace under a WORKSPACE lease on a qits-system target and admin ones
-              # through qits-containers, from qits/workspace at the version it pins — which phase 1
-              # built too, and tagged under the public registry name, so the localhost target finds
-              # it without a pull. Every variable below is one the deployed container gets from
-              # its image's defaults.
-              ${ENV_NAME}-qits-workspaces:
-                image: qits/workspaces:latest
+              # THE WORKSPACES' OWNER, in the seed since 2026-10-30 (qits-889), and the Go service
+              # qits-workspaces-goservice since qits-3354. It starts every workspace under a
+              # WORKSPACE lease on a qits-system target, from qits/workspace at the version it pins in
+              # Go — which phase 1 built too, and tagged under the public registry name, so the
+              # localhost target finds it without a pull. It holds no docker socket and calls no
+              # qits-containers: every placement is a qits-system lease.
+              ${ALIAS_WORKSPACES_GOSERVICE}:
+                image: qits/workspaces-goservice:latest
                 environment:
                   # TWO STORES, TWO TRIPLES, from `resources: postgresql:db,
-                  # postgresql:eventstream:qits_workspaces_eventstream, idp:client`.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_WORKSPACES}:5432/qits_workspaces
-                  QITS_RESOURCE_DB_USERNAME: qits_workspaces
+                  # postgresql:eventstream:qits_workspaces_goservice_eventstream, idp:client`. The Go
+                  # service refuses to start without either URL. Its own names: nothing of the Java
+                  # service's databases is reused.
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_WORKSPACES_GOSERVICE}:5432/qits_workspaces_goservice
+                  QITS_RESOURCE_DB_USERNAME: qits_workspaces_goservice
                   QITS_RESOURCE_DB_PASSWORD: "${PG_WORKSPACES_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_WORKSPACES}:5432/qits_workspaces_eventstream
-                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_workspaces_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_WORKSPACES_GOSERVICE}:5432/qits_workspaces_goservice_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_workspaces_goservice_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_WORKSPACES_EVENTSTREAM_PASSWORD}"
-                  QITS_CONTAINERS_URL: http://${ENV_NAME}-qits-containers:8080
-                  # It REFUSES TO START without this one.
-                  QITS_PROJECTS_URL: http://${ENV_NAME}-qits-projects:8080
-                  QITS_GITHOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
-                  # Its own name, for the daemons' control socket: `auto` is wrong in a container,
-                  # silently.
-                  QITS_WORKSPACE_GIT_HOST: ${ENV_NAME}-qits-workspaces
-                  QITS_AUTH_MACHINE_REQUIRED: "${MACHINE_REQUIRED}"
-                  QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
-                  # ITS OWN IDP CLIENT, as the resource triple — its deployments.yml declares
-                  # idp:client, and every peer call it makes carries a bearer minted from it.
+                  # ITS OWN IDP CLIENT, as the resource triple. The Go service refuses to start
+                  # without the id and the secret: every peer call it makes carries a bearer minted
+                  # from it.
                   QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
-                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_WORKSPACES}
-                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_WORKSPACES}"
-                  # The tier line resolves its derived defaults (qits-system, qits-ci) to this
-                  # platform's aliases, as it does on the deployed container.
-                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_WORKSPACES}
-                # THE SAME DATA VOLUME THE DEPLOYED CONTAINER GETS (its `private:data:/data`), for
-                # qits-projects' reason. The read-only agent-home archive its deployed container also
-                # mounts is left off: qits-containers creates that volume, nothing in the seed
-                # window resolves a session, and absent is a supported state of the reader.
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_WORKSPACES_GOSERVICE}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_WORKSPACES_GOSERVICE}"
+                  # ITS PEERS, AT THEIR ALIASES. Unset, the Go service derives
+                  # https://<app>.qits.<domain> for each, which is the private edge: this seed
+                  # container does not resolve it. Each value is an origin with no path; the service
+                  # appends /system, /projects, /git, /ci and /events itself.
+                  QITS_SYSTEM_URL: http://${DIAL_SYSTEM}:8080
+                  QITS_PROJECTS_URL: http://${DIAL_PROJECTS}:8080
+                  QITS_GITHOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
+                  QITS_CI_URL: http://${DIAL_CI}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  # QITS_WORKSPACES_DAEMON_HOST keeps its default, `workspaces`: it is the host a
+                  # workspace daemon dials home to under qits.<domain>, never a wire alias. The image
+                  # sets QITS_WORKSPACES_DATA_DIR to /data/workspaces, on the volume below.
+                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_WORKSPACES_GOSERVICE}
+                # THE SAME DATA VOLUME THE DEPLOYED CONTAINER GETS (its `private:data:/data`): the
+                # transcript store and the git mirrors are files on it.
                 volumes:
-                  - qits-workspaces-data:/data
+                  - ${WORKSPACES_VOLUME}:/data
                 # Private, so on qits-private as well — see qits-idp's block above.
-                ${SEED_NETWORKS_WORKSPACES}
+                ${SEED_NETWORKS_WORKSPACES_GOSERVICE}
                 deploy:
                   replicas: 1
                   restart_policy:

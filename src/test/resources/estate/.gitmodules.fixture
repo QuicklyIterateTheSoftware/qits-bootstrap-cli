@@ -34,12 +34,6 @@
 	ignore = all
 	branch = main
 	update = merge
-[submodule "qits-workspaces-service"]
-	path = components/qits-workspaces/qits-workspaces-service
-	url = ../qits-workspaces-service.git
-	ignore = all
-	branch = main
-	update = merge
 [submodule "qits-stt-service"]
 	path = components/qits-stt/qits-stt-service
 	url = ../qits-stt-service.git
@@ -301,6 +295,18 @@
 [submodule "qits-agents-daemon"]
 	path = components/qits-agents/qits-agents-daemon
 	url = ../qits-agents-daemon.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-system-golib"]
+	path = components/qits-system/qits-system-golib
+	url = ../qits-system-golib.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-workspaces-goservice"]
+	path = components/qits-workspaces/qits-workspaces-goservice
+	url = ../qits-workspaces-goservice.git
 	branch = main
 	ignore = all
 	update = merge

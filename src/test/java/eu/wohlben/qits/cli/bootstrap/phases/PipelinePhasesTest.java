@@ -1451,6 +1451,8 @@ class PipelinePhasesTest {
                         "integrations-angular", "oci-workspace", "workspace-daemon",
                         "system-runner-daemon", "projects-daemon", "runner", "ci-daemon", "oci",
                         "integrations-golib", "eventstream-golib",
+                        // The Go workspaces service pins it (qits-3354).
+                        "system-golib",
                         // qits-agents-service pins qits-agents-daemon-protocol (qits-3320).
                         "agents-daemon");
     }
@@ -1947,7 +1949,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-idp:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-certificates:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-projects:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-workspaces:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-workspaces-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-events:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-dns:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-mirror:" + RELEASE,

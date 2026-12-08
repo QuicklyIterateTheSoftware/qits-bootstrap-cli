@@ -43,6 +43,15 @@ public final class PlatformModel {
     public static final String GITHOST = "githost-goservice";
 
     /**
+     * <b>The workspaces service's model name: {@code workspaces-goservice}</b> (qits-3354). It is
+     * qits-workspaces-goservice, the Go service that replaced the Java qits-workspaces-service, and
+     * it deploys as the application its repository derives — {@code qits-workspaces-goservice},
+     * wire alias {@code <env>-qits-workspaces-goservice} — and serves the host {@code workspaces}
+     * (qits-3352). Named the way {@link #GITHOST} is.
+     */
+    public static final String WORKSPACES = "workspaces-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -108,7 +117,8 @@ public final class PlatformModel {
      * platform needs.</b> It is not called during the seed window, but the platform runs it in
      * steady state, and step two of the boot is bringing it up as it runs in steady state. Built
      * here, a bootstrap's first workspace no longer waits on a release build of the train; deployed
-     * again in the train, from its release run's image, like every other seed service.
+     * again in the train, from its release run's image, like every other seed service. Since
+     * qits-3354 it is the Go service, qits-workspaces-goservice ({@link #WORKSPACES}).
      * qits-configuration joined beside it and left again with its retirement (qits-1396): the
      * deployer reads its settings store and nothing reads qits-configuration, so the boot neither
      * builds, clones nor deploys it.
@@ -160,7 +170,7 @@ public final class PlatformModel {
     public static final List<String> CORE = List.of(
             "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
-            "workspaces", "network-access", "gateway", "dns", "oci-postgresql");
+            WORKSPACES, "network-access", "gateway", "dns", "oci-postgresql");
 
     /**
      * <b>The {@link #CORE} entries with no block in the generated seed STACK</b>: built here and
@@ -286,7 +296,7 @@ public final class PlatformModel {
      * answers before the edge's deployment.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
-            "idp", "certificates", "projects", "workspaces", "events", "dns", "mirror", "artifacts",
+            "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror", "artifacts",
             GITHOST, "containers", "ci", "system", "network-access", "gateway", "edge");
 
     /**
@@ -427,7 +437,7 @@ public final class PlatformModel {
      * Maven file repository, and no pom of theirs is read.
      */
     public static final java.util.Set<String> GO_SEED_IMAGES =
-            java.util.Set.of(GITHOST, "gateway", "dns");
+            java.util.Set.of(GITHOST, WORKSPACES, "gateway", "dns");
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -556,7 +566,9 @@ public final class PlatformModel {
             Map.entry("observability", "qits-observability-service"),
             Map.entry("projects", "qits-projects-service"),
             Map.entry("stt", "qits-stt-service"),
-            Map.entry("workspaces", "qits-workspaces-service"),
+            // THE WORKSPACES SERVICE IS THE GO SERVICE (qits-3354): qits-workspaces-goservice,
+            // model WORKSPACES by the plain derivation. The Java qits-workspaces-service is no part
+            // of the boot's model any more.
             // THE DIRECT-ACCESS CHAIN'S THREE (qits-3256, qits-3259, qits-3262). Their
             // deployments.yml names the application without the role, so without an entry here the
             // train would deploy and wait for qits-dns-service, a row the deployer never writes.
@@ -743,7 +755,7 @@ public final class PlatformModel {
      * edge latch may move onto a public name ({@link #publicLabel}).
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
-            "idp", "certificates", "projects", "workspaces", "events", "mirror", "artifacts",
+            "idp", "certificates", "projects", WORKSPACES, "events", "mirror", "artifacts",
             GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway",
             "dns");
 
@@ -930,6 +942,15 @@ public final class PlatformModel {
     }
 
     /**
+     * <b>The hosts the Go services declare in their {@code deployments.yml}</b> ({@code host:}),
+     * which their application names do not spell: {@code githost} (qits-3156) and
+     * {@code workspaces} (qits-3352). The deployer serves the declared host, so
+     * {@link #reservedSlugs} reserves it beside the derived label.
+     */
+    static final Map<String, String> DECLARED_HOSTS =
+            Map.of(GITHOST, "githost", WORKSPACES, "workspaces");
+
+    /**
      * <b>The labels the EDGE publishes that no application name spells</b> — the three app names
      * the edge itself derives its upstream host and audience patterns for, in code, keyed by the
      * label rather than by the service behind it. This program renders none of those patterns any
@@ -986,6 +1007,10 @@ public final class PlatformModel {
     public static List<String> reservedSlugList(String envName, List<String> deploys) {
         SortedSet<String> labels = new TreeSet<>();
         deploys.forEach(app -> labels.add(browserLabel(app)));
+        // A declared host is served too (qits-3354): a project called `workspaces` would own a
+        // name it is never reached at.
+        deploys.stream().filter(DECLARED_HOSTS::containsKey)
+                .forEach(app -> labels.add(DECLARED_HOSTS.get(app)));
         labels.addAll(EDGE_APPS);
         // The login host and the door. Both are already above; naming them is what stops a
         // refactor of the deployables from quietly handing either one to a project.
@@ -1096,10 +1121,11 @@ public final class PlatformModel {
      */
     /*
      * qits-githost joined on 2026-12-05 (qits-3155) with the Go service: it refuses to start without
-     * its QITS_RESOURCE_IDP_* triple, which it mints the bearer for its events from.
+     * its QITS_RESOURCE_IDP_* triple, which it mints the bearer for its events from. The Go
+     * workspaces service took the Java one's place (qits-3354) and refuses to start without it too.
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
-            List.of("projects", "ci", "containers", "deployments", "edge", "system", "workspaces",
+            List.of("projects", "ci", "containers", "deployments", "edge", "system", WORKSPACES,
                     GITHOST);
 
     /**

@@ -318,7 +318,8 @@ class PlatformModelTest {
         expected.put("observability", "qits-observability-service");
         expected.put("projects", "qits-projects-service");
         expected.put("stt", "qits-stt-service");
-        expected.put("workspaces", "qits-workspaces-service");
+        // The Go service since qits-3354; the Java one is no part of the model.
+        expected.put("workspaces-goservice", "qits-workspaces-goservice");
         // The platform tier's, plane as a modifier before the role.
         expected.put("deployments", "qits-deployments-service");
         expected.put("events", "qits-events-service");
@@ -343,6 +344,8 @@ class PlatformModelTest {
         // The Go libraries the Go githost builds against (qits-3155).
         expected.put("integrations-golib", "qits-integrations-golib");
         expected.put("eventstream-golib", "qits-eventstream-golib");
+        // And the one the Go workspaces service builds against (qits-3354).
+        expected.put("system-golib", "qits-system-golib");
         expected.put("oci", "qits-build-images-oci");
         expected.put("oci-postgresql", "qits-database-oci");
         expected.put("oci-workspace", "qits-workspace-oci");
@@ -487,7 +490,7 @@ class PlatformModelTest {
     void everyDeployableIsAnOrdinaryServiceOfTheOneEnvironment() {
         assertThat(ESTATE.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects",
-                "workspaces", "events", "mirror", "artifacts", "githost-goservice", "docs",
+                "workspaces-goservice", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "edge", "deployments", "certificates", "network-access",
                 "dns", "gateway", "public", "egress", "toggles", "agents");
@@ -545,7 +548,7 @@ class PlatformModelTest {
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
                 "edge", "mirror", "artifacts", "githost-goservice", "projects", "ci",
                 "containers", "deployments", "idp", "certificates", "events", "system",
-                "workspaces", "network-access", "gateway", "dns", "oci-postgresql");
+                "workspaces-goservice", "network-access", "gateway", "dns", "oci-postgresql");
         assertThat(PlatformModel.SEED_DEPLOY_ONLY)
                 .containsExactlyInAnyOrder("certificates", "network-access", "gateway", "dns");
         // qits-public is a train deploy, never seeded: no service the boot brings up claims a
@@ -572,7 +575,7 @@ class PlatformModelTest {
     @Test
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
-                "idp", "certificates", "projects", "workspaces", "events", "dns", "mirror",
+                "idp", "certificates", "projects", "workspaces-goservice", "events", "dns", "mirror",
                 "artifacts", "githost-goservice", "containers", "ci", "system", "network-access",
                 "gateway", "edge");
         assertThat(PlatformModel.SEED_DEPLOYED).doesNotContain("deployments", "oci-postgresql");
@@ -645,7 +648,7 @@ class PlatformModelTest {
         assertThat(PlatformModel.seedBundlePath("edge")).isEmpty();
         // Two seed images carry a client since epic qits-3038 retired the rest.
         assertThat(PlatformModel.seedClients()).containsExactly("projects", "idp");
-        assertThat(PlatformModel.seedUiPath("workspaces")).isEmpty();
+        assertThat(PlatformModel.seedUiPath(PlatformModel.WORKSPACES)).isEmpty();
     }
 
     @Test
@@ -1068,19 +1071,20 @@ class PlatformModelTest {
                 .map(app -> PlatformModel.wireAlias(app, "prod")).toList())
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
                         "prod-qits-deployments", "prod-qits-edge", "prod-qits-system",
-                        "prod-qits-workspaces", "prod-qits-githost-goservice");
+                        "prod-qits-workspaces-goservice", "prod-qits-githost-goservice");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
-                        "preprod-qits-edge", "preprod-qits-system", "preprod-qits-workspaces",
-                        "preprod-qits-githost-goservice");
+                        "preprod-qits-edge", "preprod-qits-system",
+                        "preprod-qits-workspaces-goservice", "preprod-qits-githost-goservice");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
         // placeholder cannot be spelled with an environment name the template does not know yet.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
-                        "qits-edge", "qits-system", "qits-workspaces", "qits-githost-goservice");
+                        "qits-edge", "qits-system", "qits-workspaces-goservice",
+                        "qits-githost-goservice");
         // The mirror holds no client at all: it has no auth surface. The git host does since the
         // Go service (qits-3155), which mints the bearer for its events from it.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).doesNotContain("mirror");
@@ -1199,10 +1203,11 @@ class PlatformModelTest {
      * bootstrap since. A derivation asserted against itself would pass while the platform and the
      * template disagreed.
      * <p>
-     * Twenty-eight entries: the environment, the twenty-five deployables' browser labels
+     * Twenty-nine entries: the environment, the twenty-five deployables' browser labels
      * (qits-network-access joined the estate's deploys with qits-2830; qits-dns, qits-gateway and
      * qits-public with the direct-access chain; qits-agents, qits-egress and qits-toggles with the
-     * estate fixture in qits-3320), and the edge app labels no
+     * estate fixture in qits-3320), {@code workspaces-goservice}'s derived label beside the host
+     * {@code workspaces} it declares (qits-3354), and the edge app labels no
      * application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
      */
@@ -1212,7 +1217,7 @@ class PlatformModelTest {
                 + "agents,artifacts,certificates,ci,containers,deployments,dns,docs,edge,egress,"
                 + "events,gateway,githost,githost-goservice,idp,maintenance,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,"
-                + "stt,system,toggles,workspaces");
+                + "stt,system,toggles,workspaces,workspaces-goservice");
     }
 
     /**

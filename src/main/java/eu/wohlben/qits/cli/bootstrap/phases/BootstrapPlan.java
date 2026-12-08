@@ -128,12 +128,14 @@ public final class BootstrapPlan {
             // PlatformModel.seedUiPath.
             // ITS TWO DAEMONS' WIRE CONTRACTS, on qits-ci's terms (qits-889): qits-projects
             // compiles against qits-projects-daemon-protocol and qits-workspace-daemon-protocol at
-            // the versions its root pom pins, built from those release tags. qits-system and
-            // qits-workspaces compile against the workspace daemon's contract too, each at its own
-            // pin, so that one phase seeds every consumer's version, here before the first of them.
+            // the versions its root pom pins, built from those release tags. qits-system compiles
+            // against the workspace daemon's contract too, at its own pin, so that one phase seeds
+            // both consumers' versions, here before the first of them. The Go workspaces service
+            // (qits-3354) compiles against no jar: it reads the daemon's golden masters as a Go
+            // module, which its own seed image copies in.
             phases.add(seed.protocolSeed("projects", "projects-daemon",
                     "qits-projects-daemon-protocol", "qits.projects-daemon-protocol.version"));
-            phases.add(seed.protocolSeed(List.of("projects", "system", "workspaces"),
+            phases.add(seed.protocolSeed(List.of("projects", "system"),
                     "workspace-daemon", "qits-workspace-daemon-protocol",
                     "qits.workspace-daemon-protocol.version"));
             phases.add(seed.seedImage("projects"));
@@ -146,13 +148,13 @@ public final class BootstrapPlan {
             phases.add(seed.protocolSeed("system", "system-runner-daemon",
                     "qits-system-runner-protocol", "qits.system-runner-protocol.version"));
             phases.add(seed.seedImage("system"));
-            // THE SERVICE PHASE 1 GAINED IN qits-889, built like every other seed service.
-            // qits-workspaces has no client since qits-1245 and resolves the integration jars, the
-            // eventstream, qits-coding-agents, the qits-containers client and the workspace
-            // daemon's contract the phase above seeded at its pin out of the file repository.
+            // THE SERVICE PHASE 1 GAINED IN qits-889, built like every other seed service. Since
+            // qits-3354 it is the Go service, qits-workspaces-goservice: a Go build, like the git
+            // host's. Its platform libraries come from their release trees, its golden-masters
+            // modules from the providers' golden-masters/, the rest from proxy.golang.org.
             // qits-configuration was built beside it until its retirement (qits-1396): nothing on
             // the platform reads it any more, so nothing here builds or deploys it.
-            phases.add(seed.seedImage("workspaces"));
+            phases.add(seed.seedImage(PlatformModel.WORKSPACES));
             // THE NODE TUNNEL'S DOOR (qits-2830), seed-deployed directly before the edge so the
             // host can join its own private network before anything pulls from a private name.
             // Its reactor resolves the integration jars, qits-eventstream and qits-idp's golden

@@ -354,10 +354,11 @@ public class PipelinePhases {
             // is seed-deployed below at its release tag, and a seed-deploy waits on the deployment
             // row — a seed service that never came up is a cutover with nothing to hand over,
             // found here in one line rather than there in a timeout.
-            boot.awaitHealth(ctx, PlatformModel.wireAlias("workspaces", env)
+            // The Go service since qits-3354, at the health path its deployments.yml names.
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.WORKSPACES, env)
                     + " (the workspaces, on qits-net)",
-                    () -> boot.http.get("http://" + PlatformModel.wireAlias("workspaces", env)
-                            + ":8080/workspaces/q/health/ready", Map.of()));
+                    () -> boot.http.get("http://" + PlatformModel.wireAlias(PlatformModel.WORKSPACES,
+                            env) + ":8080/workspaces/q/health/ready", Map.of()));
             // Health is not enough with the machine gate on: a freshly (re)created service
             // initializes its OIDC tenant lazily on the FIRST request, and if that races idp's own
             // restart, every request 500s for a few seconds — reads included. Poll one read per

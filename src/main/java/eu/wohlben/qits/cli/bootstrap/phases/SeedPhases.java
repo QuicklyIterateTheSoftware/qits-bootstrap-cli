@@ -2679,11 +2679,53 @@ public class SeedPhases {
     static final String CLI_PIN = "qits.platform-access-cli-binary.version";
 
     /**
-     * The services that start a container from {@code qits/workspace} at the version their root pom
-     * pins: qits-workspaces its workspaces, qits-projects its refinement rooms, qits-system the
-     * login probe of a target's workspace slot. Each lags independently.
+     * The services that start a container from {@code qits/workspace} at the version they pin:
+     * qits-workspaces-goservice its workspaces, qits-projects its refinement rooms, qits-system the
+     * login probe of a target's workspace slot. Each lags independently. The two Java services pin
+     * it in their root pom ({@link #WORKSPACE_IMAGE_PIN}); the Go workspaces service has no pom and
+     * pins it in Go ({@link #GO_WORKSPACE_IMAGE_FILE}, qits-3354).
      */
-    static final List<String> WORKSPACE_IMAGE_CONSUMERS = List.of("workspaces", "projects", "system");
+    static final List<String> WORKSPACE_IMAGE_CONSUMERS =
+            List.of(PlatformModel.WORKSPACES, "projects", "system");
+
+    /**
+     * <b>Where the Go workspaces service pins the workspace image</b> (qits-3354): the constant
+     * {@link #GO_WORKSPACE_IMAGE_CONST} in this file. The service starts {@code qits/workspace} at
+     * that version unless {@code QITS_WORKSPACES_IMAGE_VERSION_OVERRIDE} says otherwise, and the
+     * seed sets no override, so the seed builds that version.
+     */
+    static final String GO_WORKSPACE_IMAGE_FILE = "internal/config/lifecycle.go";
+
+    /** The Go constant that holds the workspace image version. */
+    static final String GO_WORKSPACE_IMAGE_CONST = "WorkspaceImageVersion";
+
+    /**
+     * The workspace image version one consumer pins, or null when it pins none (no file, or a pom
+     * without the property). {@code pinFile} is the root pom of a Java consumer and
+     * {@link #GO_WORKSPACE_IMAGE_FILE} of a Go one.
+     *
+     * @throws IllegalStateException for a Go file without the constant, or a pin that is no release
+     */
+    static String workspaceImagePin(String consumer, String pinFile) {
+        if (pinFile == null) {
+            return null;
+        }
+        if (!PlatformModel.goSeedImage(consumer)) {
+            return pinFile.contains("<" + WORKSPACE_IMAGE_PIN + ">")
+                    ? protocolPin(pinFile, WORKSPACE_IMAGE_PIN, PlatformModel.application(consumer))
+                    : null;
+        }
+        java.util.regex.Matcher pin = java.util.regex.Pattern.compile(
+                "(?m)^\\s*const\\s+" + GO_WORKSPACE_IMAGE_CONST
+                        + "\\s*=\\s*\"([0-9][0-9.]*)\"").matcher(pinFile);
+        if (!pin.find()) {
+            throw new IllegalStateException(PlatformModel.repo(consumer) + "'s "
+                    + GO_WORKSPACE_IMAGE_FILE + " has no `const " + GO_WORKSPACE_IMAGE_CONST
+                    + " = \"<release>\"`, so this boot cannot tell which qits/workspace it starts."
+                    + " The file changed shape: teach SeedPhases.workspaceImagePin the new one");
+        }
+        return pin.group(1);
+    }
 
     /** Where qits-workspace-daemon keeps the Dockerfile of {@code qits/workspace}. */
     static final String WORKSPACE_DOCKERFILE = "docker/Dockerfile";
@@ -2731,7 +2773,8 @@ public class SeedPhases {
     }
 
     /**
-     * {@link WorkspaceImages} from the consumers' root poms and the release files they lead to.
+     * {@link WorkspaceImages} from the consumers' pin files ({@link #workspaceImagePin}) and the
+     * release files they lead to.
      * A tag that is not in a checkout, or a Dockerfile that names no base, stops the boot by name:
      * an image built at anything else is not the image the platform asks for.
      */
@@ -2739,12 +2782,11 @@ public class SeedPhases {
         java.util.LinkedHashMap<String, String> workspaces = new java.util.LinkedHashMap<>();
         java.util.LinkedHashMap<String, String> agents = new java.util.LinkedHashMap<>();
         for (String consumer : WORKSPACE_IMAGE_CONSUMERS) {
-            String pom = consumerPoms.get(consumer);
             // A consumer that pins no workspace image starts none, and is owed none.
-            if (pom == null || !pom.contains("<" + WORKSPACE_IMAGE_PIN + ">")) {
+            String version = workspaceImagePin(consumer, consumerPoms.get(consumer));
+            if (version == null) {
                 continue;
             }
-            String version = protocolPin(pom, WORKSPACE_IMAGE_PIN, PlatformModel.application(consumer));
             workspaces.computeIfAbsent(version, v -> baseOf(files, "workspace-daemon", v,
                     WORKSPACE_DOCKERFILE, "WORKSPACE_BASE"));
         }
@@ -2797,7 +2839,8 @@ public class SeedPhases {
     WorkspaceImages workspaceImages() throws IOException {
         Map<String, String> poms = new LinkedHashMap<>();
         for (String consumer : WORKSPACE_IMAGE_CONSUMERS) {
-            Path pom = boot.state.repoDir(consumer).resolve(PinnedVersions.ROOT_POM);
+            Path pom = boot.state.repoDir(consumer).resolve(PlatformModel.goSeedImage(consumer)
+                    ? GO_WORKSPACE_IMAGE_FILE : PinnedVersions.ROOT_POM);
             if (Files.isRegularFile(pom)) {
                 poms.put(consumer, Files.readString(pom, StandardCharsets.UTF_8));
             }
@@ -3342,6 +3385,20 @@ public class SeedPhases {
     // --- postgres ---------------------------------------------------------------------------------
 
     /**
+     * <b>The Go workspaces service's databases</b> (qits-3354): the deployer's derivation from its
+     * application, qits-workspaces-goservice, and the eventstream name its {@code deployments.yml}
+     * declares. A test holds both to that file.
+     */
+    static final String WORKSPACES_DATABASE = "qits_workspaces_goservice";
+    static final String WORKSPACES_EVENTSTREAM_DATABASE = "qits_workspaces_goservice_eventstream";
+
+    /**
+     * <b>The Go workspaces service's volume</b> (qits-3354): {@code <application>-data} from its
+     * {@code volumes: private:data:/data}, the volume the deployer hands its successor.
+     */
+    public static final String WORKSPACES_VOLUME = "qits-workspaces-goservice-data";
+
+    /**
      * Every database {@link #seedPostgres} creates, in the order it creates them.
      * <p>
      * <b>It is here so a test can hold it against the generated seed stack.</b> A seed container is
@@ -3362,7 +3419,9 @@ public class SeedPhases {
             "qits_containers", "qits_containers_eventstream",
             "qits_platform_edge", "qits_platform_edge_eventstream",
             "qits_system", "qits_system_eventstream",
-            "qits_workspaces", "qits_workspaces_eventstream");
+            // The Go workspaces service's two (qits-3354), as its deployments.yml names them:
+            // nothing of the Java service's databases is reused.
+            WORKSPACES_DATABASE, WORKSPACES_EVENTSTREAM_DATABASE);
 
     /**
      * The platform's postgres, running with a password of this bootstrap's choosing from its very
@@ -3604,8 +3663,8 @@ public class SeedPhases {
                     registry.getOrDefault("qits_platform_edge_eventstream", platformEdgeEventstream);
             system = registry.getOrDefault("qits_system", system);
             systemEventstream = registry.getOrDefault("qits_system_eventstream", systemEventstream);
-            workspaces = registry.getOrDefault("qits_workspaces", workspaces);
-            workspacesEventstream = registry.getOrDefault("qits_workspaces_eventstream",
+            workspaces = registry.getOrDefault(WORKSPACES_DATABASE, workspaces);
+            workspacesEventstream = registry.getOrDefault(WORKSPACES_EVENTSTREAM_DATABASE,
                     workspacesEventstream);
             if (!registry.isEmpty()) {
                 boot.state.pgCiPassword = ci;
@@ -3763,9 +3822,10 @@ public class SeedPhases {
                 // seed stack before any deployer exists, and declares a domain store and the
                 // eventstream outbox (`postgresql:db, postgresql:eventstream:<app>_eventstream`)
                 // — so the rows the deployer registers at its first deployment are the rows this
-                // creates.
-                provision(ctx, on.apply("workspaces"), "qits_workspaces", workspaces, false);
-                provision(ctx, on.apply("workspaces"), "qits_workspaces_eventstream",
+                // creates. The Go service's since qits-3354, under its own names.
+                provision(ctx, on.apply(PlatformModel.WORKSPACES), WORKSPACES_DATABASE,
+                        workspaces, false);
+                provision(ctx, on.apply(PlatformModel.WORKSPACES), WORKSPACES_EVENTSTREAM_DATABASE,
                         workspacesEventstream, false);
             }
             ctx.note(SEED_DATABASES.size() + " databases ready on " + pg + " and " + pgPrivate);
@@ -3847,7 +3907,8 @@ public class SeedPhases {
         byApp.put("containers", List.of("qits_containers", "qits_containers_eventstream"));
         byApp.put("edge", List.of("qits_platform_edge", "qits_platform_edge_eventstream"));
         byApp.put("system", List.of("qits_system", "qits_system_eventstream"));
-        byApp.put("workspaces", List.of("qits_workspaces", "qits_workspaces_eventstream"));
+        byApp.put(PlatformModel.WORKSPACES,
+                List.of(WORKSPACES_DATABASE, WORKSPACES_EVENTSTREAM_DATABASE));
         return byApp;
     }
 
@@ -4845,6 +4906,8 @@ public class SeedPhases {
         values.put("PG_SYSTEM_PASSWORD", orEmpty(boot.state.pgSystemPassword));
         values.put("PG_SYSTEM_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgSystemEventstreamPassword));
+        // The Go workspaces service's volume (qits-3354); its databases are spelled in the template.
+        values.put("WORKSPACES_VOLUME", WORKSPACES_VOLUME);
         values.put("PG_WORKSPACES_PASSWORD", orEmpty(boot.state.pgWorkspacesPassword));
         values.put("PG_WORKSPACES_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgWorkspacesEventstreamPassword));

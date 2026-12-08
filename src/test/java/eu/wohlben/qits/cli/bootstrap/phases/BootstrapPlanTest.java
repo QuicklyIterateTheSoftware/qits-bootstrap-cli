@@ -445,7 +445,7 @@ class BootstrapPlanTest {
             List<String> seedDeploys = ids.stream().filter(id -> id.startsWith("seed-deploy-"))
                     .toList();
             assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
-                    "seed-deploy-projects", "seed-deploy-workspaces", "seed-deploy-events",
+                    "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events",
                     "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-artifacts",
                     "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
                     "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-gateway",
@@ -709,9 +709,11 @@ class BootstrapPlanTest {
         assertThat(ids).containsSubsequence("release-oci-workspace", "release-projects-daemon");
         assertThat(ids).doesNotContain("release-oci-workspace-editor");
         assertThat(ids).contains("push-oci-workspace-editor");
-        // Still before the deployables: qits-workspaces and qits-projects pin these images, and a
-        // pin with nothing behind it fails at the first workspace launch rather than at deploy.
-        assertThat(ids).containsSubsequence("release-projects-daemon", "deploy-workspaces");
+        // Still before the deployables: the workspaces service and qits-projects pin these images,
+        // and a pin with nothing behind it fails at the first workspace launch rather than at
+        // deploy.
+        assertThat(ids).containsSubsequence("release-projects-daemon",
+                "deploy-workspaces-goservice");
     }
 
     /**
@@ -839,10 +841,10 @@ class BootstrapPlanTest {
     }
 
     /**
-     * <b>qits-workspaces is built in phase 1 like every seed service</b> (qits-889): after the
-     * workspace daemon's contract, which it compiles against at its own pin, and before the
-     * identity order. A warm rerun does not build it. qits-configuration, built beside it until its
-     * retirement (qits-1396), is built by nothing.
+     * <b>The workspaces service is built in phase 1 like every seed service</b> (qits-889), and it
+     * is the Go service since qits-3354: after qits-system, before the identity order. The Java
+     * qits-workspaces-service is built by nothing. A warm rerun does not build it.
+     * qits-configuration, built beside it until its retirement (qits-1396), is built by nothing.
      */
     @Test
     void workspacesIsASeedImageAndConfigurationIsNone() {
@@ -850,10 +852,11 @@ class BootstrapPlanTest {
 
         assertThat(ids).containsSubsequence("seed-npm-packages",
                 "seed-qits-workspace-daemon-protocol", "seed-image-projects", "seed-image-system",
-                "seed-image-workspaces", "idp-bootstrap-client");
-        assertThat(ids).doesNotContain("seed-image-configuration");
+                "seed-image-workspaces-goservice", "idp-bootstrap-client");
+        assertThat(ids).doesNotContain("seed-image-configuration", "seed-image-workspaces",
+                "seed-image-workspaces-service");
         assertThat(ids(plan(Map.of("QITS_SKIP_BUILD", "1"))))
-                .doesNotContain("seed-image-workspaces");
+                .doesNotContain("seed-image-workspaces-goservice");
     }
 
     /**
@@ -918,10 +921,11 @@ class BootstrapPlanTest {
                 .containsExactly("landing-app");
         // Nothing not-built is also built in phase 1: that would be a stale entry too.
         assertThat(notBuilt.keySet().stream().filter(built::containsKey)).isEmpty();
-        // workspaces is among the built, with its images; the retired configuration store is not
-        // in the model at all.
-        assertThat(built).doesNotContainKeys("configuration", "spa-configuration");
-        assertThat(built).containsKeys("workspaces",
+        // The Go workspaces service is among the built, with its images and the Go library it
+        // adds (qits-3354); the Java one and the retired configuration store are not in the model.
+        assertThat(built).doesNotContainKeys("configuration", "spa-configuration", "workspaces",
+                "workspaces-service");
+        assertThat(built).containsKeys("workspaces-goservice", "system-golib",
                 "oci-workspace", "workspace-daemon", "projects-daemon", "platform-access-monorepo");
     }
 }
