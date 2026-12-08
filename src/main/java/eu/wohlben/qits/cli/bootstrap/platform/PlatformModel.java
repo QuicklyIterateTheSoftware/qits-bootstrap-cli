@@ -342,17 +342,23 @@ public final class PlatformModel {
      *       services pin {@code qits-bootstrap-cli-pacts-<provider>}, qits-ci, qits-projects and
      *       qits-system pin {@code qits-landing-app-pacts-<provider>} — so their {@code pacts/} at
      *       the pinned release is the only source of those jars;
-     *   <li>{@code qits-platform-access-monorepo} is a pact consumer too, and the producer of
-     *       {@code qits-platform-access-cli-binary}, which qits-ci COMPILES against (the pin of the
-     *       {@code qits} binary its release steps download).
      * </ul>
+     * {@code qits-platform-access-monorepo} was the third until qits-3494. It is still a pact
+     * consumer and the producer of {@code qits-platform-access-cli-binary}, which qits-ci COMPILES
+     * against (the pin of the {@code qits} binary its release steps download), and phase 1 still
+     * seeds both from its pinned release. But it also deploys an application —
+     * qits-platform-access-mcp-service, from its {@code deployments.yml} — and a read-only
+     * repository derives no deploy, so a cold boot left the MCP service down. A train deploy
+     * pushes main and the release tag to the platform git host and replays the release there, so
+     * the repository is the platform's to host now, like every other deployable.
+     * <p>
      * The Java git host ({@code qits-githost-service}) was read here for its golden masters until
      * every consumer pinned the Go git host's (qits-3299); it is read no more.
      * Kept out of the platform's repositories on purpose: those get a git-host repository,
      * a main push and an inventory row, and none of these is this platform's to host.
      */
     public static final List<String> READ_ONLY_REPOS =
-            List.of("bootstrap-cli", "landing-app", "platform-access-monorepo");
+            List.of("bootstrap-cli", "landing-app");
 
     /**
      * The model name of a repository, by its repository name — {@link #nameOf} for the pipeline's
@@ -625,8 +631,19 @@ public final class PlatformModel {
      * {@code .config/qits/deployments.yml}, and the two have to agree.
      */
     public static String application(String name) {
-        return "qits-" + name;
+        return SPELLED_APPLICATIONS.getOrDefault(name, "qits-" + name);
     }
+
+    /**
+     * <b>The applications a model name does not spell, because the repository releases more than
+     * one kind</b> (qits-3494). qits-platform-access-monorepo releases the {@code qits} binary,
+     * its pin jar and the MCP service image, and its {@code deployments.yml} spells the one
+     * application among them: {@code qits-platform-access-mcp-service}. Its model name keeps
+     * naming the repository — phase 1 reads the binary pin and the pacts from it by that name —
+     * and the train's deploy waits for the row of the application its file spells.
+     */
+    private static final Map<String, String> SPELLED_APPLICATIONS =
+            Map.of("platform-access-monorepo", "qits-platform-access-mcp-service");
 
     /**
      * <b>The model name a git-host repository belongs to</b> — the inverse of {@link #repo}: the
@@ -944,11 +961,13 @@ public final class PlatformModel {
     /**
      * <b>The hosts the Go services declare in their {@code deployments.yml}</b> ({@code host:}),
      * which their application names do not spell: {@code githost} (qits-3156) and
-     * {@code workspaces} (qits-3352). The deployer serves the declared host, so
+     * {@code workspaces} (qits-3352), and the MCP service's {@code mcp} (qits-3494). The deployer serves the declared host, so
      * {@link #reservedSlugs} reserves it beside the derived label.
      */
     static final Map<String, String> DECLARED_HOSTS =
-            Map.of(GITHOST, "githost", WORKSPACES, "workspaces");
+            Map.of(GITHOST, "githost", WORKSPACES, "workspaces",
+                    // The MCP service (qits-3494), served at mcp.<env>.<domain>.
+                    "platform-access-monorepo", "mcp");
 
     /**
      * <b>The labels the EDGE publishes that no application name spells</b> — the three app names

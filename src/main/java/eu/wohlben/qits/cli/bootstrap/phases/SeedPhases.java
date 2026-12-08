@@ -2227,8 +2227,9 @@ public class SeedPhases {
      * {@code pacts/*_<provider>.json} of the consumer's release, under {@code pacts/} in a jar,
      * with a pom of the coordinate and the packager's description.
      * <p>
-     * The consumers include three repositories that are none of the platform's —
-     * {@link PlatformModel#READ_ONLY_REPOS} — which the sources phase clones for this.
+     * The consumers include two repositories that are none of the platform's —
+     * {@link PlatformModel#READ_ONLY_REPOS} — which the sources phase clones for this, and
+     * qits-platform-access-monorepo, which is the platform's own since it deploys (qits-3494).
      */
     public Phase seedPacts() {
         return contractPhase("seed-pacts",

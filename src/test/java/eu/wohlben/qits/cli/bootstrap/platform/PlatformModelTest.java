@@ -369,6 +369,8 @@ class PlatformModelTest {
         expected.put("toggles", "qits-toggles-service");
         expected.put("agents", "qits-agents-service");
         expected.put("agents-daemon", "qits-agents-daemon");
+        // The MCP service's repository, hosted and deployed since qits-3494.
+        expected.put("platform-access-monorepo", "qits-platform-access-monorepo");
 
         // Every repository of the platform, and nothing that is not one.
         assertThat(ESTATE.repos())
@@ -395,7 +397,7 @@ class PlatformModelTest {
         assertThat(ESTATE.repos())
                 .filteredOn(name -> !name.equals(OUT_OF_GRAMMAR))
                 .allSatisfy(name -> assertThat(PlatformModel.repo(name)).as(name)
-                        .matches(".*-(service|goservice|frontend|daemon|oci|cli|javalib|jslib|golib)$"));
+                        .matches(".*-(service|goservice|frontend|daemon|oci|cli|javalib|jslib|golib|monorepo)$"));
         // And the spellings the renames replaced are gone: a name that resolves to no repository on
         // the git host creates one, pushes to it, and waits an hour for a build nobody asked for.
         assertThat(ESTATE.repos().stream().map(PlatformModel::repo))
@@ -493,7 +495,8 @@ class PlatformModelTest {
                 "workspaces-goservice", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "edge", "deployments", "certificates", "network-access",
-                "dns", "gateway", "public", "egress", "toggles", "agents");
+                "dns", "gateway", "public", "egress", "toggles", "agents",
+                "platform-access-monorepo");
         // The chain's three deploy as the application their deployments.yml names, never as the
         // repository: the train waits for that row (qits-3256, qits-3259, qits-3262).
         assertThat(PlatformModel.application("dns")).isEqualTo("qits-dns");
@@ -1203,19 +1206,20 @@ class PlatformModelTest {
      * bootstrap since. A derivation asserted against itself would pass while the platform and the
      * template disagreed.
      * <p>
-     * Twenty-nine entries: the environment, the twenty-five deployables' browser labels
+     * Thirty-one entries: the environment, the twenty-six deployables' browser labels
      * (qits-network-access joined the estate's deploys with qits-2830; qits-dns, qits-gateway and
      * qits-public with the direct-access chain; qits-agents, qits-egress and qits-toggles with the
      * estate fixture in qits-3320), {@code workspaces-goservice}'s derived label beside the host
-     * {@code workspaces} it declares (qits-3354), and the edge app labels no
+     * {@code workspaces} it declares (qits-3354), the MCP service's derived label
+     * {@code access-mcp-service} beside the host {@code mcp} it declares (qits-3494), and the edge app labels no
      * application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
      */
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
-                + "agents,artifacts,certificates,ci,containers,deployments,dns,docs,edge,egress,"
-                + "events,gateway,githost,githost-goservice,idp,maintenance,mirror,network-access,"
+                + "access-mcp-service,agents,artifacts,certificates,ci,containers,deployments,dns,docs,edge,egress,"
+                + "events,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");
     }
@@ -1273,14 +1277,15 @@ class PlatformModelTest {
     }
 
     /**
-     * <b>Three repositories the boot reads and never hosts</b> (qits-889): the pact consumers and
-     * the binary pin's producer that are no part of the pipeline. Cloned — they are in the source
-     * list — and named nowhere a repository gets created, pushed or replayed.
+     * <b>Two repositories the boot reads and never hosts</b> (qits-889): the pact consumers that
+     * are no part of the pipeline. Cloned — they are in the source list — and named nowhere a
+     * repository gets created, pushed or replayed. qits-platform-access-monorepo was the third
+     * until it had to deploy (qits-3494); phase 1 still reads its binary pin and pacts.
      */
     @Test
     void theReadOnlyRepositoriesAreClonedButNeverHosted() {
         assertThat(PlatformModel.READ_ONLY_REPOS)
-                .containsExactly("bootstrap-cli", "landing-app", "platform-access-monorepo");
+                .containsExactly("bootstrap-cli", "landing-app");
         assertThat(ESTATE.sourceRepos()).containsAll(ESTATE.repos())
                 .containsAll(PlatformModel.READ_ONLY_REPOS);
         assertThat(ESTATE.repos()).doesNotContainAnyElementsOf(
@@ -1328,7 +1333,7 @@ class PlatformModelTest {
     void everyDeclaredApplicationIsTheOneTheModelDerives() throws java.io.IOException {
         // The read-only repositories are cloned for their pacts and never deployed by the boot, so
         // the application they declare is no row it waits for: qits-landing-app declares
-        // qits-landing, qits-platform-access-monorepo its MCP service.
+        // qits-landing. qits-platform-access-monorepo is held like any deploy since qits-3494.
         List<String> readOnly = PlatformModel.READ_ONLY_REPOS.stream().map(PlatformModel::repo).toList();
         Map<String, String> declared = new LinkedHashMap<>();
         try (java.util.stream.Stream<java.nio.file.Path> repos = java.nio.file.Files.list(EstateFixture.DIR)) {
@@ -1347,6 +1352,7 @@ class PlatformModelTest {
             }
         }
         assertThat(declared).as("the fixture's declared applications")
+                .containsEntry("qits-platform-access-monorepo", "qits-platform-access-mcp-service")
                 .containsEntry("qits-egress-service", "qits-egress")
                 .containsEntry("qits-toggles-service", "qits-toggles")
                 .containsEntry("qits-agents-service", "qits-agents");
@@ -1374,5 +1380,32 @@ class PlatformModelTest {
         assertThat(ESTATE.deploys()).contains("egress", "toggles", "agents")
                 .doesNotContain("egress-service", "toggles-service", "agents-service",
                         "agents-daemon");
+    }
+
+    /**
+     * <b>A cold boot deploys the MCP service</b> (qits-3494). qits-platform-access-monorepo was
+     * read-only, so it derived no deploy and the service stayed down. It is a platform repository
+     * now: hosted, pushed and deployed by the train, its deploy waiting for the application its
+     * deployments.yml spells — and its phase-1 seeds still read from it by its model name.
+     */
+    @Test
+    void theMcpServiceIsDeployedByTheTrainAsTheApplicationItsFileSpells() {
+        assertThat(PlatformModel.nameOf("qits-platform-access-monorepo"))
+                .isEqualTo("platform-access-monorepo");
+        assertThat(PlatformModel.READ_ONLY_REPOS).doesNotContain("platform-access-monorepo");
+        assertThat(ESTATE.repos()).contains("platform-access-monorepo");
+        assertThat(ESTATE.deploys()).contains("platform-access-monorepo");
+        assertThat(PlatformModel.application("platform-access-monorepo"))
+                .isEqualTo("qits-platform-access-mcp-service");
+        assertThat(PlatformModel.wireAlias("platform-access-monorepo", "dev"))
+                .isEqualTo("dev-qits-platform-access-mcp-service");
+        // The door and the deployer stay last: the MCP service deploys before both.
+        List<String> deploys = ESTATE.deploys();
+        assertThat(deploys.indexOf("platform-access-monorepo"))
+                .isLessThan(deploys.indexOf("edge"))
+                .isLessThan(deploys.indexOf("deployments"));
+        // Phase 1 still reads the binary pin from it.
+        assertThat(PlatformModel.mavenModule("platform-access-monorepo"))
+                .isEqualTo("platform-access-cli-binary");
     }
 }
