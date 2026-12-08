@@ -75,7 +75,9 @@ class BootOrderEstateTest {
                 "system", "edge", "deployments", "certificates", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
                 // qits-3259, qits-3262).
-                "dns", "gateway", "public");
+                "dns", "gateway", "public",
+                // Under their model names too, not as qits-egress-service etc. (qits-3320).
+                "egress", "toggles", "agents");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
                 .doesNotContain("oci-postgresql");
@@ -99,7 +101,9 @@ class BootOrderEstateTest {
                 "workspace-daemon", "system-runner-daemon", "projects-daemon",
                 "registries", "userflows", "coding-agents", "runner", "ci-daemon", "oci",
                 // The Go githost's go.mod pins both at a release (qits-3155).
-                "integrations-golib", "eventstream-golib");
+                "integrations-golib", "eventstream-golib",
+                // qits-agents-service pins its protocol jar at a release (qits-3320).
+                "agents-daemon");
         assertThat(order.replays())
                 .as("qits/workspace-editor and qits-workspace-editor-image are pinned by nobody"
                         + " (NOT_BUILT: no consumer since qits-1152), so the editor is pushed only")

@@ -360,6 +360,12 @@ class PlatformModelTest {
         expected.put("coding-agents", "qits-coding-agents");
         // The boot-order library (qits-3): the default qits-<name> is already its repository.
         expected.put("bootstrap-javalib", "qits-bootstrap-javalib");
+        // Deployed by the train; the three services named by their application (qits-3320), the
+        // daemon by the plain derivation.
+        expected.put("egress", "qits-egress-service");
+        expected.put("toggles", "qits-toggles-service");
+        expected.put("agents", "qits-agents-service");
+        expected.put("agents-daemon", "qits-agents-daemon");
 
         // Every repository of the platform, and nothing that is not one.
         assertThat(ESTATE.repos())
@@ -484,7 +490,7 @@ class PlatformModelTest {
                 "workspaces", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "edge", "deployments", "certificates", "network-access",
-                "dns", "gateway", "public");
+                "dns", "gateway", "public", "egress", "toggles", "agents");
         // The chain's three deploy as the application their deployments.yml names, never as the
         // repository: the train waits for that row (qits-3256, qits-3259, qits-3262).
         assertThat(PlatformModel.application("dns")).isEqualTo("qits-dns");
@@ -1193,19 +1199,20 @@ class PlatformModelTest {
      * bootstrap since. A derivation asserted against itself would pass while the platform and the
      * template disagreed.
      * <p>
-     * Twenty-five entries: the environment, the twenty-two deployables' browser labels
+     * Twenty-eight entries: the environment, the twenty-five deployables' browser labels
      * (qits-network-access joined the estate's deploys with qits-2830; qits-dns, qits-gateway and
-     * qits-public with the direct-access chain), and the edge app labels no
+     * qits-public with the direct-access chain; qits-agents, qits-egress and qits-toggles with the
+     * estate fixture in qits-3320), and the edge app labels no
      * application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
      */
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
-                + "artifacts,certificates,ci,containers,deployments,dns,docs,edge,events,"
-                + "gateway,githost,githost-goservice,idp,maintenance,mirror,network-access,"
+                + "agents,artifacts,certificates,ci,containers,deployments,dns,docs,edge,egress,"
+                + "events,gateway,githost,githost-goservice,idp,maintenance,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,"
-                + "stt,system,workspaces");
+                + "stt,system,toggles,workspaces");
     }
 
     /**
@@ -1283,7 +1290,7 @@ class PlatformModelTest {
     }
 
     /**
-     * <b>{@link PlatformModel#DEFERRED_TO_PHASE_4} holds exactly the brief's six satellites and the boot-order library (qits-3), and
+     * <b>{@link PlatformModel#DEFERRED_TO_PHASE_4} holds exactly the brief's six satellites, the boot-order library (qits-3) and qits-3320's four, and
      * {@link PlatformModel#NOT_BUILT} the three retired or unused entries beside them</b>
      * (qits-889). The two used to be one list; splitting them keeps "phase 4 still wants this"
      * apart from "nobody wants this any more", and neither list may claim an entry of the other.
@@ -1292,7 +1299,9 @@ class PlatformModelTest {
     void deferredToPhaseFourIsExactlyTheSixSatellitesAndNotBuiltTheThreeRetiredEntries() {
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet()).containsExactlyInAnyOrder(
                 "stt", "docs", "observability", "maintenance", "orchestrator", "landing-app",
-                "bootstrap-javalib", "public");
+                "bootstrap-javalib", "public",
+                // qits-3320: deployed by the train, and nothing the boot brings up calls them.
+                "egress", "toggles", "agents", "agents-daemon");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
                 "oci-workspace-editor");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())
@@ -1301,5 +1310,64 @@ class PlatformModelTest {
                 .allSatisfy(reason -> assertThat(reason).isNotBlank());
         assertThat(PlatformModel.NOT_BUILT.values())
                 .allSatisfy(reason -> assertThat(reason).isNotBlank());
+    }
+
+    /**
+     * <b>The application the boot waits for is the one each repository's deployments.yml names</b>
+     * (qits-3320). The train's {@code deploy-<name>} phase waits for the row of
+     * {@code application(nameOf(repository))}; a repository whose file says otherwise is a wait for
+     * a row the deployer never writes. qits-egress-service, qits-toggles-service and
+     * qits-agents-service were three such waits until {@code REPOSITORIES} named them.
+     */
+    @Test
+    void everyDeclaredApplicationIsTheOneTheModelDerives() throws java.io.IOException {
+        // The read-only repositories are cloned for their pacts and never deployed by the boot, so
+        // the application they declare is no row it waits for: qits-landing-app declares
+        // qits-landing, qits-platform-access-monorepo its MCP service.
+        List<String> readOnly = PlatformModel.READ_ONLY_REPOS.stream().map(PlatformModel::repo).toList();
+        Map<String, String> declared = new LinkedHashMap<>();
+        try (java.util.stream.Stream<java.nio.file.Path> repos = java.nio.file.Files.list(EstateFixture.DIR)) {
+            for (java.nio.file.Path dir : repos.sorted().toList()) {
+                java.nio.file.Path file = dir.resolve("files/.config/qits/deployments.yml.fixture");
+                if (!java.nio.file.Files.isRegularFile(file)) {
+                    continue;
+                }
+                for (String line : java.nio.file.Files.readAllLines(file)) {
+                    java.util.regex.Matcher m =
+                            java.util.regex.Pattern.compile("^application:\\s*(\\S+)").matcher(line);
+                    if (m.find()) {
+                        declared.put(dir.getFileName().toString(), m.group(1));
+                    }
+                }
+            }
+        }
+        assertThat(declared).as("the fixture's declared applications")
+                .containsEntry("qits-egress-service", "qits-egress")
+                .containsEntry("qits-toggles-service", "qits-toggles")
+                .containsEntry("qits-agents-service", "qits-agents");
+        declared.forEach((repository, application) -> {
+            if (readOnly.contains(repository)) {
+                return;
+            }
+            assertThat(PlatformModel.application(PlatformModel.nameOf(repository)))
+                    .as("the application %s's deployments.yml names", repository)
+                    .isEqualTo(application);
+        });
+    }
+
+    /** The three train deploys qits-3320 named: the application drops the role, the repository keeps it. */
+    @Test
+    void egressTogglesAndAgentsDeployAsTheApplicationTheirFilesName() {
+        assertThat(PlatformModel.application("egress")).isEqualTo("qits-egress");
+        assertThat(PlatformModel.repo("egress")).isEqualTo("qits-egress-service");
+        assertThat(PlatformModel.application("toggles")).isEqualTo("qits-toggles");
+        assertThat(PlatformModel.repo("toggles")).isEqualTo("qits-toggles-service");
+        assertThat(PlatformModel.application("agents")).isEqualTo("qits-agents");
+        assertThat(PlatformModel.repo("agents")).isEqualTo("qits-agents-service");
+        // The daemon keeps the plain derivation, and declares no deployment.
+        assertThat(PlatformModel.nameOf("qits-agents-daemon")).isEqualTo("agents-daemon");
+        assertThat(ESTATE.deploys()).contains("egress", "toggles", "agents")
+                .doesNotContain("egress-service", "toggles-service", "agents-service",
+                        "agents-daemon");
     }
 }

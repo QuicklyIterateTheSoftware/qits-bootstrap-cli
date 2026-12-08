@@ -1450,7 +1450,9 @@ class PipelinePhasesTest {
                 .containsExactlyInAnyOrder("bootstrap-javalib", "spa-ui-components",
                         "integrations-angular", "oci-workspace", "workspace-daemon",
                         "system-runner-daemon", "projects-daemon", "runner", "ci-daemon", "oci",
-                        "integrations-golib", "eventstream-golib");
+                        "integrations-golib", "eventstream-golib",
+                        // qits-agents-service pins qits-agents-daemon-protocol (qits-3320).
+                        "agents-daemon");
     }
 
     // --- when a tag that already stands still needs its build ------------------------------------

@@ -179,14 +179,15 @@ public final class PlatformModel {
     /**
      * <b>THE REPOSITORIES PHASE 1 DOES NOT BUILD BECAUSE NOTHING THE BOOT BRINGS UP CALLS THEM
      * YET, each with the reason</b> (qits-889). Phase 1 builds everything the platform needs to
-     * run in steady state; these six are left to phase 4 — the release replays and the train —
+     * run in steady state; these are left to phase 4 — the release replays and the train —
      * and the summary prints this list so the gap is stated rather than discovered. Every other
      * repository the model clones is built in phase 1 ({@code SeedPhases.phaseOneBuilds}) or is in
      * {@link #NOT_BUILT}, and a test holds the three together. A frontend of a deferred service is
      * deferred with it: its bundle ships in that service's image.
      * <p>
      * The brief's six are genuine satellites, each wanted later; {@code bootstrap-javalib} joined them
-     * in qits-3 on the same terms — its only consumers are a deferred service and this CLI. {@link #NOT_BUILT} is the
+     * in qits-3 on the same terms — its only consumers are a deferred service and this CLI — and
+     * qits-egress, qits-toggles, qits-agents and qits-agents-daemon in qits-3320. {@link #NOT_BUILT} is the
      * other half of what that coverage test found: repositories the model clones that nothing
      * built here is waiting on at all.
      */
@@ -207,11 +208,22 @@ public final class PlatformModel {
             "landing-app", "the apex browser app — no service depends on it (its pacts are packed)",
             // The boot-order library (qits-3): its jar reaches the store by its release replay.
             "bootstrap-javalib",
-            "the boot-order library — only qits-maintenance (itself deferred) and this CLI link it");
+            "the boot-order library — only qits-maintenance (itself deferred) and this CLI link it",
+            // The outbound gateway (qits-3320): the train deploys it, and until then the seed edge
+            // writes DNS and orders certificates at Hetzner directly.
+            "egress", "the outbound gateway — the train deploys it; the seed edge calls Hetzner directly",
+            // Feature toggles (qits-3320): its callers, qits-orchestrator and qits-landing-app, are
+            // deferred themselves.
+            "toggles", "feature toggles — its callers qits-orchestrator and qits-landing-app are deferred",
+            // The agent roster (qits-3320): nothing the boot brings up before the train calls it.
+            "agents", "the agent roster service — nothing the boot brings up calls it",
+            // The process inside a long-running agent (qits-3320): only qits-agents-service pins its
+            // protocol jar, and that service is deferred too.
+            "agents-daemon", "the agent's in-container daemon — only qits-agents-service (deferred) pins its protocol");
 
     /**
      * <b>THE REPOSITORIES THE MODEL CLONES THAT ARE NOT DEFERRED WORK AT ALL, each with the
-     * reason</b> (qits-889). {@link #DEFERRED_TO_PHASE_4} is six satellites phase 1 skips because
+     * reason</b> (qits-889). {@link #DEFERRED_TO_PHASE_4} is the satellites phase 1 skips because
      * their turn is later; this is the unused entry the same coverage test found beside them (the
      * retired workspaces runner and client were two more until they left the wrapper, and the boot
      * stopped cloning them with it) — nothing ahead ever wants it built, so it is named here
@@ -551,6 +563,13 @@ public final class PlatformModel {
             Map.entry("dns", "qits-dns-service"),
             Map.entry("gateway", "qits-gateway-service"),
             Map.entry("public", "qits-public-service"),
+            // THE SAME FIX FOR THREE MORE (qits-3320). Each deployments.yml names the application
+            // without the role, so without an entry the train waited for qits-egress-service,
+            // qits-toggles-service and qits-agents-service, rows the deployer never writes.
+            // qits-agents-daemon needs none: it derives agents-daemon and deploys nothing.
+            Map.entry("egress", "qits-egress-service"),
+            Map.entry("toggles", "qits-toggles-service"),
+            Map.entry("agents", "qits-agents-service"),
 
             // What used to be the platform tier. Both halves of the plane have moved: these
             // repositories dropped the -platform- modifier and their applications dropped the

@@ -280,3 +280,27 @@
 	branch = main
 	ignore = all
 	update = merge
+[submodule "qits-egress-service"]
+	path = components/qits-egress/qits-egress-service
+	url = ../qits-egress-service.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-toggles-service"]
+	path = components/qits-toggles/qits-toggles-service
+	url = ../qits-toggles-service.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-agents-service"]
+	path = components/qits-agents/qits-agents-service
+	url = ../qits-agents-service.git
+	branch = main
+	ignore = all
+	update = merge
+[submodule "qits-agents-daemon"]
+	path = components/qits-agents/qits-agents-daemon
+	url = ../qits-agents-daemon.git
+	branch = main
+	ignore = all
+	update = merge
