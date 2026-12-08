@@ -29,9 +29,22 @@ public class EventsApi {
     private final Http http;
     private final String base;
 
+    /** What a read presents, asked per call; null presents nothing. */
+    private final java.util.function.Supplier<String> authorization;
+
     public EventsApi(Http http, String eventsUrl) {
+        this(http, eventsUrl, () -> null);
+    }
+
+    /**
+     * @param authorization the header value a read presents, or null where there is none yet.
+     *     qits-events checks credentials itself once it is deployed with {@code tls: wildcard}
+     *     (qits-3260), so a bare read of the log is a 401 from then on.
+     */
+    public EventsApi(Http http, String eventsUrl, java.util.function.Supplier<String> authorization) {
         this.http = http;
         this.base = eventsUrl;
+        this.authorization = authorization;
     }
 
     public Http.Response health() {
@@ -55,7 +68,9 @@ public class EventsApi {
             // parameter after decoding and a proxy in between may not agree about what is legal.
             url.append("&cursor=").append(URLEncoder.encode(cursor, StandardCharsets.UTF_8));
         }
-        Http.Response response = http.get(url.toString(), Map.of());
+        String presented = authorization.get();
+        Http.Response response = http.get(url.toString(), presented == null || presented.isBlank()
+                ? Map.of() : Map.of("Authorization", presented));
         return response.ok() ? Optional.of(Json.parse(response.body())) : Optional.empty();
     }
 }

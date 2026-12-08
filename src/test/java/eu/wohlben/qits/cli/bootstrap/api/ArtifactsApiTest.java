@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * <b>What this run presents at the store.</b> Publishing to qits-artifacts is CI's door alone (user
@@ -93,6 +94,51 @@ class ArtifactsApiTest {
         new ArtifactsApi(http, BASE, () -> null).daemonPublished("qits-ci-daemon", "abc123");
 
         assertThat(http.headers.getFirst()).isEmpty();
+    }
+
+    /**
+     * <b>A refused probe stops the caller rather than reading "not published"</b> (qits-3273): every
+     * private service checks credentials itself, so a 401 or 403 says nothing about the store's
+     * content. A 404 is still "not there".
+     */
+    @Test
+    void aRefusedProbeIsAnErrorAndANotFoundIsFalse() {
+        for (int status : new int[] {401, 403}) {
+            ArtifactsApi refused = new ArtifactsApi(new Answering(status), BASE, () -> null);
+            assertThatThrownBy(() -> refused.mavenPublished("eu/wohlben/qits", "qits-x", "1", "jar"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("HTTP " + status).hasMessageContaining("qits-x:1");
+            assertThatThrownBy(() -> refused.imagePublished("qits/ci", "2026.919.1"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> refused.npmPublished("@qits/ui-components", "0.0.4"))
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> refused.daemonPublished("qits-ci-daemon", "abc123"))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+        ArtifactsApi absent = new ArtifactsApi(new Answering(404), BASE, () -> "Bearer t");
+        assertThat(absent.mavenPublished("eu/wohlben/qits", "qits-x", "1", "jar")).isFalse();
+        assertThat(absent.imagePublished("qits/ci", "2026.919.1")).isFalse();
+        assertThat(absent.npmPublished("@qits/ui-components", "0.0.4")).isFalse();
+        assertThat(absent.daemonPublished("qits-ci-daemon", "abc123")).isFalse();
+    }
+
+    /** Answers every read with one status. */
+    private static final class Answering extends Http {
+        private final int status;
+
+        Answering(int status) {
+            this.status = status;
+        }
+
+        @Override
+        public Response get(String url, Map<String, String> sent) {
+            return new Response(status, "");
+        }
+
+        @Override
+        public Response head(String url, Map<String, String> sent) {
+            return new Response(status, "");
+        }
     }
 
     private static final class FakeHttp extends Http {

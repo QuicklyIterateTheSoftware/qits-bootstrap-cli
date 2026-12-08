@@ -509,7 +509,8 @@ public class Boot {
      * every few seconds for the length of a native build: minting a token per poll would be
      * thousands of them.
      */
-    public String storeReadAuthorization() {
+    // Synchronized: the event feed's thread asks for it too (qits-3273).
+    public synchronized String storeReadAuthorization() {
         // Through the edge a read needs a bearer whatever the store's own gate says: the edge
         // gates every method on the registry name, reads included.
         if (!config.machineAuth() && !addresses.throughEdge(REGISTRY_LABEL)) {

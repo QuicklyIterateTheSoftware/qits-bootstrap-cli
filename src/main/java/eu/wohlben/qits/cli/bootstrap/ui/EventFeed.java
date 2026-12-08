@@ -95,8 +95,17 @@ public final class EventFeed implements AutoCloseable {
      * so the caller has no branch of its own.
      */
     public static EventFeed start(BootstrapConfig config, Ui ui) {
-        EventFeed feed = new EventFeed(new EventsApi(new Http(READ_TIMEOUT), config.eventsUrl()),
-                ui, INTERVAL, ZoneId.systemDefault());
+        return start(config, ui, () -> null);
+    }
+
+    /**
+     * The same, presenting {@code authorization} on every read: the deployed qits-events refuses
+     * a bare one (qits-3260, qits-3273).
+     */
+    public static EventFeed start(BootstrapConfig config, Ui ui,
+                                  java.util.function.Supplier<String> authorization) {
+        EventFeed feed = new EventFeed(new EventsApi(new Http(READ_TIMEOUT), config.eventsUrl(),
+                authorization), ui, INTERVAL, ZoneId.systemDefault());
         if (config.eventsFeed()) {
             feed.thread = Thread.ofPlatform().name("events-feed").daemon().start(feed::loop);
         }

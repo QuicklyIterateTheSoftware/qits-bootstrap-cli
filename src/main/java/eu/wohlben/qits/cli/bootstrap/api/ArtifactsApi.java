@@ -109,7 +109,23 @@ public class ArtifactsApi {
      * are behind the machine gate too.
      */
     public boolean imagePublished(String repository, String tag) {
-        return image(repository, tag).ok();
+        return held(image(repository, tag), repository + ":" + tag);
+    }
+
+    /**
+     * <b>A probe's answer, where a refusal is never "not there"</b> (qits-3273). Every private
+     * service checks credentials itself since qits-3260, so a store read with no or a stale bearer
+     * answers 401 or 403 — and read as "not published", it would ask for a publish or a release
+     * build the store does not need. So a refusal stops the caller, naming it.
+     */
+    private static boolean held(Http.Response answer, String what) {
+        if (answer.status() == 401 || answer.status() == 403) {
+            throw new IllegalStateException("qits-artifacts refused this run's read of " + what
+                    + " (HTTP " + answer.status() + "): the read had no valid credential, so"
+                    + " whether it is published is unknown. The bootstrap's token comes from the"
+                    + " idp — check that it answers, then rerun.");
+        }
+        return answer.ok();
     }
 
     /**
@@ -137,14 +153,15 @@ public class ArtifactsApi {
      * its own packument lists. HEAD, so a probe moves no bytes.
      */
     public boolean npmPublished(String packageName, String version) {
-        return http.head(npmTarballUrl(base(), packageName, version), readHeaders()).ok();
+        return held(http.head(npmTarballUrl(base(), packageName, version), readHeaders()),
+                packageName + "@" + version);
     }
 
     /** Is this maven coordinate already published? */
     public boolean mavenPublished(String groupPath, String artifactId, String version, String extension) {
         String url = base() + "/maven/maven/" + groupPath + "/" + artifactId + "/" + version + "/"
                 + artifactId + "-" + version + "." + extension;
-        return http.get(url, readHeaders()).ok();
+        return held(http.get(url, readHeaders()), artifactId + ":" + version);
     }
 
     /**
@@ -156,7 +173,8 @@ public class ArtifactsApi {
      * from a refusal and skip the publish the boot needs.
      */
     public boolean daemonPublished(String name, String version) {
-        return http.head(base() + "/daemons/" + name + "/" + version, readHeaders()).ok();
+        return held(http.head(base() + "/daemons/" + name + "/" + version, readHeaders()),
+                name + " " + version);
     }
 
     /**

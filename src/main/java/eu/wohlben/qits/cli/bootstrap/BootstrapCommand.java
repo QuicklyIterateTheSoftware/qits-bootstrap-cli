@@ -202,7 +202,15 @@ public class BootstrapCommand implements Callable<Integer> {
             Runtime.getRuntime().addShutdownHook(restore);
             // Started with the boot rather than by a phase: the platform's events run across the
             // whole run, and for the first phases there is no service to read them from yet.
-            EventFeed feed = EventFeed.start(effective, ui);
+            // With the bootstrap's own token once it has one: the deployed qits-events refuses a
+            // bare read. A token that cannot be made reads bare, and the feed says it stopped.
+            EventFeed feed = EventFeed.start(effective, ui, () -> {
+                try {
+                    return boot.storeReadAuthorization();
+                } catch (RuntimeException noToken) {
+                    return null;
+                }
+            });
             RunResult result;
             try {
                 // THROUGH THE BOOT, so the publishing identity goes back even when the run did
