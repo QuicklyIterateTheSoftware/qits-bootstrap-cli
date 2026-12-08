@@ -1712,6 +1712,29 @@ public class PipelinePhases {
         });
     }
 
+    /**
+     * <b>qits-certificates becomes the certificate writer from its next deploy</b> (qits-3273):
+     * {@link DeploymentSettings#CERTIFICATES_WRITER}, written after the seed deploys and before
+     * the train, which deploys qits-certificates again. Its seed deploy ran as a follower and took
+     * over the seed edge's certificate; see that constant for why the order matters.
+     */
+    public Phase certificatesWriter() {
+        return new Phase("certificates-writer",
+                "make qits-certificates the certificate writer from its next deploy", ctx -> {
+            String env = boot.config.envName();
+            DeploymentSettings.Setting writer = DeploymentSettings.CERTIFICATES_WRITER;
+            Http.Response answer = boot.pd.putSetting(writer.application(), env, writer.key(),
+                    writer.value(), writer.secret());
+            if (!answer.ok()) {
+                throw new IllegalStateException("the deployer refused the setting " + writer
+                        + " in " + env + ": HTTP " + answer.status());
+            }
+            ctx.log("  " + writer + " = " + writer.value() + ": qits-certificates orders and renews"
+                    + " the public certificate from its train deploy on");
+            ctx.note(writer.key() + "=" + writer.value());
+        });
+    }
+
     private void reconcileEnvironmentOnce(PhaseContext ctx) throws Exception {
             String name = boot.config.envName();
             Optional<String> existing = boot.pd.environmentId(name);

@@ -305,6 +305,10 @@ public final class BootstrapPlan {
         for (String name : PlatformModel.SEED_DEPLOYED) {
             phases.add(pipeline.seedDeploy(name));
         }
+        // AFTER qits-certificates' seed deploy, which ran as a follower and took over the seed
+        // edge's certificate, and before the train deploys it again (qits-3273): from that deploy
+        // on it is the writer, as on the live platform. See DeploymentSettings.CERTIFICATES_WRITER.
+        phases.add(pipeline.certificatesWriter());
         // THE DOOR THE TARGET DIALS, proved before it dials: the target's runner reaches
         // qits-system, the idp and the registry through the platform's own edge over a
         // certificate it has to trust, and so does the ci-daemon in every CI slot it starts.

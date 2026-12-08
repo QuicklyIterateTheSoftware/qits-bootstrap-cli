@@ -371,9 +371,9 @@ class BootstrapPlanTest {
             // dials it; the host joins the private network between the declaration and the
             // runner's start (qits-2830).
             int target = ids.indexOf("target-localhost");
-            assertThat(ids.subList(target - 2, target + 5)).containsExactly(
-                    "seed-deploy-edge", "edge-ready", "target-localhost", "host-join",
-                    "target-runner", "target-connected", "plan-train");
+            assertThat(ids.subList(target - 3, target + 5)).containsExactly(
+                    "seed-deploy-edge", "certificates-writer", "edge-ready", "target-localhost",
+                    "host-join", "target-runner", "target-connected", "plan-train");
             assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(3);
             assertThat(ids).doesNotContain("runner-localhost", "runner-connected",
                     "workspaces-runner-localhost", "workspaces-runner-connected");
@@ -927,5 +927,22 @@ class BootstrapPlanTest {
                 "workspaces-service");
         assertThat(built).containsKeys("workspaces-goservice", "system-golib",
                 "oci-workspace", "workspace-daemon", "projects-daemon", "platform-access-monorepo");
+    }
+
+    /**
+     * <b>qits-certificates becomes the writer between its seed deploy and the train</b>
+     * (qits-3273): its seed deploy runs as a follower and takes over the seed edge's certificate,
+     * and the train deploys it again as the writer. In both arms.
+     */
+    @Test
+    void qitsCertificatesBecomesTheWriterAfterItsSeedDeployAndBeforeTheTrain() {
+        for (Map<String, String> env : List.of(Map.<String, String>of(),
+                Map.of("QITS_SKIP_BUILD", "1"))) {
+            List<String> ids = ids(plan(env));
+
+            assertThat(ids.stream().filter("certificates-writer"::equals)).hasSize(1);
+            assertThat(ids).containsSubsequence("deployment-settings", "seed-deploy-certificates",
+                    "seed-deploy-edge", "certificates-writer", "plan-train");
+        }
     }
 }

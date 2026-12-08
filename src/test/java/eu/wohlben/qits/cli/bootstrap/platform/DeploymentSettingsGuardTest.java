@@ -41,14 +41,15 @@ class DeploymentSettingsGuardTest {
         List<DeploymentSettings.Setting> settings =
                 DeploymentSettings.of(inputs(8080, List.of(), "hetzner-secret"));
 
-        // inputs() carries mode "production", the image's own default, so neither
-        // QITS_EDGE_ACME_ENABLED nor QITS_EDGE_ACME_MODE is stated — and the TLS PEM rows are the
-        // edge image's own now (qits-2009) and are never written here at all.
+        // The deployed edge orders nothing and qits-certificates does (qits-3273). The TLS PEM
+        // rows are the edge image's own (qits-2009) and are never written here at all.
         assertThat(keys(settings)).containsExactly(
                 "qits-deployments QITS_DOMAIN",
                 "qits-deployments QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
                 "qits-deployments QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH",
+                "qits-edge QITS_EDGE_ACME_ENABLED",
                 "qits-edge QITS_EDGE_ACME_EMAIL",
+                "qits-certificates QITS_CERTIFICATES_ACME_MODE",
                 // The Hetzner token is qits-egress's route secret since qits-2618; the edge calls
                 // through it and holds none.
                 "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
@@ -171,66 +172,55 @@ class DeploymentSettingsGuardTest {
         }
     }
 
+    /**
+     * <b>The deployed edge is told ACME is off, whatever the mode</b> (qits-3273): qits-certificates
+     * orders. The row and the e-mail exist on every boot, because qits-edge-private inherits both
+     * and the deployer refuses a variant whose inherited key has no row. {@code false} also differs
+     * from the image default, which the deployer would retire as redundant (qits-3437).
+     */
     @Test
-    void anEdgeWithoutAcmeIsToldSoAndNothingAboutAnAccount() {
-        List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
-                new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, false, "off",
-                        "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(), "pg", "push",
-                        ""));
+    void theDeployedEdgeOrdersNothingInEveryMode() {
+        for (String mode : List.of("production", "staging", "off")) {
+            List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
+                    new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, !"off".equals(mode),
+                            mode, "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(),
+                            "pg", "push", ""));
 
-        assertThat(keys(settings)).contains("qits-edge QITS_EDGE_ACME_ENABLED")
-                .doesNotContain("qits-edge QITS_EDGE_ACME_MODE", "qits-edge QITS_EDGE_ACME_EMAIL",
-                        "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
-                        "qits-ci QITS_CI_DAEMON_VERSION_OVERRIDE");
-        // The image's own default is ACME on, so this installation states it only to turn it off.
-        assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_ENABLED")).isEqualTo("false");
+            assertThat(keys(settings)).as(mode).containsOnlyOnce("qits-edge QITS_EDGE_ACME_ENABLED")
+                    .containsOnlyOnce("qits-edge QITS_EDGE_ACME_EMAIL")
+                    .doesNotContain("qits-edge QITS_EDGE_ACME_MODE",
+                            "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
+                            "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
+                            "qits-edge QUARKUS_TLS_RELOAD_PERIOD");
+            assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_ENABLED")).as(mode)
+                    .isEqualTo("false");
+            assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_EMAIL")).as(mode)
+                    .isEqualTo("hostmaster@qits-dev.eu");
+        }
     }
 
     /**
-     * <b>The image's own defaults are ACME on and mode production</b> (qits-2009): an installation
-     * that matches both states neither row, and the TLS PEM rows never again at all.
+     * <b>qits-certificates is told its mode on every boot</b>, because its own default is
+     * staging; ACME off is mode {@code off}. Whether it orders at all is the writer row, which is
+     * never among these: it is written after its seed deploy (qits-3273).
      */
     @Test
-    void acmeOnAtProductionWritesNeitherEnabledNorModeNorTls() {
-        List<String> keys = keys(DeploymentSettings.of(new DeploymentSettings.Inputs("prod",
-                "qits-dev.eu", 8080, true, "production", "hostmaster@qits-dev.eu", "token",
-                "203.0.113.7", List.of(), "pg", "push", "")));
+    void qitsCertificatesGetsItsModeAndNeverTheWriterRowHere() {
+        for (String mode : List.of("production", "staging", "off")) {
+            List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
+                    new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, !"off".equals(mode),
+                            mode, "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(),
+                            "pg", "push", ""));
 
-        assertThat(keys).doesNotContain("qits-edge QITS_EDGE_ACME_ENABLED",
-                "qits-edge QITS_EDGE_ACME_MODE", "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
-                "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
-                "qits-edge QUARKUS_TLS_RELOAD_PERIOD");
-        // The comparison is case-insensitive: a mode spelled any other way than lowercase still
-        // matches the image's default and states nothing.
-        List<String> keysMixedCase = keys(DeploymentSettings.of(new DeploymentSettings.Inputs(
-                "prod", "qits-dev.eu", 8080, true, "Production", "hostmaster@qits-dev.eu", "token",
-                "203.0.113.7", List.of(), "pg", "push", "")));
-        assertThat(keysMixedCase).doesNotContain("qits-edge QITS_EDGE_ACME_MODE");
-    }
-
-    /** ACME on but staging, the one case this installation differs from the image: MODE is stated. */
-    @Test
-    void acmeOnAtStagingWritesModeButNotEnabled() {
-        List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
-                new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, true, "staging",
-                        "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(), "pg", "push",
-                        ""));
-
-        assertThat(keys(settings)).doesNotContain("qits-edge QITS_EDGE_ACME_ENABLED")
-                .contains("qits-edge QITS_EDGE_ACME_MODE");
-        assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_MODE")).isEqualTo("staging");
-    }
-
-    /** ACME off, the one case this installation differs from the image: ENABLED is stated false. */
-    @Test
-    void acmeOffWritesEnabledFalse() {
-        List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
-                new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, false, "off",
-                        "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(), "pg", "push",
-                        ""));
-
-        assertThat(keys(settings)).containsOnlyOnce("qits-edge QITS_EDGE_ACME_ENABLED");
-        assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_ENABLED")).isEqualTo("false");
+            assertThat(value(settings, "qits-certificates", "QITS_CERTIFICATES_ACME_MODE"))
+                    .as(mode).isEqualTo(mode);
+            assertThat(keys(settings)).as(mode)
+                    .doesNotContain("qits-certificates QITS_CERTIFICATES_ACME_WRITER");
+        }
+        assertThat(DeploymentSettings.CERTIFICATES_WRITER.application()).isEqualTo("qits-certificates");
+        assertThat(DeploymentSettings.CERTIFICATES_WRITER.key()).isEqualTo("QITS_CERTIFICATES_ACME_WRITER");
+        assertThat(DeploymentSettings.CERTIFICATES_WRITER.value()).isEqualTo("true");
+        assertThat(DeploymentSettings.CERTIFICATES_WRITER.secret()).isFalse();
     }
 
     /** A blank password is a bug in the run, never a row: it would deploy a database nobody opens. */

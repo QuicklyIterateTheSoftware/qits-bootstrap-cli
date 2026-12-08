@@ -35,6 +35,21 @@ public final class DeploymentSettings {
     /** The deployer's own default for {@code QITS_PORT}, which a setting need not repeat. */
     public static final int DEFAULT_PORT = 8080;
 
+    /**
+     * <b>The row that makes qits-certificates the writer</b> (qits-3273), written by the
+     * {@code certificates-writer} phase after the seed deploys and never by {@link #of}.
+     * <p>
+     * A writer imports nothing from the edges' volume; only a follower does. A cold boot's first
+     * certificate is the seed edge's, on that volume. So qits-certificates is seed-deployed as a
+     * follower, imports it (and the ACME account key) at its first start and serves it; the row
+     * then turns it into the writer at its train deploy, which keeps serving what it imported and
+     * orders nothing until renewal. Written up front, it would order at once through a
+     * qits-egress the train has not deployed yet, and hand every {@code tls: wildcard} service its
+     * temporary platform-CA certificate in the meantime.
+     */
+    public static final Setting CERTIFICATES_WRITER = new Setting(
+            PlatformModel.application("certificates"), "QITS_CERTIFICATES_ACME_WRITER", "true", false);
+
     private DeploymentSettings() {
     }
 
@@ -87,30 +102,34 @@ public final class DeploymentSettings {
         }
 
         String edge = PlatformModel.application("edge");
-        // THE TLS WIRING AND THE ACME ON/PRODUCTION DEFAULTS ARE THE EDGE IMAGE'S OWN NOW
-        // (qits-2009): the PEM paths, the 1m reload period, acme.enabled and acme.mode=production
-        // are baked into the image rather than restated here. A row is stated only where this
-        // installation differs from them.
-        if (!in.acmeEnabled()) {
-            settings.add(plain(edge, "QITS_EDGE_ACME_ENABLED", "false"));
-        } else {
-            // The mode, too, only when it differs from the image's default of production.
-            if (!"production".equalsIgnoreCase(in.acmeMode())) {
-                settings.add(plain(edge, "QITS_EDGE_ACME_MODE", in.acmeMode()));
-            }
-            settings.add(plain(edge, "QITS_EDGE_ACME_EMAIL", in.acmeEmail()));
-            // THE TOKEN IS qits-egress'S, NOT THE DEPLOYED EDGE'S (qits-2523, qits-2618). The
-            // deployed edge sends its Hetzner calls — the DNS-01 TXT records and the address
-            // records — to qits-egress's `hetzner` route with its own qits bearer, and qits-egress
-            // injects the token held in its route secret QITS_EGRESS_SECRET_<NAME>. So the deployed
-            // edge is given no token at all, and the one row that carries it is qits-egress's. A
-            // VALUE, because the deployer mounts no swarm secrets. (The SEED edge alone calls
-            // Hetzner directly, from the swarm secret the stack file mounts — see DomainTokens.)
+        String certificates = PlatformModel.application("certificates");
+        // qits-certificates ORDERS THE PUBLIC CERTIFICATE, AND NO DEPLOYED EDGE DOES (qits-3257,
+        // qits-3273): the live platform's end state since cutover C2. So the deployed edge is told
+        // ACME is off, always — and the row has to exist anyway: qits-edge-private inherits
+        // QITS_EDGE_ACME_ENABLED and QITS_EDGE_ACME_EMAIL, and the deployer refuses a variant whose
+        // inherited key has no row. `false` also differs from the image default `true`, which the
+        // deployer would retire as redundant and then refuse the variant over (qits-3437).
+        // The SEED edge is not affected: the stack file configures it, and it still orders the
+        // boot's first certificate itself (DomainTokens).
+        settings.add(plain(edge, "QITS_EDGE_ACME_ENABLED", "false"));
+        settings.add(plain(edge, "QITS_EDGE_ACME_EMAIL", in.acmeEmail()));
+        // The mode qits-certificates orders from, always: its own default is staging. Whether it
+        // orders at all, QITS_CERTIFICATES_ACME_WRITER, is NOT written here — see
+        // CERTIFICATES_WRITER: it has to start once as a follower first, to take over the seed
+        // edge's certificate.
+        settings.add(plain(certificates, "QITS_CERTIFICATES_ACME_MODE",
+                in.acmeEnabled() ? in.acmeMode() : "off"));
+        if (in.acmeEnabled()) {
+            // THE TOKEN IS qits-egress'S (qits-2523, qits-2618). qits-certificates (DNS-01 TXT
+            // records) and qits-dns (the zone) send their Hetzner calls to qits-egress's `hetzner`
+            // route with their own qits bearer, and qits-egress injects the token held in its
+            // route secret QITS_EGRESS_SECRET_<NAME>. A VALUE, because the deployer mounts no swarm
+            // secrets. (The SEED edge alone calls Hetzner directly, from the swarm secret the stack
+            // file mounts — see DomainTokens.)
             if (present(in.hetznerToken())) {
                 settings.add(secret(PlatformModel.application("egress"),
                         "QITS_EGRESS_SECRET_HETZNER_DNS", in.hetznerToken()));
-                // What the edge writes node.<domain> with (qits-2292), through qits-egress. Without
-                // it the deployed edge keeps no public record at all.
+                // The live platform keeps this row; no current edge reads it (qits-3256 D3).
                 settings.add(plain(edge, "QITS_EDGE_DNS_NODE_ADDRESS", in.nodeAddress()));
                 // THE SAME ADDRESS FOR qits-dns (qits-3256), under the same key: a setting of
                 // qits-dns itself, since a main application cannot inherit one. It is what qits-dns
@@ -125,7 +144,7 @@ public final class DeploymentSettings {
                 // AND THE SAME NAMES FOR qits-certificates (qits-3257, qits-3273), so the names it
                 // wants are the edge's. In follower mode they shape its staging proof; after its
                 // writer cutover, what it orders.
-                settings.add(plain(PlatformModel.application("certificates"),
+                settings.add(plain(certificates,
                         "QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES", String.join(",", in.extraSans())));
             }
         }

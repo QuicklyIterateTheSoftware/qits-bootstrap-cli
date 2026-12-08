@@ -860,15 +860,15 @@ class PipelinePhasesTest {
         boot.state.pgSuperuserPassword = "pg-superuser-secret";
         boot.state.daemonSha = "abc123";
         String base = boot.config.platformDeploymentsUrl() + "/api/settings/";
-        // No QITS_ACME_MODE is set, so this run keeps the config's own default, staging — enabled,
-        // and not the image's production default, so QITS_EDGE_ACME_MODE is stated and
-        // QITS_EDGE_ACME_ENABLED is not. The TLS PEM rows are the image's own now (qits-2009) and
-        // are never written here at all.
+        // No QITS_ACME_MODE is set, so this run keeps the config's own default, staging: that is
+        // the mode qits-certificates is told. The deployed edge orders nothing (qits-3273), and the
+        // TLS PEM rows are the image's own (qits-2009) and are never written here at all.
         for (String row : List.of("qits-deployments/prod/QITS_DOMAIN",
                 "qits-deployments/prod/QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
                 "qits-deployments/prod/QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH",
-                "qits-edge/prod/QITS_EDGE_ACME_MODE",
+                "qits-edge/prod/QITS_EDGE_ACME_ENABLED",
                 "qits-edge/prod/QITS_EDGE_ACME_EMAIL",
+                "qits-certificates/prod/QITS_CERTIFICATES_ACME_MODE",
                 "qits-ci/prod/QITS_CI_DAEMON_VERSION_OVERRIDE",
                 "qits-githost-goservice/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
@@ -886,7 +886,12 @@ class PipelinePhasesTest {
         new PipelinePhases(boot).deploymentSettings().action().run(ctx);
 
         List<String> puts = http.calls.stream().filter(call -> call.startsWith("PUT ")).toList();
-        assertThat(puts).hasSize(13).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(puts).hasSize(14).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(http.bodies.get("PUT " + base + "qits-edge/prod/QITS_EDGE_ACME_ENABLED"))
+                .isEqualTo("{\"value\":\"false\",\"secret\":false}");
+        assertThat(http.bodies.get("PUT " + base
+                + "qits-certificates/prod/QITS_CERTIFICATES_ACME_MODE"))
+                .isEqualTo("{\"value\":\"staging\",\"secret\":false}");
         assertThat(http.bodies.get("PUT " + base
                 + "qits-edge/prod/QITS_EDGE_PRIVATE_DNS_FORWARD_TO"))
                 .isEqualTo("{\"value\":\"prod-qits-dns:5300\",\"secret\":false}");
@@ -896,7 +901,8 @@ class PipelinePhasesTest {
                 "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
                 "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
                 "PUT " + base + "qits-edge/prod/QUARKUS_TLS_RELOAD_PERIOD",
-                "PUT " + base + "qits-edge/prod/QITS_EDGE_ACME_ENABLED");
+                "PUT " + base + "qits-edge/prod/QITS_EDGE_ACME_MODE",
+                "PUT " + base + "qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER");
         assertThat(http.bodies.get("PUT " + base
                 + "qits-oci-postgresql/prod/POSTGRES_PASSWORD"))
                 .isEqualTo("{\"value\":\"pg-superuser-secret\",\"secret\":true}");
@@ -907,7 +913,39 @@ class PipelinePhasesTest {
         assertThat(String.join("\n", ctx.lines)).doesNotContain("pg-superuser-secret")
                 .doesNotContain(boot.config.pushToken())
                 .contains("qits-oci-postgresql POSTGRES_PASSWORD (secret)");
-        assertThat(ctx.note).isEqualTo("13 settings");
+        assertThat(ctx.note).isEqualTo("14 settings");
+    }
+
+    /** certificates-writer writes the one row, under the bootstrap's own bearer (qits-3273). */
+    @Test
+    void certificatesWriterPutsTheWriterRow() throws Exception {
+        CannedHttp http = commissioning(new CannedHttp());
+        Boot boot = runnerBoot(new ScriptedRunner(command -> ScriptedRunner.ok()), http,
+                Map.of("QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7"));
+        String row = "PUT " + boot.config.platformDeploymentsUrl()
+                + "/api/settings/qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER";
+        http.answer(row, 200, "{}");
+        Ctx ctx = new Ctx();
+
+        new PipelinePhases(boot).certificatesWriter().action().run(ctx);
+
+        assertThat(http.calls.stream().filter(call -> call.startsWith("PUT "))).containsExactly(row);
+        assertThat(http.bodies.get(row)).isEqualTo("{\"value\":\"true\",\"secret\":false}");
+        assertThat(http.headers.get(row)).containsKey("Authorization");
+        assertThat(ctx.note).isEqualTo("QITS_CERTIFICATES_ACME_WRITER=true");
+    }
+
+    /** A refused writer row stops the boot: the train would deploy a follower that never renews. */
+    @Test
+    void aRefusedWriterRowStopsTheBoot() throws Exception {
+        CannedHttp http = commissioning(new CannedHttp());
+        Boot boot = runnerBoot(new ScriptedRunner(command -> ScriptedRunner.ok()), http,
+                Map.of("QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7"));
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).certificatesWriter().action().run(new Ctx()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("qits-certificates QITS_CERTIFICATES_ACME_WRITER")
+                .hasMessageContaining("HTTP 500");
     }
 
     /** A refused write stops the boot, naming the row and the status — never the answer's body. */
