@@ -187,6 +187,8 @@ public class Http {
      */
     private Response send(HttpRequest request) {
         try (HttpClient client = HttpClient.newBuilder()
+                // The JVM's roots, and the platform CA once docker-anchor has read it (qits-3273).
+                .sslContext(PlatformTrust.context())
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build()) {

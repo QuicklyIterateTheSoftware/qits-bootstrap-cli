@@ -52,6 +52,8 @@ public final class HttpProbe {
 
     /** One line per argument, in order, on stdout. */
     public static void main(String[] args) {
+        // The platform CA, handed over by the run that started this helper (qits-3273).
+        PlatformTrust.add(System.getenv(PlatformTrust.ANCHORS_ENV));
         Http http = new Http(TIMEOUT);
         for (String url : args) {
             System.out.println(line(url, http.get(url, Map.of())));
