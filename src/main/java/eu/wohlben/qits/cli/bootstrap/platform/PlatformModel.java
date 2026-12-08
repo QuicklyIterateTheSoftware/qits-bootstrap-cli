@@ -161,11 +161,10 @@ public final class PlatformModel {
      * edge resolvers forward to it.</b> The edges' forward rows name {@code <env>-qits-dns:53} and
      * {@code :5300} from their first deployment, so qits-dns has to answer before
      * {@code seed-deploy-edge}. It is also the zone's record writer
-     * ({@code QITS_DNS_ZONE_MODE=write}) and the deployed edges write none. It too has <b>no block
-     * in the seed STACK</b>: in the compose window the seed edge still writes the records
-     * {@code dns-records} waits for, with its direct Hetzner token. The seed edge is retired at
-     * {@code seed-deploy-edge}, and the deployed qits-dns writes through qits-egress from the train
-     * on, so the two writers never overlap.
+     * ({@code QITS_DNS_ZONE_MODE=write}) and no edge writes any. It too has <b>no block in the seed
+     * STACK</b>: in the compose window the bootstrap itself creates the two records
+     * {@code dns-records} waits for (qits-3273), and the deployed qits-dns adopts them. It writes
+     * through qits-egress, so its own writes start once the train has deployed qits-egress.
      */
     public static final List<String> CORE = List.of(
             "edge", "mirror", "artifacts", GITHOST, "projects", "ci",

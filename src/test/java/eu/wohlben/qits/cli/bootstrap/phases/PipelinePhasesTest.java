@@ -2,6 +2,7 @@ package eu.wohlben.qits.cli.bootstrap.phases;
 
 import eu.wohlben.qits.cli.bootstrap.api.CiApi;
 import eu.wohlben.qits.cli.bootstrap.api.HetznerZone;
+import eu.wohlben.qits.cli.bootstrap.api.Json;
 import eu.wohlben.qits.cli.bootstrap.api.Http;
 import eu.wohlben.qits.cli.bootstrap.config.Acme;
 import eu.wohlben.qits.cli.bootstrap.config.TestConfig;
@@ -518,7 +519,7 @@ class PipelinePhasesTest {
     void theDnsLinesCountAndNameEachExposureAndCheckTheTwoNames() {
         String report = domainReport(Acme.Mode.PRODUCTION, "production");
 
-        assertThat(report).contains("dns:       the edge writes node.qits-dev.eu (A 203.0.113.7), the apex and a "
+        assertThat(report).contains("dns:       qits-dns writes node.qits-dev.eu (A 203.0.113.7), the apex and a "
                         + "CNAME per host; no wildcard.")
                 .contains("public  3 RRSets labelled qits-exposure=public:")
                 .contains("@ A, node A, registry.qits CNAME")
@@ -564,6 +565,39 @@ class PipelinePhasesTest {
                 .contains("private not read: no QITS_DNS_HETZNER_TOKEN in this run")
                 .contains("resolves to 198.51.100.9 — NOT the given address 203.0.113.7")
                 .contains("does NOT resolve here: java.net.UnknownHostException");
+    }
+
+    /**
+     * <b>dns-records writes what no one else writes before qits-dns runs</b> (qits-3273): on an
+     * empty zone, node A first and then the registry's CNAME to it.
+     */
+    @Test
+    void anEmptyZoneGetsTheNodeRecordAndThenTheRegistryName() {
+        List<HetznerZone.RrSet> create = PipelinePhases.recordsToCreate(
+                new HetznerZone.Listing(List.of(), null), "qits-dev.eu", "203.0.113.7");
+
+        assertThat(create).containsExactly(
+                new HetznerZone.RrSet("node", "A", List.of("203.0.113.7")),
+                new HetznerZone.RrSet("registry.qits", "CNAME", List.of("node.qits-dev.eu.")));
+    }
+
+    /**
+     * <b>A record that exists is never written over</b>, whatever it holds: a node record with
+     * another address is someone's, and the wait names it rather than this run changing it.
+     */
+    @Test
+    void aListedRecordIsNotWrittenAgainEvenWithAnotherValue() {
+        HetznerZone.Listing foreign = new HetznerZone.Listing(List.of(
+                new HetznerZone.RrSet("node", "A", List.of("198.51.100.9")),
+                new HetznerZone.RrSet("registry.qits", "CNAME", List.of("elsewhere.example."))),
+                null);
+
+        assertThat(PipelinePhases.recordsToCreate(foreign, "qits-dev.eu", "203.0.113.7")).isEmpty();
+        assertThat(PipelinePhases.recordsToCreate(ZONE_PUBLIC, "qits-dev.eu", "203.0.113.7"))
+                .isEmpty();
+        assertThat(PipelinePhases.recordsMissing(foreign, "qits-dev.eu", "203.0.113.7"))
+                .containsExactly("node A holds [198.51.100.9], not 203.0.113.7",
+                        "registry.qits CNAME holds [elsewhere.example.], not node.qits-dev.eu.");
     }
 
     /** A long zone wraps its names rather than printing one line of hundreds of characters. */
@@ -2612,44 +2646,71 @@ class PipelinePhasesTest {
         return edgeBoot(http, env);
     }
 
+    private static final String ZONE_POST = "POST https://api.hetzner.cloud/v1/zones/qits-dev.eu/rrsets";
+
     /**
-     * <b>dns-records passes once the zone lists both records, and asks nothing but the zone</b>
-     * (qits-2293): {@code node} A with the given address and the registry host as a CNAME to
-     * {@code node.<domain>.}. The token is the bearer and is printed nowhere.
+     * <b>dns-records writes the registry's missing CNAME, then passes once the zone lists both
+     * records</b> (qits-2293, qits-3273): {@code node} A with the given address and the registry
+     * host as a CNAME to {@code node.<domain>.}. The token is the bearer and is printed nowhere.
      */
     @Test
-    void dnsRecordsPassesOnceTheZoneListsTheNodeAndTheRegistry() throws Exception {
+    void dnsRecordsWritesTheMissingRegistryNameAndPassesOnceListed() throws Exception {
         int[] asked = {0};
-        CannedHttp http = new CannedHttp().answer(zonePage(1), () -> new Http.Response(200,
-                ++asked[0] < 3 ? rrsets(null, NODE) : rrsets(null, NODE, REGISTRY_CNAME)));
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage(1), () -> new Http.Response(200,
+                        ++asked[0] < 3 ? rrsets(null, NODE) : rrsets(null, NODE, REGISTRY_CNAME)))
+                .answer(ZONE_POST, 201, "{}");
         Boot boot = dnsBoot(http);
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
         new PipelinePhases(boot).dnsRecords().action().run(ctx);
 
         assertThat(asked[0]).isEqualTo(3);
-        assertThat(http.calls).containsOnly(zonePage(1));
+        assertThat(http.calls).containsOnly(zonePage(1), ZONE_POST);
+        assertThat(http.calls.stream().filter(ZONE_POST::equals)).hasSize(1);
+        assertThat(Json.parse(http.bodies.get(ZONE_POST)).path("name").asText())
+                .isEqualTo("registry.qits");
+        assertThat(http.headers.get(ZONE_POST))
+                .containsEntry("Authorization", "Bearer " + HETZNER_TOKEN);
         assertThat(http.headers.get(zonePage(1)))
                 .containsEntry("Authorization", "Bearer " + HETZNER_TOKEN);
+        assertThat(ctx.logs).anyMatch(line -> line.contains("wrote registry.qits CNAME"));
         assertThat(ctx.logs).noneMatch(line -> line.contains(HETZNER_TOKEN));
         // Nothing dialled the registry: that is registry-ready's, and it is not latched here.
         assertThat(boot.registryCertificateProven()).isFalse();
     }
 
-    /** A zone without the registry's CNAME times out naming it, and points at the edge's log. */
+    /** A zone that already lists both records gets no write at all. */
     @Test
-    void aMissingRegistryCnameTimesOutNamingItAndTheEdgesLog() throws Exception {
-        CannedHttp http = new CannedHttp().answer(zonePage(1), 200, rrsets(null, NODE));
+    void aZoneThatListsBothRecordsIsNotWritten() throws Exception {
+        CannedHttp http = new CannedHttp().answer(zonePage(1), 200,
+                rrsets(null, NODE, REGISTRY_CNAME));
         Boot boot = dnsBoot(http);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).dnsRecords().action()
-                .run(new CiLogStreamTest.Recorder()))
+        new PipelinePhases(boot).dnsRecords().action().run(new CiLogStreamTest.Recorder());
+
+        assertThat(http.calls).containsOnly(zonePage(1));
+    }
+
+    /**
+     * A refused write is a log line, and the wait names what the zone holds: a registry name that
+     * exists without this label is someone else's, and this run changes nothing.
+     */
+    @Test
+    void aRefusedWriteTimesOutNamingTheMissingRecord() throws Exception {
+        CannedHttp http = new CannedHttp().answer(zonePage(1), 200, rrsets(null, NODE))
+                .answer(ZONE_POST, 409, "{\"error\":{\"code\":\"uniqueness_error\"}}");
+        Boot boot = dnsBoot(http);
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        assertThatThrownBy(() -> new PipelinePhases(boot).dnsRecords().action().run(ctx))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("no registry.qits CNAME record")
                 .hasMessageNotContaining("no node A")
-                .hasMessageContaining("host records")
-                .hasMessageContaining("docker service logs qits_" + ENV + "-qits-edge")
+                .hasMessageContaining("changes none that exists")
                 .hasMessageNotContaining(HETZNER_TOKEN);
+        assertThat(ctx.logs).anyMatch(line -> line.contains("answered 409")
+                && line.contains("left as it is"));
     }
 
     /** A node record holding another address is not the one the run was given: no pass. */
@@ -2676,7 +2737,8 @@ class PipelinePhasesTest {
 
         new PipelinePhases(boot).dnsRecords().action().run(new CiLogStreamTest.Recorder());
 
-        assertThat(http.calls).containsExactly(zonePage(1), zonePage(2));
+        // Read once to plan the writes (none: both are on some page), once by the wait.
+        assertThat(http.calls).containsExactly(zonePage(1), zonePage(2), zonePage(1), zonePage(2));
     }
 
     /** A zone Hetzner refuses to list is a wait that says so, never a pass. */

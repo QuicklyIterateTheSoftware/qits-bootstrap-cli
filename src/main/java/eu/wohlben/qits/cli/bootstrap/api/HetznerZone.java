@@ -1,6 +1,9 @@
 package eu.wohlben.qits.cli.bootstrap.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -10,9 +13,14 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * <b>The domain's zone at Hetzner, READ and never written</b> (qits-2293): the RRSets the edge
- * labelled {@code qits-exposure=<public|private>}, every page. The edge is the zone's one writer
- * (qits-2292's {@code HostRecords}); this run only asks whether its records are there.
+ * <b>The domain's zone at Hetzner</b> (qits-2293): the RRSets labelled
+ * {@code qits-exposure=<public|private>}, every page, and the one write a cold boot makes.
+ * <p>
+ * <b>Who writes.</b> qits-dns owns the zone (qits-3256). It runs only after the seed deploys, and
+ * no edge writes records any more, so before then nothing would write the two names the boot
+ * needs: {@code node.<domain>} and {@code registry.qits.<domain>}. This run creates those two
+ * when they are missing ({@link #create}), in qits-dns's own shape — same label, same TTL, CNAME
+ * values absolute — so qits-dns adopts them with no change. It never changes or deletes a record.
  * <p>
  * <b>Why the zone is asked rather than a resolver.</b> A lookup of a name before its record exists
  * caches NXDOMAIN for the zone's negative TTL — an hour on wohlben.eu — in the host's resolver and
@@ -35,6 +43,11 @@ public class HetznerZone {
     public static final String PRIVATE = "private";
 
     private static final int PAGE_SIZE = 100;
+
+    /** qits-dns's TTL for every record it writes ({@code zone.TTL}). */
+    public static final int TTL = 60;
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** One RRSet: its name relative to the zone ({@code @} for the apex), its type, its values. */
     public record RrSet(String name, String type, List<String> values) {
@@ -100,6 +113,28 @@ public class HetznerZone {
             }
             page = next.asInt();
         }
+    }
+
+    /**
+     * Creates one RRSet labelled {@code qits-exposure=<exposure>}, as qits-dns's
+     * {@code Hetzner.Create} does. Hetzner answers 409 when the name and type exist already: the
+     * caller reads that as "someone else's record" and changes nothing.
+     *
+     * @param name relative to the zone, as Hetzner names it ({@code registry.qits})
+     */
+    public Http.Response create(String name, String type, List<String> values, String exposure) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("name", name);
+        body.put("type", type);
+        body.put("ttl", TTL);
+        body.putObject("labels").put(OWNER_LABEL, exposure);
+        ArrayNode records = body.putArray("records");
+        for (String value : values) {
+            records.addObject().put("value",
+                    "CNAME".equals(type) && !value.endsWith(".") ? value + "." : value);
+        }
+        return http.postJson(api + "/zones/" + encode(zone) + "/rrsets", body.toString(),
+                Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
     }
 
     private static String encode(String value) {

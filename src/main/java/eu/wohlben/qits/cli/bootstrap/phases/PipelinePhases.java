@@ -556,7 +556,7 @@ public class PipelinePhases {
     static List<String> dnsLines(String domain, String address, HetznerZone.Listing publics,
             HetznerZone.Listing privates, List<Lookup> lookups) {
         List<String> lines = new ArrayList<>();
-        lines.add("dns:       the edge writes node." + domain + " (A " + address + "), the apex and "
+        lines.add("dns:       qits-dns writes node." + domain + " (A " + address + "), the apex and "
                 + "a CNAME per host; no wildcard.");
         lines.addAll(rrsetLines(HetznerZone.PUBLIC, publics));
         lines.addAll(rrsetLines(HetznerZone.PRIVATE, privates));
@@ -632,6 +632,25 @@ public class PipelinePhases {
             missing.add(registry + " CNAME holds " + cname.get().values() + ", not " + target);
         }
         return missing;
+    }
+
+    /**
+     * <b>What {@code dns-records} creates</b>: {@code node} A with the address and the registry host
+     * as a CNAME to {@code node.<domain>.}, each only when no RRSet of that name and type is
+     * listed. Node first, so the CNAME never points at nothing. A listed record with another value
+     * is not here: it is not this run's to change.
+     */
+    static List<HetznerZone.RrSet> recordsToCreate(HetznerZone.Listing listing, String domain,
+            String address) {
+        List<HetznerZone.RrSet> create = new ArrayList<>();
+        if (rrset(listing, "node", "A").isEmpty()) {
+            create.add(new HetznerZone.RrSet("node", "A", List.of(address)));
+        }
+        String registry = relativeName(EdgeAddresses.host(Boot.REGISTRY_LABEL, domain), domain);
+        if (rrset(listing, registry, "CNAME").isEmpty()) {
+            create.add(new HetznerZone.RrSet(registry, "CNAME", List.of("node." + domain + ".")));
+        }
+        return create;
     }
 
     private static Optional<HetznerZone.RrSet> rrset(HetznerZone.Listing listing, String name,
@@ -2958,15 +2977,20 @@ public class PipelinePhases {
     /**
      * <b>THE REGISTRY'S RECORD IS IN THE ZONE BEFORE ANYTHING LOOKS THE NAME UP</b> (qits-2293).
      * <p>
-     * {@code registry-ready} dials {@code registry.qits.<domain>} through the host's resolver, and
-     * on a fresh zone that name exists only once the SEED edge has written it (qits-2292's
-     * {@code HostRecords}, from the {@code QITS_EDGE_DNS_NODE_ADDRESS} the stack file hands it). A
-     * lookup made before then caches NXDOMAIN for the zone's negative TTL — an hour on wohlben.eu —
-     * and a record arriving a minute later still stalls the boot. So this asks the ZONE, never a
-     * resolver: the Hetzner API with this run's token, every page of the RRSets labelled
-     * {@code qits-exposure=public}, until {@code node} A holds {@code QITS_PUBLIC_IP} and the
-     * registry host is a CNAME to {@code node.<domain>.}. Bounded by
+     * {@code registry-ready} dials {@code registry.qits.<domain>} through the host's resolver. A
+     * lookup made before the record exists caches NXDOMAIN for the zone's negative TTL — an hour
+     * on wohlben.eu — and a record arriving a minute later still stalls the boot. So this asks the
+     * ZONE, never a resolver: the Hetzner API with this run's token, every page of the RRSets
+     * labelled {@code qits-exposure=public}, until {@code node} A holds {@code QITS_PUBLIC_IP} and
+     * the registry host is a CNAME to {@code node.<domain>.}. Bounded by
      * {@code QITS_EDGE_READY_TIMEOUT}, because it is the first half of the same wait.
+     * <p>
+     * <b>This run writes the two records itself</b> (qits-3273). The seed edge wrote them until
+     * qits-3256's D3 took the record writer out of the edge; qits-dns, the zone's writer since,
+     * starts only at its seed deploy, long after the first push. So whatever of the two is
+     * missing is created here first ({@link #recordsToCreate}), in qits-dns's shape, and qits-dns
+     * adopts both. A record that exists is never changed: a refused write (409 for a name that
+     * exists unlabelled) or a record with another value is left as it is, and the wait names it.
      * <p>
      * No phase before this one dials a name in the zone: everything up to here dials wire aliases
      * on qits-net and qits-private, and a {@code docker tag} under the registry host is a local
@@ -2974,7 +2998,7 @@ public class PipelinePhases {
      */
     public Phase dnsRecords() {
         return new Phase("dns-records",
-                "wait for the edge to write node.<domain> and registry.qits.<domain>", ctx -> {
+                "write node.<domain> and registry.qits.<domain> and wait for them", ctx -> {
             String domain = boot.config.requiredDomain();
             String registry = EdgeAddresses.host(Boot.REGISTRY_LABEL, domain);
             if (boot.registryCertificateProven()) {
@@ -2984,14 +3008,28 @@ public class PipelinePhases {
             String token = boot.config.dnsHetznerToken().map(String::strip).orElse("");
             if (token.isEmpty()) {
                 throw new IllegalStateException("QITS_DNS_HETZNER_TOKEN is unset, so this run "
-                        + "cannot read the zone the edge writes " + registry + " into. Set it to "
+                        + "cannot write " + registry + " into the zone. Set it to "
                         + "the Hetzner Cloud token for " + domain + " and rerun.");
             }
             HetznerZone zone = new HetznerZone(boot.http, token, domain);
+            HetznerZone.Listing before = zone.labelled(HetznerZone.PUBLIC);
+            if (before.ok()) {
+                for (HetznerZone.RrSet wanted : recordsToCreate(before, domain, address)) {
+                    String what = wanted.name() + " " + wanted.type() + " "
+                            + String.join(", ", wanted.values());
+                    Http.Response created = zone.create(wanted.name(), wanted.type(),
+                            wanted.values(), HetznerZone.PUBLIC);
+                    // A refusal is logged, not thrown: the wait below names what the zone holds,
+                    // which says more than Hetzner's answer to one write.
+                    ctx.log(created.ok() ? "  wrote " + what + " (TTL " + HetznerZone.TTL + ")"
+                            : "  writing " + what + " answered " + created.describe()
+                                    + " — left as it is");
+                }
+            }
             ctx.log("  asking the Hetzner zone, not a resolver, for node." + domain + " A " + address
                     + " and " + registry + " CNAME node." + domain + ".");
             try {
-                Waiter.await(ctx, "the edge's records in " + domain, boot.config.edgeReadyTimeout(),
+                Waiter.await(ctx, "the records in " + domain, boot.config.edgeReadyTimeout(),
                         boot.config.pollInterval(), () -> {
                             List<String> missing = recordsMissing(
                                     zone.labelled(HetznerZone.PUBLIC), domain, address);
@@ -2999,13 +3037,9 @@ public class PipelinePhases {
                                     : Waiter.Poll.pending(String.join("; ", missing));
                         });
             } catch (TimeoutException gaveUp) {
-                String edge = Docker.stackService(Docker.STACK,
-                        PlatformModel.wireAlias("edge", boot.config.envName()));
-                throw new IllegalStateException(gaveUp.getMessage() + "\nThe seed edge writes "
-                        + "these records itself, with QITS_EDGE_DNS_NODE_ADDRESS and the Hetzner "
-                        + "token, calling Hetzner directly. Its `host records` log lines say why "
-                        + "it has not: docker service "
-                        + "logs " + edge + " 2>&1 | grep 'host records'. Rerun once they are listed.");
+                throw new IllegalStateException(gaveUp.getMessage() + "\nThis run creates a "
+                        + "missing record and changes none that exists. A record named above with "
+                        + "another value is someone else's: correct it in the zone, then rerun.");
             }
             ctx.note("node and " + relativeName(registry, domain) + " listed");
         });

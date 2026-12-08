@@ -182,9 +182,9 @@ public final class DomainTokens {
             + "      # deployed edge has no token and calls through qits-egress, its default.\n"
             + "      QITS_EDGE_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/\n"
             + "      QITS_EDGE_ACME_HETZNER_TOKEN_FILE: /run/secrets/qits-dns-hetzner-token\n"
-            + "      # THE NODE RECORD'S ADDRESS. With the token above, the edge writes node.<domain>\n"
-            + "      # with it, the apex, and one CNAME to node.<domain>. per public host: the\n"
-            + "      # zone is the edge's to keep, and the bootstrap waits for it (dns-records).\n"
+            + "      # THE NODE RECORD'S ADDRESS. An edge from before qits-3256's D3 wrote the\n"
+            + "      # zone with it; a current edge ignores it. The bootstrap writes node.<domain>\n"
+            + "      # and registry.qits.<domain> itself (dns-records), and qits-dns keeps the zone.\n"
             + "      QITS_EDGE_DNS_NODE_ADDRESS: " + nodeAddress
             + acmeAdditionalNames(additionalNames, "      ", ": ") + "\n"
             + "    volumes:\n"

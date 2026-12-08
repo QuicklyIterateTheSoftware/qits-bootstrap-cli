@@ -136,10 +136,9 @@ public final class DeploymentSettings {
         // its own forward key, and the private edge the record switch; the deployer refuses a
         // variant whose inherited key has no row, so all are written on every boot.
         //
-        // Who writes the zone when: in the compose window the SEED edge, with its direct token,
-        // because nothing else can (dns-records waits for its records). From seed-deploy-edge on,
-        // the seed edge is gone and no deployed edge writes; qits-dns writes through qits-egress
-        // once the train deploys it, and until then the zone keeps the seed edge's records.
+        // Who writes the zone when: before qits-dns is up, the bootstrap creates node.<domain> and
+        // registry.qits.<domain> itself (dns-records, qits-3273). No edge writes. qits-dns writes
+        // through qits-egress once the train deploys it, and until then the zone keeps those two.
         String dns = PlatformModel.application("dns");
         String dnsAlias = PlatformModel.wireAlias("dns", in.envName());
         settings.add(plain(edge, "QITS_EDGE_PRIVATE_DNS_FORWARD_TO", dnsAlias + ":" + DNS_TUNNEL_PORT));
