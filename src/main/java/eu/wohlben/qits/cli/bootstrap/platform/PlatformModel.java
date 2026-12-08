@@ -167,7 +167,7 @@ public final class PlatformModel {
      * through qits-egress, so its own writes start once the train has deployed qits-egress.
      */
     public static final List<String> CORE = List.of(
-            "edge", "mirror", "artifacts", GITHOST, "projects", "ci",
+            "mirror", "artifacts", GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
             WORKSPACES, "network-access", "gateway", "dns", "oci-postgresql");
 
@@ -183,7 +183,7 @@ public final class PlatformModel {
      * reads its image, and a repository that has never released may hold no Dockerfile at all.
      */
     public static final java.util.Set<String> SEED_DEPLOY_ONLY =
-            java.util.Set.of("certificates", "network-access", "gateway", "dns");
+            java.util.Set.of("network-access", "gateway", "dns");
 
     /**
      * <b>THE REPOSITORIES PHASE 1 DOES NOT BUILD BECAUSE NOTHING THE BOOT BRINGS UP CALLS THEM
@@ -244,7 +244,10 @@ public final class PlatformModel {
      */
     public static final Map<String, String> NOT_BUILT = deferred(
             // qits/workspace-editor: no consumer since qits-1152.
-            "oci-workspace-editor", "qits/workspace-editor — no consumer since qits-1152");
+            "oci-workspace-editor", "qits/workspace-editor — no consumer since qits-1152",
+            // qits-edge and its variants are retired (qits-3257, qits-3273): qits-certificates
+            // gives the boot its certificate and every service takes its requests directly.
+            "edge", "qits-edge — retired; a cold boot deploys no edge (qits-3273)");
 
     private static Map<String, String> deferred(String... pairs) {
         Map<String, String> map = new LinkedHashMap<>();
@@ -298,8 +301,16 @@ public final class PlatformModel {
      * answers before the edge's deployment.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
-            "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror", "artifacts",
-            GITHOST, "containers", "ci", "system", "network-access", "gateway", "edge");
+            "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror",
+            GITHOST, "containers", "ci", "system", "network-access", "gateway", "artifacts");
+
+    /**
+     * <b>The seed deploy that waits for {@code host-join}</b> (qits-3273). The seed qits-artifacts
+     * serves {@code registry.qits.<domain>} on the host's 443, and its seed deploy removes it. Until
+     * the host has joined, that 443 is the only way the host's docker daemon reaches the registry;
+     * after it, the daemon reaches the deployed registry through the {@code qits0} tunnel.
+     */
+    public static final String SEED_DEPLOYED_AFTER_HOST_JOIN = "artifacts";
 
     /**
      * <b>There is no platform plane, and this is where it used to be listed.</b>
@@ -1149,8 +1160,8 @@ public final class PlatformModel {
      * workspaces service took the Java one's place (qits-3354) and refuses to start without it too.
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
-            List.of("projects", "ci", "containers", "deployments", "edge", "system", WORKSPACES,
-                    GITHOST);
+            List.of("projects", "ci", "containers", "deployments", "certificates", "system",
+                    WORKSPACES, GITHOST);
 
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is

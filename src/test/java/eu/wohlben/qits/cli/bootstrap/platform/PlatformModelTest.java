@@ -287,7 +287,8 @@ class PlatformModelTest {
             assertThat(PlatformModel.publicLabel(label)).as(label).isFalse();
         }
         assertThat(PlatformModel.nameOfLabel("registry")).isEqualTo("artifacts");
-        assertThat(PlatformModel.publicLabel("edge")).isTrue();
+        // The edge was the one public label, and it is retired (qits-3273).
+        assertThat(PlatformModel.publicLabel("edge")).isFalse();
         assertThat(PlatformModel.publicLabel("no-such-label")).isFalse();
     }
 
@@ -496,7 +497,7 @@ class PlatformModelTest {
                 "observability", "idp", "stt", "projects",
                 "workspaces-goservice", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
-                "edge", "deployments", "certificates", "network-access",
+                "deployments", "certificates", "network-access",
                 "dns", "gateway", "public", "egress", "toggles", "agents",
                 "platform-access-monorepo", "release");
         // The chain's three deploy as the application their deployments.yml names, never as the
@@ -550,12 +551,14 @@ class PlatformModelTest {
         // holder after the gateway cutover, which host-join has to find up before the edge.
         // qits-dns is in it since 2026-12-07 (qits-3256, D6): both edge resolvers forward to it
         // from their first deployment.
+        // qits-edge left it with qits-3273: it is retired, and qits-certificates took its place
+        // in the seed stack.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
-                "edge", "mirror", "artifacts", "githost-goservice", "projects", "ci",
+                "mirror", "artifacts", "githost-goservice", "projects", "ci",
                 "containers", "deployments", "idp", "certificates", "events", "system",
                 "workspaces-goservice", "network-access", "gateway", "dns", "oci-postgresql");
         assertThat(PlatformModel.SEED_DEPLOY_ONLY)
-                .containsExactlyInAnyOrder("certificates", "network-access", "gateway", "dns");
+                .containsExactlyInAnyOrder("network-access", "gateway", "dns");
         // qits-public is a train deploy, never seeded: no service the boot brings up claims a
         // path on it.
         assertThat(PlatformModel.CORE).doesNotContain("public");
@@ -581,8 +584,11 @@ class PlatformModelTest {
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
                 "idp", "certificates", "projects", "workspaces-goservice", "events", "dns", "mirror",
-                "artifacts", "githost-goservice", "containers", "ci", "system", "network-access",
-                "gateway", "edge");
+                "githost-goservice", "containers", "ci", "system", "network-access",
+                "gateway", "artifacts");
+        // The registry's seed deploy waits for host-join (qits-3273), and it is the last.
+        assertThat(PlatformModel.SEED_DEPLOYED.getLast())
+                .isEqualTo(PlatformModel.SEED_DEPLOYED_AFTER_HOST_JOIN);
         assertThat(PlatformModel.SEED_DEPLOYED).doesNotContain("deployments", "oci-postgresql");
     }
 
@@ -860,8 +866,8 @@ class PlatformModelTest {
     void theDeployerIsLastTheEdgeLastOfTheRestAndTheByteplaneInItsForcedOrder() {
         // Every other deploy before the deployer: its deployment is the self-update handoff.
         assertThat(ESTATE.deploys().getLast()).isEqualTo("deployments");
-        // Every other deploy but the deployer before the edge: it is the door.
-        assertThat(ESTATE.deploys().get(ESTATE.deploys().size() - 2)).isEqualTo("edge");
+        // No edge in the train at all (qits-3273): it is retired.
+        assertThat(ESTATE.deploys()).doesNotContain("edge");
         // The database is NOT in the train: re-reading its spec from qits-githost (whose storage
         // is postgres) is a circular dependency, so it stays the seed service.
         assertThat(ESTATE.deploys()).doesNotContain("oci-postgresql");
@@ -907,16 +913,14 @@ class PlatformModelTest {
      * <b>The technical processes service is a CALLER, so it is deployed after everything it
      * calls.</b> Its gc process drives qits-artifacts, qits-containers, qits-ci and the deployer,
      * and it holds a scheduler — a cutover landing while a peer is mid-cutover is a run whose steps
-     * fail against a service being replaced. It still stays above the edge and the deployer,
-     * because the edge's cutover takes this program's own door away and the deployer's is the
-     * self-update handoff.
+     * fail against a service being replaced. It still stays above the deployer, whose cutover is
+     * the self-update handoff.
      */
     @Test
     void theOrchestratorIsDeployedAfterEveryPeerItCalls() {
         deploysBefore(List.of("artifacts", "containers", "ci"), "orchestrator",
                 "it calls them from a scheduler");
-        deploysBefore("orchestrator", "edge", "the edge's cutover takes the door away");
-        deploysBefore("edge", "deployments", "the self-update handoff is last");
+        deploysBefore("orchestrator", "deployments", "the self-update handoff is last");
         // A platform service: what a deletion run reclaims is one machine's, however many tiers
         // share it, so there is one instance and its alias carries no tier.
         assertThat(PlatformModel.wireAlias("orchestrator", "dev")).isEqualTo("dev-qits-orchestrator");
@@ -964,7 +968,6 @@ class PlatformModelTest {
     void theDependencyInventoryIsDeployedAfterEveryPeerItReads() {
         deploysBefore(List.of("projects", "mirror", "artifacts", PlatformModel.GITHOST, "ci"), "maintenance",
                 "its scheduler reads those five");
-        deploysBefore("maintenance", "edge", "the edge's cutover takes the door away");
         // NOT A SEED SERVICE, and that is the whole difference from the orchestrator's rollout:
         // nothing calls it, so nothing waits on it. No seed block, no seed image, no placeholder
         // bundle — the train restores it from its last release like any other application.
@@ -1020,7 +1023,6 @@ class PlatformModelTest {
     void theBaseSystemPanelsAreDeployedLastOfThePlatformTierAndCallNoPeer() {
         deploysBefore(List.of("containers", "ci", "orchestrator", "maintenance"), "system",
                 "its cutover drops every open terminal");
-        deploysBefore("system", "edge", "the edge's cutover takes the door away");
         // A SEED SERVICE since qits-1547, and not for its panels: the localhost target registers
         // with its targets module before the first release replay. Its console was retired with
         // epic qits-3038, so its seed image stages no client.
@@ -1075,20 +1077,20 @@ class PlatformModelTest {
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "prod")).toList())
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
-                        "prod-qits-deployments", "prod-qits-edge", "prod-qits-system",
+                        "prod-qits-deployments", "prod-qits-certificates", "prod-qits-system",
                         "prod-qits-workspaces-goservice", "prod-qits-githost-goservice");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
-                        "preprod-qits-edge", "preprod-qits-system",
+                        "preprod-qits-certificates", "preprod-qits-system",
                         "preprod-qits-workspaces-goservice", "preprod-qits-githost-goservice");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
         // placeholder cannot be spelled with an environment name the template does not know yet.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
-                        "qits-edge", "qits-system", "qits-workspaces-goservice",
+                        "qits-certificates", "qits-system", "qits-workspaces-goservice",
                         "qits-githost-goservice");
         // The mirror holds no client at all: it has no auth surface. The git host does since the
         // Go service (qits-3155), which mints the bearer for its events from it.
@@ -1137,14 +1139,14 @@ class PlatformModelTest {
      * QITS_RESOURCE_IDP_CLIENT_ID like every other application.
      */
     @Test
-    void theEdgesSessionClientIsTheServicesOwnAlias() {
-        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).contains("edge");
-        assertThat(PlatformModel.wireAlias("edge", "prod"))
-                .isEqualTo("prod-qits-edge");
-        // A platform service, so the id does not move with the tier — where the retired session
-        // gate's id did.
-        assertThat(PlatformModel.wireAlias("edge", "preprod"))
-                .isEqualTo("preprod-qits-edge");
+    void theCertificatesSeedClientIsTheServicesOwnAlias() {
+        // qits-certificates is in the seed stack (qits-3273), so its idp client is created before
+        // it; the retired edge has none.
+        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).contains("certificates").doesNotContain("edge");
+        assertThat(PlatformModel.wireAlias("certificates", "prod"))
+                .isEqualTo("prod-qits-certificates");
+        assertThat(PlatformModel.wireAlias("certificates", "preprod"))
+                .isEqualTo("preprod-qits-certificates");
     }
 
     @Test
@@ -1317,7 +1319,7 @@ class PlatformModelTest {
                 // qits-3493: the same terms.
                 "release");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
-                "oci-workspace-editor");
+                "oci-workspace-editor", "edge");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())
                 .doesNotContainAnyElementsOf(PlatformModel.NOT_BUILT.keySet());
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.values())
@@ -1407,7 +1409,6 @@ class PlatformModelTest {
         // The door and the deployer stay last: the MCP service deploys before both.
         List<String> deploys = ESTATE.deploys();
         assertThat(deploys.indexOf("platform-access-monorepo"))
-                .isLessThan(deploys.indexOf("edge"))
                 .isLessThan(deploys.indexOf("deployments"));
         // Phase 1 still reads the binary pin from it.
         assertThat(PlatformModel.mavenModule("platform-access-monorepo"))

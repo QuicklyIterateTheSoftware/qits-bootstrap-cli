@@ -19,9 +19,9 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Owns the disposable ingress for exactly one bootstrap run: the progress page on the public door
- * until the edge's seed deploy takes the door over. Port 443 it gives up earlier, to the seed
- * edge, before the seed stack starts ({@link #releaseTls}). It holds no credential — it serves no route
+ * Owns the disposable ingress for exactly one bootstrap run: the progress page on port 80 until
+ * the boot ends. Port 443 it gives up before the seed stack starts, to the seed registry
+ * ({@link #releaseTls}). No edge takes the door over any more (qits-3273). It holds no credential — it serves no route
  * that needs one.
  */
 public final class BootstrapIngressLifecycle {
@@ -86,10 +86,10 @@ public final class BootstrapIngressLifecycle {
             return;
         }
         if (mode() == BootstrapIngressMode.PUBLIC_TLS && seedEdgeUp()) {
-            // A rerun over a seed stack this boot already started: the seed edge holds 443 (it
+            // A rerun over a seed stack this boot already started: the seed registry holds 443 (it
             // serves registry.qits.<domain> to the pushes), so the progress page takes 80 alone.
             mode = BootstrapIngressMode.PUBLIC_HTTP;
-            out.accept("  the seed edge already holds 443 — the bootstrap ingress serves the "
+            out.accept("  the seed registry already holds 443 — the bootstrap ingress serves the "
                     + "progress page on port 80 only");
         }
         String image = boot.docker.selfImage();
@@ -131,9 +131,9 @@ public final class BootstrapIngressLifecycle {
     }
 
     /**
-     * <b>Gives 443 to the seed edge</b> — see {@code SeedPhases.edgeTlsHandoff}: every image push
-     * of the boot goes to {@code registry.qits.<domain>}, which arrives on this host's 443, and the
-     * seed edge is the one that has to answer it there. An ingress in {@code PUBLIC_TLS} mode is
+     * <b>Gives 443 to the seed registry</b> — see {@code SeedPhases.registryTlsHandoff}: every
+     * image push of the boot goes to {@code registry.qits.<domain>}, which arrives on this host's
+     * 443, and the seed qits-artifacts answers it there itself (qits-3273). An ingress in {@code PUBLIC_TLS} mode is
      * restarted as {@code PUBLIC_HTTP}: the same progress page on port 80, no TLS half. The mode is
      * recorded in the state file as every start records it, so a worker retry restores the
      * port-80-only ingress rather than binding 443 again.
@@ -144,7 +144,7 @@ public final class BootstrapIngressLifecycle {
         if (!holdsTls()) {
             return false;
         }
-        out.accept("  the bootstrap ingress gives 443 to the seed edge; the progress page stays "
+        out.accept("  the bootstrap ingress gives 443 to the seed registry; the progress page stays "
                 + "on http://" + boot.config.requiredDomain());
         if (boot.docker.allNames().contains(CONTAINER)) {
             boot.docker.removeContainer(CONTAINER, out);
@@ -168,10 +168,10 @@ public final class BootstrapIngressLifecycle {
         return address();
     }
 
-    /** Whether this boot's seed stack already runs the edge — the holder of 443 from then on. */
+    /** Whether this boot's seed stack already runs the registry — the holder of 443 from then on. */
     private boolean seedEdgeUp() {
         return boot.docker.serviceNames().contains(Docker.stackService(Docker.STACK,
-                PlatformModel.wireAlias("edge", boot.config.envName())));
+                PlatformModel.wireAlias("artifacts", boot.config.envName())));
     }
 
     /** Safe to call for every outcome, including Ctrl-C and an earlier failed phase. */

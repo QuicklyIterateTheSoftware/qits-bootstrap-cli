@@ -58,14 +58,14 @@ public final class DomainTokens {
     }
 
     /**
-     * The complete edge runtime contract, with the names the certificate must carry beyond the
-     * wildcards the edge derives for itself.
+     * The complete seed TLS contract: qits-certificates as the writer, and the seed registry
+     * serving what it writes on 443 (qits-3273).
      *
      * @param extraSans checked names inside the domain — see {@code ExtraSans}. Empty is the
-     *     ordinary platform and spells no key at all: an empty list and an absent one are the same
-     *     answer, and a key holding nothing is a line for the next reader to wonder about.
-     * @param nodeAddress {@code QITS_PUBLIC_IP}, checked: what the edge writes {@code node.<domain>}
-     *     with, the record every public name of the platform is a CNAME to (qits-2292)
+     *     ordinary platform and spells no key at all.
+     * @param nodeAddress {@code QITS_PUBLIC_IP}, checked. No seed service reads it any more: the
+     *     bootstrap writes {@code node.<domain>} itself ({@code dns-records}). Kept in the
+     *     signature so the callers' checks stay where they are.
      */
     public static Map<String, String> of(String domain, String mode, String email,
             String hetznerToken, Optional<String> existingSecret, List<String> extraSans,
@@ -74,12 +74,28 @@ public final class DomainTokens {
         String additional = String.join(",", extraSans);
         String secret = existingSecret.map(String::strip).filter(value -> !value.isEmpty())
                 .orElseGet(() -> secretName(hetznerToken));
-        values.put("LETSENCRYPT_VOLUME", letsEncryptVolume(secret));
-        values.put("EDGE_SEED_TLS_PORTS", EDGE_TLS_PORTS);
-        values.put("EDGE_TLS", edgeTls(mode, email, secret, additional, nodeAddress));
+        values.put("SEED_TLS_VOLUMES", seedTlsVolumes(secret));
+        values.put("CERTIFICATES_ACME", certificatesAcme(mode, email, secret, additional));
+        values.put("REGISTRY_TLS_PORTS", REGISTRY_TLS_PORTS);
+        values.put("REGISTRY_TLS", registryTls(domain));
         values.put("SEED_DOMAIN", seedDomain(domain));
         return values;
     }
+
+    /** The CA volume: the deployer's name for qits-certificates' {@code private:ca}. */
+    public static final String CA_VOLUME = "qits-certificates-ca";
+
+    /**
+     * The volume qits-certificates writes the served certificate to, and the seed registry reads
+     * it from. Only the seed stack mounts it; no deployment does.
+     */
+    public static final String SEED_TLS_VOLUME = "qits-certificates-seed-tls";
+
+    /** Where qits-certificates writes, inside its container ({@code export-dir}). */
+    static final String EXPORT_DIR = "/work/seed-tls";
+
+    /** Where the seed registry reads, inside its container. */
+    static final String REGISTRY_TLS_DIR = "/run/qits/seed-tls";
 
     /**
      * <b>THE STATED DOMAIN, ON EVERY SEED SERVICE THE BOOTSTRAP STARTS ITSELF.</b>
@@ -87,11 +103,7 @@ public final class DomainTokens {
      * <b>{@code QITS_DOMAIN} has TWO writers, and that is the same shape {@code QITS_ENVIRONMENT}
      * has.</b> qits-deployments writes it into every container IT deploys — but the seed stack is
      * the half where qits-deployments is not the deployer, this program is, so a seed container is
-     * told by whoever started it. Leaving the seed services out would be a deployed estate that
-     * knows its domain and a boot that does not: the seed edge is the provable break, because
-     * {@code qits.edge.domain} defaults to {@code localhost} and an edge that believes the domain
-     * is {@code localhost} reads every name it serves one tier out and orders a certificate for
-     * nothing.
+     * told by whoever started it. qits-certificates derives the names it orders from it.
      * <p>
      * <b>It is pasted on every seed service rather than on the two that read it today</b>, for the
      * reason the deployer writes it for every service: a value each consumer DERIVES from is not a
@@ -109,89 +121,80 @@ public final class DomainTokens {
             + "      QITS_DOMAIN: " + domain;
     }
 
-    private static String letsEncryptVolume(String secretName) {
+    private static String seedTlsVolumes(String secretName) {
         return "\n"
-            + "  # THE EDGE'S TLS MATERIAL.\n"
-            + "  # It holds the placeholder certificate this bootstrap writes before the edge first\n"
-            + "  # starts with a keystore; the edge replaces it with versioned DNS-01 PEMs and\n"
-            + "  # atomically switches the current symlink once validation succeeds. A keystore\n"
-            + "  # naming files that are not there refuses to start, so the\n"
-            + "  # volume, the placeholder and the env on the edge are one decision.\n"
-            + "  qits-edge-letsencrypt:\n"
-            + "    name: qits-edge-letsencrypt\n"
+            + "  # THE PLATFORM CA'S STORE (qits-3273): the deployer's own name for\n"
+            + "  # qits-certificates' `private:ca`, so its seed deploy opens the same CA.\n"
+            + "  " + CA_VOLUME + ":\n"
+            + "    name: " + CA_VOLUME + "\n"
+            + "  # WHAT qits-certificates SERVES, as two files the seed registry reads. The\n"
+            + "  # `seed-tls` phase creates it owned by 1001, the services' user.\n"
+            + "  " + SEED_TLS_VOLUME + ":\n"
+            + "    name: " + SEED_TLS_VOLUME + "\n"
             + "secrets:\n"
             + "  " + secretName + ":\n"
             + "    external: true";
     }
 
-    private static final String EDGE_TLS_PORTS = "\n"
-            + "      # DNS-01 needs no public challenge listener; only the TLS port is added.\n"
-            + "      - target: 8443\n"
+    /**
+     * The seed registry's 443. Host mode: the task holds the port, so it is free the moment the
+     * seed deploy of qits-artifacts removes this twin. DNS-01 needs no port 80.
+     */
+    private static final String REGISTRY_TLS_PORTS = "\n"
+            + "    # 443 FOR registry.qits.<domain> (qits-3273): the host's docker daemon pushes\n"
+            + "    # here by name before any edge or tunnel exists.\n"
+            + "    ports:\n"
+            + "      - target: 443\n"
             + "        published: 443\n"
             + "        protocol: tcp\n"
             + "        mode: host";
 
     /**
-     * The extra SANs, as one env line or as nothing.
-     * <p>
-     * <b>The certificate the edge derives is a wildcard set, and a wildcard covers ONE label.</b>
-     * Names are read right to left — {@code <app>[.<env>].<project>.<domain>} — so the set is the
-     * apex, {@code *.<domain>} for every project's door, {@code *.<project>.<domain>} per project
-     * and {@code *.<env>.<project>.<domain>} per environment of a project that has them: every
-     * depth the edge's Host reading has. This key is what carries a name of some OTHER shape, and
-     * on an ordinary platform there is none — it comes out EMPTY, and an empty list spells no key
-     * at all.
-     * <p>
-     * <b>A project's hosts are not among them.</b> {@code <app>[.<env>].<project>.<domain>} sits
-     * inside the derived per-project wildcards, which the edge works out LIVE from qits-projects'
-     * ProjectCreated events — so a project created after this file was written reaches the
-     * certificate at the edge's next order, which its own creation event triggers. That is the
-     * whole of what this key used to be filled with, and it is gone.
-     * <p>
-     * <b>Generic on purpose.</b> The key says "also these names" and nothing about what serves
-     * them. It is empty on an ordinary platform, and an empty list spells no key at all.
+     * The extra SANs, as one env line or as nothing. The certificate qits-certificates derives is
+     * a wildcard set; this key carries a name of some other shape, and on an ordinary platform
+     * there is none.
      *
      * @param names already checked and joined with commas, or empty for the ordinary platform
      */
-    private static String acmeAdditionalNames(String names, String prefix, String separator) {
+    private static String acmeAdditionalNames(String names) {
         return names.isEmpty() ? ""
-                : "\n" + prefix + "QITS_EDGE_ACME_ADDITIONAL_NAMES" + separator + names;
+                : "\n      QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES: " + names;
     }
 
-    private static String edgeTls(String mode, String email, String secretName,
-            String additionalNames, String nodeAddress) {
+    private static String certificatesAcme(String mode, String email, String secretName,
+            String additionalNames) {
         return "\n"
-            + "      # WHERE THE CERTIFICATE IS READ FROM, and the whole of what wakes the image's\n"
-            + "      # certificate support: it remains inert\n"
-            + "      # until a keystore names files. The TLS registry re-reads them every reload\n"
-            + "      # period; the in-process certificate manager renews before expiry.\n"
-            + "      #\n"
-            + "      # quarkus.http.insecure-requests stays at its default (enabled) and is\n"
-            + "      # deliberately not set: every health poll in this boot and in the deployer\n"
-            + "      # speaks plain HTTP. Flipping it to `redirect` is a change to make together\n"
-            + "      # with those pollers, not before them.\n"
-            + "      QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT: /work/.letsencrypt/current/lets-encrypt.crt\n"
-            + "      QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY: /work/.letsencrypt/current/lets-encrypt.key\n"
-            + "      QUARKUS_TLS_RELOAD_PERIOD: 1m\n"
-            + "      QITS_EDGE_ACME_ENABLED: \"true\"\n"
-            + "      QITS_EDGE_ACME_MODE: " + mode + "\n"
-            + "      QITS_EDGE_ACME_EMAIL: " + email + "\n"
-            + "      # THE SEED EDGE ALONE TALKS TO HETZNER DIRECTLY (qits-2618): it gets the\n"
-            + "      # platform's first certificate and records before qits-egress can run —\n"
-            + "      # qits-egress is deployed by the train, which needs that certificate. The\n"
-            + "      # deployed edge has no token and calls through qits-egress, its default.\n"
-            + "      QITS_EDGE_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/\n"
-            + "      QITS_EDGE_ACME_HETZNER_TOKEN_FILE: /run/secrets/qits-dns-hetzner-token\n"
-            + "      # THE NODE RECORD'S ADDRESS. An edge from before qits-3256's D3 wrote the\n"
-            + "      # zone with it; a current edge ignores it. The bootstrap writes node.<domain>\n"
-            + "      # and registry.qits.<domain> itself (dns-records), and qits-dns keeps the zone.\n"
-            + "      QITS_EDGE_DNS_NODE_ADDRESS: " + nodeAddress
-            + acmeAdditionalNames(additionalNames, "      ", ": ") + "\n"
+            + "      # THE WRITER FROM ITS FIRST START (qits-3273): it serves the temporary\n"
+            + "      # platform-CA certificate at once and orders the real one over DNS-01.\n"
+            + "      QITS_CERTIFICATES_ACME_WRITER: \"true\"\n"
+            + "      QITS_CERTIFICATES_ACME_MODE: " + mode + "\n"
+            + "      QITS_CERTIFICATES_ACME_EMAIL: " + email + "\n"
+            + "      # HETZNER DIRECTLY, with the operator's token: qits-egress is deployed\n"
+            + "      # only by the train, which needs this certificate. The deployed service\n"
+            + "      # has no token file and calls through qits-egress, its default.\n"
+            + "      QITS_CERTIFICATES_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/\n"
+            + "      QITS_CERTIFICATES_ACME_HETZNER_TOKEN_FILE: /run/secrets/qits-dns-hetzner-token\n"
+            + "      # WHAT IT SERVES, written for the seed registry. No deployment sets it.\n"
+            + "      QITS_CERTIFICATES_ACME_EXPORT_DIR: " + EXPORT_DIR
+            + acmeAdditionalNames(additionalNames) + "\n"
             + "    volumes:\n"
-            + "      - qits-edge-letsencrypt:/work/.letsencrypt\n"
+            + "      - " + CA_VOLUME + ":/work/ca\n"
+            + "      - " + SEED_TLS_VOLUME + ":" + EXPORT_DIR + "\n"
             + "    secrets:\n"
             + "      - source: " + secretName + "\n"
             + "        target: qits-dns-hetzner-token";
+    }
+
+    private static String registryTls(String domain) {
+        return "\n"
+            + "      # DIRECT INGRESS ON 443 (qits-3273), from what qits-certificates serves:\n"
+            + "      # the temporary platform-CA certificate first, the real one later. The\n"
+            + "      # files are read again once a minute. Read-only: this service only reads.\n"
+            + "      QITS_TLS_CERT_FILE: " + REGISTRY_TLS_DIR + "/current/tls.crt\n"
+            + "      QITS_TLS_KEY_FILE: " + REGISTRY_TLS_DIR + "/current/tls.key\n"
+            + "      QITS_SERVED_HOSTS: registry.qits." + domain + "\n"
+            + "    volumes:\n"
+            + "      - " + SEED_TLS_VOLUME + ":" + REGISTRY_TLS_DIR + ":ro";
     }
 
     /**

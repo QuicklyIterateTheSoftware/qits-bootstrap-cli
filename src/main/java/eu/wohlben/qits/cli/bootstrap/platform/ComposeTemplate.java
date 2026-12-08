@@ -210,7 +210,7 @@ public final class ComposeTemplate {
               ${GITHOST_VOLUME}:
                 name: ${GITHOST_VOLUME}
               qits-stt-data:
-                name: qits-stt-data${LETSENCRYPT_VOLUME}
+                name: qits-stt-data${SEED_TLS_VOLUMES}
 
             # EACH KEY BELOW IS THE SERVICE'S WIRE ALIAS, AND THAT IS THE WHOLE ADDRESSING MODEL NOW.
             # There is no container_name: a stack ignores it and names the container
@@ -313,141 +313,36 @@ public final class ComposeTemplate {
                     condition: any
                     delay: 5s
 
-              # THE HOST'S ONE HTTP PORT, and the direct deployment-route door. An unlabelled host
-              # resolves to the default environment; before deployment endpoints are projected the
-              # edge answers a retryable readiness response rather than proxying to a catch-all.
+              # THE PLATFORM CA AND THE PUBLIC CERTIFICATE'S WRITER (qits-3273), and no edge. A cold
+              # boot takes its first certificate from here. On its first start it makes the CA and
+              # serves a 14-day TEMPORARY certificate signed by it, for the same names the real one
+              # carries; then it orders the Let's Encrypt wildcard over DNS-01. It writes whatever it
+              # serves to the seed TLS volume (export-dir), which the seed registry below serves on
+              # 443. The temporary one is trusted by every platform service and the CLI, and by the
+              # host's docker daemon once `docker-anchor` has written the CA.
               #
-              # In the seed because it owns public routing and catches up deployment endpoints. Seed
-              # health checks use fixed service aliases because routes do not exist yet.
-              ${ALIAS_EDGE}:
-                image: qits/edge:latest
-                ports:
-                  # mode: ingress — the swarm holds this port, not the task, and that is what lets
-                  # the edge redeploy ITSELF. Under `mode: host` a cutover is stop-first: the old
-                  # task has to give the port up before the new one can take it, and the new one's
-                  # image is pulled THROUGH THE EDGE now — a service that has to be down to come
-                  # up. Ingress publishes start-first, so the predecessor keeps answering while its
-                  # successor pulls, starts and passes health.
-                  - target: 8080
-                    published: ${PORT}
-                    protocol: tcp
-                    mode: ingress${EDGE_SEED_TLS_PORTS}
+              # THE WRITER FROM THE START, with Hetzner reached DIRECTLY: qits-egress is deployed
+              # only by the train, which needs this certificate. The token is the operator's swarm
+              # secret. The deployed service has no token file and goes through qits-egress.
+              #
+              # The CA volume is the deployer's own name for `private:ca` (<application>-ca), so the
+              # seed deploy keeps this CA and every anchor handed out with it.
+              ${ALIAS_CERTIFICATES}:
+                image: qits/certificates:latest
                 environment:
-                  # The whole routing surface: which environments exist, and which one an unlabelled host
-                  # (localhost, an IP) resolves to. The default MUST be a member of the list — the process
-                  # refuses to start otherwise, rather than letting each request find out.
-                  QITS_EDGE_ENVIRONMENTS: ${ENV_NAME}
-                  QITS_EDGE_DEFAULT_ENVIRONMENT: ${ENV_NAME}
-                  # THE THREE APPS THAT ARE REACHED BY NAME RATHER THAN BY PATH, and this block is
-                  # what closed three host ports. A request for registry.qits.<domain> goes to the
-                  # store, mirror.qits.<domain> to the caches, githost.qits.<domain> to the git
-                  # host — each straight to the service,
-                  # because a docker client and a git client own their own root paths (/v2, /git) and
-                  # cannot be given a prefix.
-                  #
-                  # {env} is the EDGE's placeholder, read at runtime by the process this configures,
-                  # and not a token of this generator: an app of a tier resolves to that tier's
-                  # service, so one edge serves every environment on this machine.
-                  #
-                  # THE MIRROR CARRIES {env} NOW TOO, and it is the only one of the three whose
-                  # meaning did not change when it grew one. It is still a platform service and
-                  # still one cache per machine — the placeholder does not make a second one — it is
-                  # that the ONE instance answers to <env>-qits-mirror as well as to its
-                  # bare name, so every tier's expansion resolves to the same container. The
-                  # qualifier is how the platform-service concept is retired: the address stops
-                  # being a special case before the service does.
-                  #
-                  # EVERY METHOD ON ALL THREE NAMES STILL NEEDS A BEARER, and no name this edge
-                  # serves is on an anonymous-read list — there is no such list, because
-                  # QITS_EDGE_AUTH_ANONYMOUS_READ_APPS is deliberately absent. registry and mirror
-                  # are gated on every method, reads included, and so is the landing page: the
-                  # owner's decision on ticket qits-374 keeps it behind the login wall, so a
-                  # marketing-page carve-out is not this platform's shape. Putting `registry` or
-                  # `mirror` on such a list would undo the 2026-08-14 flip below — do not add the
-                  # key back for any name.
-                  #
-                  # THE FLIP OF 2026-08-14 STANDS. Reads were anonymous on the two registry names
-                  # until that day, because every puller was a machine holding no credential. Each
-                  # one holds its own now — the deployer and the orchestrator write their own
-                  # config.json under /tmp/qits-docker from their QITS_RESOURCE_IDP_CLIENT_ID/
-                  # _SECRET pair (qits-2266), a ci step from the credential ci commissions for
-                  # its run — so the door was closed by adding the key below, the OTHER HALF of that
-                  # change, which stays exactly as it is:
-                  #
-                  #   QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH  unset (false)    ->  true
-                  #
-                  # ci's own half of the flip, QITS_CI_DOCKER_AUTH_HOSTS, is gone with the internal
-                  # step-address plane (qits-515): a step logs in to the registries it needs from the
-                  # per-run credential ci commissions and the PUBLIC names ci composes from
-                  # QITS_DOMAIN, so there is no qits-net host list left to spell.
-                  # NO HOST OR AUDIENCE PATTERN IS SPELLED HERE for registry, mirror or githost.
-                  # The edge derives all three itself, in code, as
-                  # `<env>-qits-<application>` — qits.edge.apps.<app>.host-pattern and
-                  # .audience-pattern are gone from its configuration, because the pattern a platform
-                  # service alias follows is a platform constant, not something a seed stack states.
-                  #
-                  # A PROJECT SLUG CAN NO LONGER COLLIDE WITH AN ENVIRONMENT NAME OR AN APP LABEL,
-                  # because the reading is POSITIONAL: a label's meaning comes from where it sits,
-                  # so an app called `prod`, a project called `registry` and an environment called
-                  # `acme` are three ordinary names that are never read at the same position. The
-                  # reserved slugs stay for what they still buy — a project whose slug is a
-                  # published label keeps a name nobody types by mistake — and the `environment`
-                  # phase keeps the mirror image of the same refusal.
-                  #
-                  # No port key: 8080 is the edge's default for an app, the same silence the three
-                  # above keep.
-                  # USER SESSIONS ARE THE DEFAULT. The environment vhost refuses an anonymous
-                  # browser — a navigation is redirected to /idp/login, anything else is 401 — and
-                  # turns a session cookie into X-Qits-User, X-Qits-User-Id and X-Qits-Roles.
-                  # Machine credentials pass through their own validation path.
-                  #
-                  # The credential it introspects a session WITH is the QITS_RESOURCE_IDP_* pair
-                  # below: qits-edge reads those two first and maps them onto
-                  # qits.edge.sessions.client-id and .client-secret in its own application.properties,
-                  # so the session gate needs no pair of its own any more. It introspects with Basic
-                  # and asks for no token, so there is no oidc-client here either.
-                  QITS_EDGE_SESSIONS_ENABLED: "true"
-                  # AND NEITHER THE CANONICAL ORIGIN NOR THE RETURN-HOST LIST IS SPELLED HERE.
-                  # Both are the stated domain read through the same right-to-left grammar the
-                  # edge already applies to a request's own Host, so composing them in this file
-                  # was one fact written out twice — and the second copy drifted from the idp's
-                  # until a person could not sign in. The edge derives them from QITS_DOMAIN, at
-                  # the foot of this block. It must be there: qits.edge.domain defaults to
-                  # `localhost`, so a seed edge told nothing reads every name one tier out.
-                  # THE IDP CLIENT THIS SERVICE HOLDS, AND IT IS A RESOURCE LIKE A DATABASE IS.
-                  # The `idp-clients` phase creates it against the RUNNING idp — after `seed-idp`
-                  # brought that service up alone — and records the secret in qits-deployments'
-                  # pd_resource registry under this application and this tier. So the value below is
-                  # the same row the deployer will inject as QITS_RESOURCE_IDP_* when it replaces
-                  # this container, which is exactly why the seed spells the resource contract's own
-                  # names rather than a service-specific pair: one identity, one registry row, two
-                  # containers that never disagree about it.
-                  #
-                  # THE CLIENT ID IS THE WIRE ALIAS, and ${ALIAS_EDGE} is that alias — bare
-                  # on the platform plane, tier-qualified otherwise, derived by the same rule the
-                  # deployer's PdNetworks.alias uses. Spelling it a second way would be a copy that
-                  # cannot follow a plane change.
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES}:5432/qits_certificates
+                  QITS_RESOURCE_DB_USERNAME: qits_certificates
+                  QITS_RESOURCE_DB_PASSWORD: "${PG_CERTIFICATES_PASSWORD}"
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES}:5432/qits_certificates_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_certificates_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_CERTIFICATES_EVENTSTREAM_PASSWORD}"
                   QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
-                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_EDGE}
-                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_EDGE}"
-                  QITS_RESOURCE_EDGE_URL: jdbc:postgresql://${PG_HOST_EDGE}:5432/qits_platform_edge
-                  QITS_RESOURCE_EDGE_USERNAME: qits_platform_edge
-                  QITS_RESOURCE_EDGE_PASSWORD: "${PG_PLATFORM_EDGE_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_EDGE}:5432/qits_platform_edge_eventstream
-                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_platform_edge_eventstream
-                  QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD}"
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
-                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${EDGE_TLS}
-                # NO qits-net ALIASES (qits-1434). The edge used to claim machine names on this
-                # network, for containers that dialled one rather than a wire alias. Nothing on
-                # qits-net does now: ci steps, the seed pullers, workspace and agent containers all
-                # dial https://<label>.qits.<domain>, and the seed's own calls use wire aliases. The
-                # host daemon's pushes go to registry.qits.<domain> too, once registry-ready has
-                # proved its certificate (qits-1433), and arrive on 443.
-                #
-                # qits-net ALONE: the edge is the public door, the one seed application that is not
-                # `exposure: private` (PlatformModel.PRIVATE_EXPOSURE), so it never joins qits-private.
-                networks: [qits-net]
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_CERTIFICATES}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_CERTIFICATES}"
+                  QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080${TIER_ENV_CERTIFICATES}
+                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${CERTIFICATES_ACME}
+                ${SEED_NETWORKS_CERTIFICATES}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -687,17 +582,15 @@ public final class ComposeTemplate {
               # ENVIRONMENT service again since the byte-plane split — the pull-through caches below are
               # what made it platform-scoped, and they left.
               #
-              # NO PUBLISHED PORT, and the host still pulls and pushes here. The door is the edge,
-              # at the one name this registry has: registry.qits.<domain>, over the edge's real
-              # certificate. The bootstrap pushes its seed images there only once that certificate
-              # is proven (registry-ready), and the deployer, the target and every CI slot pull by
-              # the same name, which qits-deployments derives rather than a deployment stating it.
-              # Every method needs a bearer. The port this block used to publish was open to
-              # anything that could reach the host. When the edge itself is wedged, the way back
-              # in is the wrapper's qits-registry-break-glass.sh, which opens a direct port for as
-              # long as the repair takes and closes it again.
+              # 443, AND NO EDGE IN FRONT (qits-3273). This twin serves registry.qits.<domain>
+              # itself, with direct ingress and the certificate qits-certificates writes to the
+              # seed TLS volume: the temporary platform-CA one first, the real one once ordered.
+              # The bootstrap pushes its seed images here once registry-ready has proved the name,
+              # and the host's docker daemon trusts the platform CA from docker-anchor on. Every
+              # method needs a bearer. Its seed deploy, after host-join, removes this twin and its
+              # 443; from then on the host reaches the deployed registry through the qits0 tunnel.
               ${ENV_NAME}-qits-artifacts:
-                image: qits/artifacts:latest
+                image: qits/artifacts:latest${REGISTRY_TLS_PORTS}
                 environment:
                   # THE WHOLE STORE, and there is nothing beside it to mount. Metadata and blob bytes are
                   # both rows in qits_artifacts, so this container is stateless: a restart loses in-flight
@@ -724,7 +617,10 @@ public final class ComposeTemplate {
                   # block.
                   QITS_AUTH_MACHINE_REQUIRED: "${MACHINE_REQUIRED}"
                   QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
-                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
+                  # THE INGRESS GATE'S idp, by its alias (qits-3273): idp's public name resolves
+                  # to this host's 443, which is this very container. The issuer stays derived.
+                  QITS_INGRESS_IDP_URL: ${IDP_DIAL}
+                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${REGISTRY_TLS}
                 # Private, so on qits-private as well — see qits-idp's block above.
                 ${SEED_NETWORKS_ARTIFACTS}
                 deploy:

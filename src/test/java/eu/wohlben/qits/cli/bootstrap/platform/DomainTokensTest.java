@@ -9,10 +9,10 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * The edge's TLS contract, on the seed stack and in the deployed settings. What these pin since
- * qits-2618: the SEED edge alone talks to Hetzner directly, with the swarm secret, for the first
- * certificate; the deployed edge holds no token and calls through qits-egress, whose route secret is
- * the deployer setting this run writes.
+ * The seed TLS contract, on the seed stack and in the deployed settings (qits-3273): the SEED
+ * qits-certificates alone talks to Hetzner directly, with the swarm secret, for the first
+ * certificate, and writes what it serves for the seed registry; the deployed one holds no token
+ * and calls through qits-egress, whose route secret is the deployer setting this run writes.
  */
 class DomainTokensTest {
 
@@ -46,45 +46,62 @@ class DomainTokensTest {
     }
 
     /**
-     * <b>Both edges are told the node address</b> (qits-2293): it is what the edge writes
-     * {@code node.<domain>} with, and without it qits-2292's records stay unwritten. A plain row,
-     * because an address is no secret.
+     * <b>qits-dns is told the node address</b> (qits-2293, qits-3256): it writes
+     * {@code node.<domain>} with it. A plain row, because an address is no secret. No edge is.
      */
     @Test
-    void bothEdgesAreToldTheNodeAddress() {
-        String compose = tokens().get("EDGE_TLS");
-        assertThat(compose).contains("\n      QITS_EDGE_DNS_NODE_ADDRESS: 198.51.100.4\n");
-
+    void qitsDnsIsToldTheNodeAddress() {
         List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
                 new DeploymentSettings.Inputs("prod", "wohlben.dev", 8080, true, "production",
                         "hostmaster@wohlben.dev", TOKEN, "198.51.100.4", List.of(), "pg", "push",
                         ""));
-        // The deployed edge, and qits-dns under the same key (qits-3256).
         assertThat(settings).filteredOn(s -> s.key().equals("QITS_EDGE_DNS_NODE_ADDRESS"))
-                .extracting(DeploymentSettings.Setting::application)
-                .containsExactly("qits-edge", "qits-dns");
-        assertThat(settings).filteredOn(s -> s.key().equals("QITS_EDGE_DNS_NODE_ADDRESS"))
-                .allSatisfy(s -> assertThat(s.value()).isEqualTo("198.51.100.4"))
-                .allSatisfy(s -> assertThat(s.secret()).isFalse());
+                .singleElement()
+                .satisfies(s -> assertThat(s.application()).isEqualTo("qits-dns"))
+                .satisfies(s -> assertThat(s.value()).isEqualTo("198.51.100.4"))
+                .satisfies(s -> assertThat(s.secret()).isFalse());
     }
 
     /**
-     * <b>The seed edge alone talks to Hetzner directly</b> (qits-2618): the swarm secret, the file
-     * form, and the API URL pointed at Hetzner rather than at the egress gateway that is the
-     * deployed edge's default — qits-egress is deployed by the train, which needs the certificate
-     * the seed edge orders.
+     * <b>The seed qits-certificates is the writer and talks to Hetzner directly</b> (qits-3273):
+     * the swarm secret, the file form, and the API URL pointed at Hetzner rather than at the egress
+     * gateway — qits-egress is deployed by the train, which needs this certificate. It writes what
+     * it serves to the seed TLS volume, and keeps its CA on the deployer's own volume name.
      */
     @Test
-    void theSeedEdgeTalksToHetznerDirectlyWithTheSwarmSecret() {
-        String compose = tokens().get("EDGE_TLS");
+    void theSeedCertificatesServiceIsTheWriterAndTalksToHetznerDirectly() {
+        String compose = tokens().get("CERTIFICATES_ACME");
 
-        assertThat(compose).contains(
-                "\n      QITS_EDGE_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/\n");
-        assertThat(compose).contains(
-                "QITS_EDGE_ACME_HETZNER_TOKEN_FILE: /run/secrets/qits-dns-hetzner-token");
-        assertThat(compose).contains("target: qits-dns-hetzner-token");
+        assertThat(compose).contains("\n      QITS_CERTIFICATES_ACME_WRITER: \"true\"\n")
+                .contains("\n      QITS_CERTIFICATES_ACME_MODE: staging\n")
+                .contains("\n      QITS_CERTIFICATES_ACME_EMAIL: hostmaster@wohlben.dev\n")
+                .contains("\n      QITS_CERTIFICATES_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/\n")
+                .contains("QITS_CERTIFICATES_ACME_HETZNER_TOKEN_FILE: /run/secrets/qits-dns-hetzner-token")
+                .contains("QITS_CERTIFICATES_ACME_EXPORT_DIR: /work/seed-tls")
+                .contains("target: qits-dns-hetzner-token")
+                .contains("- qits-certificates-ca:/work/ca\n")
+                .contains("- qits-certificates-seed-tls:/work/seed-tls\n");
+        assertThat(tokens().get("SEED_TLS_VOLUMES")).contains("qits-certificates-ca:")
+                .contains("qits-certificates-seed-tls:").contains("external: true");
         // And it never carries the value: a stack file is not the place for one.
         assertThat(String.join("\n", tokens().values())).doesNotContain(TOKEN);
+    }
+
+    /**
+     * <b>The seed registry serves 443 itself, from what qits-certificates writes</b> (qits-3273):
+     * read-only, on the host's 443, for its one name.
+     */
+    @Test
+    void theSeedRegistryServesTheExportedCertificateOn443() {
+        assertThat(tokens().get("REGISTRY_TLS"))
+                .contains("QITS_TLS_CERT_FILE: /run/qits/seed-tls/current/tls.crt")
+                .contains("QITS_TLS_KEY_FILE: /run/qits/seed-tls/current/tls.key")
+                .contains("QITS_SERVED_HOSTS: registry.qits.wohlben.dev")
+                .contains("- qits-certificates-seed-tls:/run/qits/seed-tls:ro");
+        assertThat(tokens().get("REGISTRY_TLS_PORTS")).contains("target: 443")
+                .contains("published: 443").contains("mode: host");
+        assertThat(tokens()).doesNotContainKeys("EDGE_TLS", "EDGE_SEED_TLS_PORTS",
+                "LETSENCRYPT_VOLUME");
     }
 
     /**
@@ -114,27 +131,17 @@ class DomainTokensTest {
     }
 
     /**
-     * <b>THE DOMAIN IS STATED FOR THE ROUTING AS WELL AS FOR THE ORDER — and it is stated ONCE.</b>
-     * The edge reads every name it serves right to left against a domain it cannot derive
-     * ({@code example.co.uk} is two labels), so it needs the value
-     * whether issuance is on or off. It used to be told twice: {@code QITS_EDGE_ACME_DOMAIN} here,
-     * and the same fact again inside the canonical origin and the return-host list. That is the
-     * fan-out this retires — the edge reads the one {@code QITS_DOMAIN} qits-deployments injects —
-     * so no TLS fragment spells a domain of its own any more, with issuance off or on.
+     * <b>THE DOMAIN IS STATED ONCE, whatever issuance is doing.</b> qits-certificates derives the
+     * names it orders from {@code QITS_DOMAIN}, so no TLS fragment spells a domain of its own.
      */
     @Test
-    void theEdgeIsToldTheDomainItReadsNamesAgainstEvenWithIssuanceOff() {
+    void theDomainIsStatedOnceEvenWithIssuanceOff() {
         Map<String, String> off = DomainTokens.of("wohlben.dev", "off",
                 "hostmaster@wohlben.dev", TOKEN, Optional.empty(), List.of());
 
-        // STILL TOLD, AND TOLD WHATEVER ISSUANCE IS DOING — under the single name now. The ACME
-        // block spells no domain of its own, because a certificate's domain and a router's domain
-        // were always the same fact; the seed service carries QITS_DOMAIN instead, which the edge
-        // reads as qits.edge.domain and derives its ACME domain, its origin and its allow-list
-        // from. Without it that key falls back to `localhost` and the grammar reads a tier out.
         assertThat(off.get("SEED_DOMAIN")).contains("QITS_DOMAIN: wohlben.dev");
-        assertThat(off.get("EDGE_TLS")).doesNotContain("QITS_EDGE_ACME_DOMAIN");
-        assertThat(tokens().get("EDGE_TLS")).doesNotContain("QITS_EDGE_ACME_DOMAIN");
+        assertThat(off.get("CERTIFICATES_ACME")).contains("QITS_CERTIFICATES_ACME_MODE: off")
+                .doesNotContain("ACME_DOMAIN");
     }
 
     /**

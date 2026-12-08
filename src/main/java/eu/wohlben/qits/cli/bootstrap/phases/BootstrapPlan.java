@@ -82,9 +82,7 @@ public final class BootstrapPlan {
             // started by hand, and nothing is published before there is an idp to commission the
             // publishing credential at. The store is filled once, by store-seed, after the seed
             // stack is up.
-            // The edge needs nothing from the platform: it has no client to build a bundle for, and
-            // the qits jars it resolves are in the file repository maven-seed has just filled.
-            phases.add(seed.seedImage("edge"));
+            // No edge image (qits-3273): qits-edge is retired, and a cold boot deploys none.
             // THE BYTE PLANE'S THREE: all three are built out of qits-blobstore and
             // qits-registries, which maven-seed put in the file repository.
             phases.add(seed.seedImage("mirror"));
@@ -213,24 +211,23 @@ public final class BootstrapPlan {
         String domain = boot.config.requiredDomain();
         phases.add(seed.dnsHetznerSecret(domain));
         phases.add(seed.composeFile());
-        // BEFORE the edge is started with a keystore, which is what the next phase does: a keystore
-        // naming files that do not exist fails startup, so the volume has to hold a certificate
-        // first.
-        phases.add(seed.placeholderCertificate(domain));
-        // PORT 443 IS THE SEED EDGE'S FROM ITS FIRST START (owner ruling 2026-11-05): every image
-        // push below goes to registry.qits.<domain>, which arrives on this host's 443, so a
-        // bootstrap ingress that held it for the progress page gives it up here and keeps port 80.
-        // No cycle: the seed edge starts from its local build and orders its certificate over
-        // DNS-01, so nothing it needs to serve that name comes out of the registry.
-        phases.add(seed.edgeTlsHandoff());
+        // THE VOLUME qits-certificates WRITES THE SERVED CERTIFICATE TO, owned by its user, before
+        // the seed stack starts it (qits-3273). The seed registry reads the same volume.
+        phases.add(seed.seedTlsVolume());
+        // PORT 443 IS THE SEED REGISTRY'S FROM ITS FIRST START (qits-3273): every image push below
+        // goes to registry.qits.<domain>, which arrives on this host's 443, so a bootstrap ingress
+        // that held it for the progress page gives it up here and keeps port 80. No cycle: the
+        // seed registry starts from its local build and serves what qits-certificates writes.
+        phases.add(seed.registryTlsHandoff());
         phases.add(pipeline.seedStackUp());
         phases.add(pipeline.seedHealth());
         // The earliest point the idp answers, which is all this needs: the token is a row in
         // postgres, so it outlives every redeploy that follows. Once per installation — a rerun
         // that finds one recorded mints nothing.
         phases.add(pipeline.registerToken());
-        // DNS-01 issuance belongs to the running edge now. It starts asynchronously after the seed
-        // stack is healthy and renews there; bootstrap neither runs certbot nor holds a challenge.
+        // DNS-01 issuance belongs to qits-certificates (qits-3273). It serves the temporary
+        // platform-CA certificate from its first start and orders the real one over DNS-01, with
+        // the operator's Hetzner token; bootstrap neither runs certbot nor holds a challenge.
         //
         // THE STORE IS FILLED HERE, ONCE, AND NOT A PHASE EARLIER (qits-889). Phase 1 put every
         // eu.wohlben.qits artifact it built or packed into the qits-maven-seed file repository and
@@ -252,6 +249,10 @@ public final class BootstrapPlan {
         // registry-ready makes is the first one and finds the record — a lookup any earlier would
         // cache NXDOMAIN for the zone's negative TTL.
         phases.add(pipeline.dnsRecords());
+        // THE HOST'S DOCKER DAEMON TRUSTS THE PLATFORM CA FOR THE REGISTRY HOST (qits-3273), and
+        // so does this run: until the Let's Encrypt certificate exists the registry serves the
+        // temporary one, which only the platform CA signs. Before the first push by name.
+        phases.add(pipeline.dockerAnchor());
         phases.add(pipeline.registryReady());
         //
         // THE IMAGES A RUN IS STARTED FROM, into the store — and the workspace and agent images and
@@ -302,17 +303,13 @@ public final class BootstrapPlan {
         // live at its real release tag through its manual door, and the edge's deployment, last,
         // retires the ingress. The deployer itself is not among them: its self-update stays last
         // of the train.
+        // ALL BUT THE REGISTRY (qits-3273): the seed registry holds this host's 443 until the host
+        // has joined its tunnel, below.
         for (String name : PlatformModel.SEED_DEPLOYED) {
-            phases.add(pipeline.seedDeploy(name));
+            if (!PlatformModel.SEED_DEPLOYED_AFTER_HOST_JOIN.equals(name)) {
+                phases.add(pipeline.seedDeploy(name));
+            }
         }
-        // AFTER qits-certificates' seed deploy, which ran as a follower and took over the seed
-        // edge's certificate, and before the train deploys it again (qits-3273): from that deploy
-        // on it is the writer, as on the live platform. See DeploymentSettings.CERTIFICATES_WRITER.
-        phases.add(pipeline.certificatesWriter());
-        // THE DOOR THE TARGET DIALS, proved before it dials: the target's runner reaches
-        // qits-system, the idp and the registry through the platform's own edge over a
-        // certificate it has to trust, and so does the ci-daemon in every CI slot it starts.
-        phases.add(pipeline.edgeReady());
         // STEP THREE: THE TARGET, AND IT HAS TO BE CONNECTED BEFORE THE FIRST RUN IS ASKED FOR.
         // Every CI run is a lease on a qits-system target since qits-1547, so every release
         // replay below is this host's target's or nobody's — a replay with no target is a lease
@@ -341,6 +338,16 @@ public final class BootstrapPlan {
         // standby and the join goes to the private edge, as it always did. Nothing here chooses.
         phases.add(pipeline.localhostTarget());
         phases.add(pipeline.hostJoin());
+        // THE REGISTRY'S SEED DEPLOY, NOW THAT THE HOST HAS ITS TUNNEL (qits-3273). It removes the
+        // seed registry and its 443; from here on the host pulls through qits0, and
+        // registry-tunnel proves that before the runner's pull needs it.
+        phases.add(pipeline.seedDeploy(PlatformModel.SEED_DEPLOYED_AFTER_HOST_JOIN));
+        phases.add(pipeline.registryTunnel());
+        // THE NAMES THE TARGET DIALS, proved before it dials (qits-3273: no edge). The runner
+        // reaches qits-system, the idp and the registry by their names, resolved by qits-dns to
+        // the services themselves, over a certificate it trusts — public, or the platform CA's.
+        // After the registry's seed deploy, because that name is one of them.
+        phases.add(pipeline.edgeReady());
         phases.add(pipeline.localhostRunner());
         phases.add(pipeline.localhostTargetConnected());
         // STEP FOUR: THE FIRST BUILD, and the one part of the plan that is not known up front.

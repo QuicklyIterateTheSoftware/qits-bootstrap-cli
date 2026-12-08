@@ -135,9 +135,9 @@ class StackFileTest {
         assertThat(stack()).contains("  qits-net:\n").contains("    name: qits-net\n")
                 .contains("    external: true\n");
         assertThat(stack()).contains("  qits-private:\n").contains("    name: qits-private\n");
-        // Declared once each. The one other external object is the SEED edge's DNS-01 token, a
-        // swarm secret this run creates before the stack is deployed (the deployed edge has none
-        // since qits-2618: it calls through qits-egress).
+        // Declared once each. The one other external object is the SEED qits-certificates' DNS-01
+        // token, a swarm secret this run creates before the stack is deployed (the deployed one
+        // has none: it calls through qits-egress).
         assertThat(stack().lines().filter(line -> line.equals("  qits-net:")).count())
                 .isEqualTo(1);
         assertThat(stack().lines().filter(line -> line.equals("  qits-private:")).count())
@@ -146,10 +146,10 @@ class StackFileTest {
                 .isEqualTo(3);
         assertThat(stack()).contains("secrets:\n  qits-dns-hetzner-token-missing:\n"
                 + "    external: true");
-        // The seed edge alone talks to Hetzner directly; the deployed edge's default is the
-        // egress gateway.
-        assertThat(block(stack(), alias("edge")))
-                .contains("QITS_EDGE_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/");
+        // The seed qits-certificates alone talks to Hetzner directly (qits-3273); the deployed
+        // one's default is the egress gateway.
+        assertThat(block(stack(), alias("certificates")))
+                .contains("QITS_CERTIFICATES_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/");
     }
 
     /**
@@ -163,50 +163,32 @@ class StackFileTest {
     }
 
     /**
-     * <b>The two host doors that are left, and they take different modes.</b> The edge's publish is
-     * INGRESS — the swarm holds the port, so an edge cutover is start-first and its successor can
-     * pull its own image through the predecessor. The nameserver stays {@code mode: host}: it is
-     * per node, like a plain {@code docker run -p}, and a delegation reaches one machine.
-     * <p>
-     * The byte plane's three publishes are gone: registry, mirror and git host are reached through
-     * the edge by name.
+     * <b>The one host door the seed stack opens: the registry's 443</b> (qits-3273). Host mode:
+     * the task holds the port, so it is free the moment the registry's seed deploy removes this
+     * twin. No plain HTTP port: the edge that published one is retired, and the bootstrap ingress
+     * keeps 80 for the progress page.
      */
     @Test
-    void onlyTheEdgePublishesAndItGoesThroughIngress() {
+    void onlyTheRegistryPublishesAndOnly443() {
         String stack = stack();
 
-        assertThat(block(stack, alias("edge"))).contains("""
-                      - target: 8080
-                        published: 8080
+        assertThat(block(stack, alias("artifacts"))).contains("""
+                      - target: 443
+                        published: 443
                         protocol: tcp
-                        mode: ingress
+                        mode: host
                 """.stripTrailing());
-        for (String app : List.of("artifacts", "mirror", PlatformModel.GITHOST)) {
+        for (String app : List.of("mirror", PlatformModel.GITHOST, "certificates", "idp")) {
             assertThat(block(stack, alias(app))).as("the ports of %s", app)
                     .doesNotContain("ports:");
         }
+        assertThat(keysOnly(stack)).doesNotContain("published: 8080").doesNotContain("published: 80\n");
     }
 
     /** No publish can say 127.0.0.1 any more: neither publish mode has an ip field. */
     @Test
     void nothingClaimsToBindLoopback() {
         assertThat(keysOnly(stack())).doesNotContain("127.0.0.1");
-    }
-
-    /**
-     * With a domain the seed edge gains 443, host-mode, beside its ingress-mode HTTP port — and
-     * NOT port 80 (DNS-01 needs no challenge listener; 80 stays the bootstrap ingress's) and NOT
-     * the unauthenticated management port.
-     */
-    @Test
-    void theTlsPortsAreHostModeAndTheManagementPortIsNotPublished() {
-        String edge = block(ComposeTemplate.compose(ComposeTemplateTest.tokens("qits-dev.eu")),
-                alias("edge"));
-
-        assertThat(edge.lines().map(String::strip)).contains("published: 8080", "published: 443")
-                .doesNotContain("published: 80");
-        assertThat(edge).contains("mode: host");
-        assertThat(keysOnly(edge)).doesNotContain("9000");
     }
 
     // --- the subset a rerun deploys ---------------------------------------------------------------

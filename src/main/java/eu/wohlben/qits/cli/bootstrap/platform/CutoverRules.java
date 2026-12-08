@@ -94,10 +94,6 @@ public final class CutoverRules {
     public static final List<Rule> RULES = List.of(
             new Rule(EVERY_OTHER, "deployments",
                     "qits-deployments at the very end — its deployment is the self-update handoff."),
-            new Rule(EVERY_OTHER, "edge",
-                    "It is the door, so its cutover is the one deployment that takes THIS PROGRAM's"
-                            + " own door away for a beat: every remaining public request depends"
-                            + " on it."),
             new Rule("mirror", "artifacts",
                     "every image build and every dependency resolution after it goes through the"
                             + " mirror, so its cutover belongs before the services whose builds it"

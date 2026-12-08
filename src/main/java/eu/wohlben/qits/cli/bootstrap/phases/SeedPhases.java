@@ -3418,7 +3418,7 @@ public class SeedPhases {
             "qits_githost_goservice", "qits_githost_goservice_eventstream",
             "qits_projects", "qits_epics", "qits_projects_eventstream",
             "qits_containers", "qits_containers_eventstream",
-            "qits_platform_edge", "qits_platform_edge_eventstream",
+            "qits_certificates", "qits_certificates_eventstream",
             "qits_system", "qits_system_eventstream",
             // The Go workspaces service's two (qits-3354), as its deployments.yml names them:
             // nothing of the Java service's databases is reused.
@@ -3499,11 +3499,11 @@ public class SeedPhases {
             String containersEventstream = pgPassword(ctx, state,
                     "PG_CONTAINERS_EVENTSTREAM_PASSWORD",
                     "qits.pg.containers-eventstream-password");
-            String platformEdge = pgPassword(ctx, state, "PG_PLATFORM_EDGE_PASSWORD",
-                    "qits.pg.platform-edge-password");
-            String platformEdgeEventstream = pgPassword(ctx, state,
-                    "PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD",
-                    "qits.pg.platform-edge-eventstream-password");
+            String certificates = pgPassword(ctx, state, "PG_CERTIFICATES_PASSWORD",
+                    "qits.pg.certificates-password");
+            String certificatesEventstream = pgPassword(ctx, state,
+                    "PG_CERTIFICATES_EVENTSTREAM_PASSWORD",
+                    "qits.pg.certificates-eventstream-password");
             String system = pgPassword(ctx, state, "PG_SYSTEM_PASSWORD",
                     "qits.pg.system-password");
             String systemEventstream = pgPassword(ctx, state, "PG_SYSTEM_EVENTSTREAM_PASSWORD",
@@ -3530,8 +3530,8 @@ public class SeedPhases {
             boot.state.pgProjectsEventstreamPassword = projectsEventstream;
             boot.state.pgContainersPassword = containers;
             boot.state.pgContainersEventstreamPassword = containersEventstream;
-            boot.state.pgPlatformEdgePassword = platformEdge;
-            boot.state.pgPlatformEdgeEventstreamPassword = platformEdgeEventstream;
+            boot.state.pgCertificatesPassword = certificates;
+            boot.state.pgCertificatesEventstreamPassword = certificatesEventstream;
             boot.state.pgSystemPassword = system;
             boot.state.pgSystemEventstreamPassword = systemEventstream;
             boot.state.pgWorkspacesPassword = workspaces;
@@ -3563,8 +3563,8 @@ public class SeedPhases {
             state.put("PG_PROJECTS_EVENTSTREAM_PASSWORD", projectsEventstream);
             state.put("PG_CONTAINERS_PASSWORD", containers);
             state.put("PG_CONTAINERS_EVENTSTREAM_PASSWORD", containersEventstream);
-            state.put("PG_PLATFORM_EDGE_PASSWORD", platformEdge);
-            state.put("PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD", platformEdgeEventstream);
+            state.put("PG_CERTIFICATES_PASSWORD", certificates);
+            state.put("PG_CERTIFICATES_EVENTSTREAM_PASSWORD", certificatesEventstream);
             state.put("PG_SYSTEM_PASSWORD", system);
             state.put("PG_SYSTEM_EVENTSTREAM_PASSWORD", systemEventstream);
             state.put("PG_WORKSPACES_PASSWORD", workspaces);
@@ -3659,9 +3659,9 @@ public class SeedPhases {
             containers = registry.getOrDefault("qits_containers", containers);
             containersEventstream =
                     registry.getOrDefault("qits_containers_eventstream", containersEventstream);
-            platformEdge = registry.getOrDefault("qits_platform_edge", platformEdge);
-            platformEdgeEventstream =
-                    registry.getOrDefault("qits_platform_edge_eventstream", platformEdgeEventstream);
+            certificates = registry.getOrDefault("qits_certificates", certificates);
+            certificatesEventstream =
+                    registry.getOrDefault("qits_certificates_eventstream", certificatesEventstream);
             system = registry.getOrDefault("qits_system", system);
             systemEventstream = registry.getOrDefault("qits_system_eventstream", systemEventstream);
             workspaces = registry.getOrDefault(WORKSPACES_DATABASE, workspaces);
@@ -3682,8 +3682,8 @@ public class SeedPhases {
                 boot.state.pgProjectsEventstreamPassword = projectsEventstream;
                 boot.state.pgContainersPassword = containers;
                 boot.state.pgContainersEventstreamPassword = containersEventstream;
-                boot.state.pgPlatformEdgePassword = platformEdge;
-                boot.state.pgPlatformEdgeEventstreamPassword = platformEdgeEventstream;
+                boot.state.pgCertificatesPassword = certificates;
+                boot.state.pgCertificatesEventstreamPassword = certificatesEventstream;
                 boot.state.pgSystemPassword = system;
                 boot.state.pgSystemEventstreamPassword = systemEventstream;
                 boot.state.pgWorkspacesPassword = workspaces;
@@ -3702,8 +3702,8 @@ public class SeedPhases {
                 state.put("PG_PROJECTS_EVENTSTREAM_PASSWORD", projectsEventstream);
                 state.put("PG_CONTAINERS_PASSWORD", containers);
                 state.put("PG_CONTAINERS_EVENTSTREAM_PASSWORD", containersEventstream);
-                state.put("PG_PLATFORM_EDGE_PASSWORD", platformEdge);
-                state.put("PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD", platformEdgeEventstream);
+                state.put("PG_CERTIFICATES_PASSWORD", certificates);
+                state.put("PG_CERTIFICATES_EVENTSTREAM_PASSWORD", certificatesEventstream);
                 state.put("PG_SYSTEM_PASSWORD", system);
                 state.put("PG_SYSTEM_EVENTSTREAM_PASSWORD", systemEventstream);
                 state.put("PG_WORKSPACES_PASSWORD", workspaces);
@@ -3807,9 +3807,9 @@ public class SeedPhases {
                 provision(ctx, on.apply("containers"), "qits_containers", containers, false);
                 provision(ctx, on.apply("containers"), "qits_containers_eventstream",
                         containersEventstream, false);
-                provision(ctx, on.apply("edge"), "qits_platform_edge", platformEdge, false);
-                provision(ctx, on.apply("edge"), "qits_platform_edge_eventstream",
-                        platformEdgeEventstream, false);
+                provision(ctx, on.apply("certificates"), "qits_certificates", certificates, false);
+                provision(ctx, on.apply("certificates"), "qits_certificates_eventstream",
+                        certificatesEventstream, false);
                 // THE TARGETS' STORE AND ITS OUTBOX, in the seed since qits-1547: every CI run is
                 // a lease on a qits-system target now, so qits-system boots from the seed stack
                 // before the first release replay and refuses to boot without either. The names
@@ -3906,7 +3906,7 @@ public class SeedPhases {
                 List.of(githost.database(), githost.eventstreamDatabase()));
         byApp.put("projects", List.of("qits_projects", "qits_epics", "qits_projects_eventstream"));
         byApp.put("containers", List.of("qits_containers", "qits_containers_eventstream"));
-        byApp.put("edge", List.of("qits_platform_edge", "qits_platform_edge_eventstream"));
+        byApp.put("certificates", List.of("qits_certificates", "qits_certificates_eventstream"));
         byApp.put("system", List.of("qits_system", "qits_system_eventstream"));
         byApp.put(PlatformModel.WORKSPACES,
                 List.of(WORKSPACES_DATABASE, WORKSPACES_EVENTSTREAM_DATABASE));
@@ -4388,13 +4388,14 @@ public class SeedPhases {
     }
 
     /**
-     * <b>Is the platform's own edge already the deployer's?</b> The same question {@code seed-stack}
-     * asks of every seed service — see {@code PipelinePhases.seedPlan}: a service under the bare
-     * wire alias, or a {@code qits-pd-} container — asked of the edge alone.
+     * <b>Is the registry already the deployer's?</b> The same question {@code seed-stack} asks of
+     * every seed service — see {@code PipelinePhases.seedPlan}: a service under the bare wire
+     * alias, or a {@code qits-pd-} container — asked of qits-artifacts, the last seed deploy
+     * (qits-3273). Past it the boot is a rerun near its end, and needs no progress door.
      */
     static boolean deployerManagedEdge(List<String> running, List<String> services, String env) {
         return PipelinePhases.seedPlan(running, services, env).managed()
-                .contains(PlatformModel.wireAlias("edge", env));
+                .contains(PlatformModel.wireAlias(PlatformModel.SEED_DEPLOYED_AFTER_HOST_JOIN, env));
     }
 
     /**
@@ -4410,8 +4411,9 @@ public class SeedPhases {
         }
         String env = boot.config.envName();
         if (deployerManagedEdge(boot.docker.runningNames(), boot.docker.serviceNames(), env)) {
-            ctx.skip("the deployer's " + PlatformModel.wireAlias("edge", env) + " is live and "
-                    + "holds the public door — no bootstrap ingress beside it");
+            ctx.skip("the deployer's " + PlatformModel.wireAlias(
+                    PlatformModel.SEED_DEPLOYED_AFTER_HOST_JOIN, env) + " is live, so every seed "
+                    + "deploy is done — no bootstrap ingress");
         }
     }
 
@@ -4439,22 +4441,18 @@ public class SeedPhases {
     }
 
     /**
-     * <b>PORT 443 GOES TO THE SEED EDGE, before the seed stack starts it.</b>
+     * <b>PORT 443 GOES TO THE SEED REGISTRY, before the seed stack starts it</b> (qits-3273).
      * <p>
      * The bootstrap pushes every image to {@code registry.qits.<domain>} and nothing else, and only
-     * once that name serves its real certificate ({@code registry-ready}). The name resolves to
-     * this host, so it has to arrive at an edge — and before the edge's seed deploy the only edge
-     * is the seed one. A bootstrap ingress in {@code PUBLIC_TLS} mode holds 443
-     * for the progress page, so it gives that port up here and keeps serving the page on 80 in
-     * plain HTTP; in the other modes it never held 443 and this phase has nothing to do.
-     * <p>
-     * <b>Not a cycle, and that is the point of putting it here.</b> The seed edge starts from the
-     * local {@code qits/edge:latest} build ({@code --resolve-image never}), orders its certificate
-     * over DNS-01, which needs no listener, and routes {@code registry.qits.<domain>} to the seed
-     * qits-artifacts in code — so nothing it needs to serve that name comes out of the registry.
+     * once that name answers over a certificate the host trusts ({@code registry-ready}). The name
+     * resolves to this host, and the seed qits-artifacts publishes 443 itself, serving what
+     * qits-certificates writes. A bootstrap ingress in {@code PUBLIC_TLS} mode holds 443 for the
+     * progress page, so it gives that port up here and keeps serving the page on 80 in plain HTTP;
+     * in the other modes it never held 443 and this phase has nothing to do.
      */
-    public Phase edgeTlsHandoff() {
-        return new Phase("edge-tls-handoff", "hand port 443 from the bootstrap ingress to the edge",
+    public Phase registryTlsHandoff() {
+        return new Phase("registry-tls-handoff",
+                "hand port 443 from the bootstrap ingress to the seed registry",
                 ctx -> {
                     if (!boot.config.bootstrapIngress()) {
                         ctx.skip("QITS_BOOTSTRAP_INGRESS=0");
@@ -4475,8 +4473,8 @@ public class SeedPhases {
                     boot.state.progressMovedTo = boot.ingress.progressAddress();
                     // The note is what stays: on the phase's line in the console, in the page's
                     // phase list and in state.json, for a page opened after the move.
-                    ctx.note("443 is the seed edge's; the progress page is now "
-                            + boot.state.progressMovedTo + " (" + before + " is the edge's)");
+                    ctx.note("443 is the seed registry's; the progress page is now "
+                            + boot.state.progressMovedTo + " (" + before + " is the registry's)");
                 });
     }
 
@@ -4492,7 +4490,7 @@ public class SeedPhases {
     /** The line an open progress page and the console get just before 443 changes hands. */
     static String progressMoveNotice(String before, String after) {
         return "THE PROGRESS PAGE MOVES to " + after + " — " + before + " goes to the platform's "
-                + "edge now (it serves registry.qits.<domain>); reopen the page at " + after;
+                + "registry now (registry.qits.<domain>); reopen the page at " + after;
     }
 
     public Phase composeFile() {
@@ -4537,12 +4535,12 @@ public class SeedPhases {
     // --- what a domain adds -----------------------------------------------------------------------
 
     /**
-     * Creates the immutable, content-versioned Swarm secret consumed by the SEED edge's DNS client.
-     * The seed edge alone calls Hetzner directly (qits-2618); the deployed edge goes through
+     * Creates the immutable, content-versioned Swarm secret the SEED qits-certificates reads for
+     * DNS-01 (qits-3273). Only the seed calls Hetzner directly; the deployed service goes through
      * qits-egress, which gets the token as a deployer setting instead.
      */
     public Phase dnsHetznerSecret(String domain) {
-        return new Phase("edge-dns-secret", "store the edge DNS credential in Swarm", ctx -> {
+        return new Phase("acme-dns-secret", "store the DNS-01 credential in Swarm", ctx -> {
             if (Acme.mode(boot.config) == Acme.Mode.OFF) {
                 ctx.skip("QITS_ACME_MODE=off — no DNS credential is needed");
             }
@@ -4551,7 +4549,7 @@ public class SeedPhases {
             if (configuredSecret.isPresent()) {
                 String name = configuredSecret.orElseThrow();
                 Boot.must(boot.docker.secretInspect(name, null),
-                        "configured edge DNS Swarm secret " + name + " does not exist");
+                        "configured DNS-01 Swarm secret " + name + " does not exist");
                 ctx.note("kept " + name);
                 return;
             }
@@ -4567,286 +4565,36 @@ public class SeedPhases {
                 return;
             }
             ProcessResult created = boot.docker.secretCreate(name, token, ctx::log);
-            Boot.must(created, "creating the edge DNS Swarm secret failed");
+            Boot.must(created, "creating the DNS-01 Swarm secret failed");
             ctx.note("created " + name);
         });
     }
 
     /**
-     * <b>A self-signed certificate for the domain, so the edge can start at all.</b>
-     * <p>
-     * The edge's keystore names two files on the qits-edge-letsencrypt volume, and a keystore whose
-     * files are missing fails startup — so on a bootstrap from nothing the volume has to hold
-     * something before compose starts the edge with that configuration. This writes it. It is a
-     * placeholder in the only sense that matters: browsers reject it, and the real PEMs land in the
-     * same two filenames later in this same run: the deployed edge orders them itself over DNS-01
-     * once it is up, and the TLS registry reloads. It is also what the edge keeps when that order
-     * does not go through, which is why the placeholder is still written on every path rather than
-     * only on the paths that end without a certificate.
-     * <p>
-     * <b>Skipped whenever a certificate is already there</b>, and that check is not an optimisation:
-     * overwriting would replace a REAL certificate with a self-signed one, on a running public
-     * platform, every time somebody reran the boot. The existence test and the write are one
-     * container so nothing can happen between them.
-     * <p>
-     * <b>The image is alpine/git with openssl added</b> — the same image the docker credential
-     * writes use one phase earlier, so the boot pulls nothing new. It carries git and not openssl
-     * (measured, on 2026-08-09), and the platform's other already-present images carry neither:
-     * nginx:alpine and the qits service images have no openssl binary either. {@code apk add} is
-     * what the two npm
-     * publish phases already do, so it adds no dependency the boot did not have.
-     * <p>
-     * <b>{@code chown -R 1001:0 /cert}: the WHOLE volume, because the edge writes to it.</b> It is
-     * not only about reading a root-owned key. The edge orders its real certificate itself and
-     * installs it by creating a directory beside this one under {@code versions/} — so a
-     * {@code versions/} left root-owned by {@code mkdir -p} is an
-     * {@code AccessDeniedException: /work/.letsencrypt/versions/<id>} once a minute and a platform
-     * that keeps the placeholder for ever, which is what 2026-09-05 measured. The whole tree is
-     * the edge's; chowning the two files was the half that only let it read.
+     * <b>The seed TLS volume, owned by the services' user</b> (qits-3273). qits-certificates writes
+     * the certificate it serves there ({@code export-dir}) and the seed registry reads it. A new
+     * named volume mounted where the image has no directory is root's, and qits-certificates runs
+     * as 1001, so this phase creates it and gives it to 1001 before the seed stack starts. Nothing
+     * is written into it here: the registry waits, restarting, until qits-certificates has
+     * written the first pair.
      */
-    /** The script, in one place, so the ownership the edge needs is provable without a daemon. */
-    static String placeholderCertificateScript(String domain) {
-        return """
-                    set -eu
-                    if [ -f /cert/current/lets-encrypt.crt ]; then
-                      echo "a certificate is already there — leaving it alone"
-                      exit 0
-                    fi
-                    apk add --no-cache openssl >/dev/null
-                    mkdir -p /cert/versions/placeholder
-                    openssl req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \\
-                      -subj "/CN=%1$s" -addext "subjectAltName=DNS:%1$s,DNS:*.%1$s" \\
-                      -keyout /cert/versions/placeholder/lets-encrypt.key \\
-                      -out /cert/versions/placeholder/lets-encrypt.crt 2>/dev/null
-                    ln -s versions/placeholder /cert/current
-                    chown -R 1001:0 /cert
-                    chmod 644 /cert/versions/placeholder/lets-encrypt.crt
-                    chmod 640 /cert/versions/placeholder/lets-encrypt.key
-                    echo "placeholder certificate written for %1$s"
-                    """.formatted(domain);
-    }
+    static final String SEED_TLS_SCRIPT = "set -eu\nchown 1001:0 /tls\nchmod 0755 /tls\n"
+            + "echo \"seed TLS volume ready\"\n";
 
-    public Phase placeholderCertificate(String domain) {
-        return new Phase("edge-cert", "seed a placeholder certificate for " + domain
-                + " on the edge's volume", ctx -> {
-            boot.docker.ensureVolume("qits-edge-letsencrypt", ctx::log);
-            String script = placeholderCertificateScript(domain);
+    public Phase seedTlsVolume() {
+        return new Phase("seed-tls", "create the volume qits-certificates writes the served "
+                + "certificate to", ctx -> {
+            boot.docker.ensureVolume(DomainTokens.SEED_TLS_VOLUME, ctx::log);
             ProcessResult result = boot.docker.run(Cmd.of(Docker.argv(
                     HostRunSpec.removed("alpine/git")
-                            .volume("qits-edge-letsencrypt:/cert")
+                            .volume(DomainTokens.SEED_TLS_VOLUME + ":/tls")
                             .entrypoint("sh")
-                            .args("-c", script)
+                            .args("-c", SEED_TLS_SCRIPT)
                             .build())), ctx::log);
-            Boot.must(result, "writing the placeholder certificate for " + domain + " failed");
-            boolean kept = result.captured().stream().anyMatch(line -> line.contains("already"));
-            ctx.note(kept ? "certificate kept" : "placeholder written");
+            Boot.must(result, "preparing " + DomainTokens.SEED_TLS_VOLUME + " failed");
+            ctx.note(DomainTokens.SEED_TLS_VOLUME + " owned by 1001");
         });
     }
-
-    /**
-     * <b>The real certificate, ordered from Let's Encrypt in this run.</b> With a domain set, this is
-     * what turns the {@code edge-cert} phase's self-signed placeholder into something a browser
-     * accepts — automatically, because a bootstrap that leaves a command for a person to paste is a
-     * bootstrap that has not finished.
-     * <p>
-     * <b>Who does what, because it is not obvious.</b> qits-platform-edge is NOT an ACME client. The
-     * Quarkus TLS extension gives it three routes and one slot: {@code /.well-known/acme-challenge/}
-     * on the main listener, which answers whatever token the slot holds for ANY Host — it wins over
-     * the proxy, which is what makes this work for a vhost as much as for the apex — and, on the
-     * unpublished management port, a way to fill that slot and a way to re-read the certificate
-     * files. The protocol itself — the account, the order, the key, the CSR, the download — belongs
-     * entirely to the issuer. So this phase IS the ACME client.
-     * <p>
-     * <b>It is a transient helper container, and that is the cheap end of a real choice.</b> The
-     * alternative was an ACME library inside this binary: a JWS signer, a nonce loop, a CSR builder
-     * and the native-image registrations they need, for something that runs once per certificate.
-     * certbot is the reference client, it takes a hook for exactly the "you serve the challenge, I
-     * run the protocol" split this edge is built around, and the container is gone the moment it
-     * exits — nothing standing is added to the platform. It is the same shape as the placeholder
-     * phase above, which already writes to this volume from a throwaway container.
-     * <p>
-     * <b>ONE name: the apex.</b> The slot holds a single challenge and refuses a second with a 400,
-     * and certbot answers every name of a multi-name order before the CA validates any of them — so
-     * a SAN certificate over {@code <env>.<domain>} and the app vhosts cannot be ordered through
-     * this endpoint at all. The apex is the name that matters: it is {@code publicOrigin}, the
-     * browser's door and the passkey's relying party. Covering the rest wants a wildcard, a wildcard
-     * wants DNS-01, and DNS-01 wants a TXT record written at the domain's dns provider mid-order —
-     * so it needs a provider API this program has no hook for yet.
-     * <p>
-     * <b>A failure warns and the boot goes on</b>, exactly as the register token's mint does. The
-     * commonest reason is dns: a name the world cannot resolve yet answers nothing, and the
-     * HTTP-01 challenge is fetched over precisely that name. It fixes itself in
-     * minutes to hours, this program can neither hurry it nor tell it from a real misconfiguration,
-     * and nothing is lost — the edge keeps the placeholder, the report prints the retry, and a rerun
-     * asks again.
-     * <p>
-     * <b>Idempotent by reading the volume rather than by remembering.</b> The certificate that is
-     * there names its own issuer: a placeholder is self-signed under the domain, a staging one says
-     * STAGING, a real one names Let's Encrypt. A certificate that already matches what was asked for
-     * and is not near expiry is left alone, and <b>a production certificate is never replaced by a
-     * staging one</b> — a rerun that forgot to carry the mode must not take a working site down.
-     */
-    public Phase edgeCertificate(String domain) {
-        return new Phase("edge-acme", "order the Let's Encrypt certificate for " + domain, ctx -> {
-            Acme.Mode mode = Acme.mode(boot.config);
-            if (mode == Acme.Mode.OFF) {
-                ctx.skip("QITS_ACME_MODE=off — the edge keeps the placeholder certificate");
-            }
-            String email = Acme.email(boot.config, domain);
-            // certbot's own state: the ACME account key and the certificate lineage. On a volume so
-            // a rerun renews rather than registering a second account every boot, and so certbot's
-            // own "not yet due for renewal" is available as a second line of idempotency behind the
-            // one this phase makes for itself.
-            boot.docker.ensureVolume(ACME_STATE_VOLUME, ctx::log);
-            ctx.status("certbot certonly --manual, " + mode.word() + ", for " + domain);
-            ProcessResult result = boot.docker.run(Cmd.of(Docker.argv(
-                    HostRunSpec.removed("alpine/git")
-                            // The management port is on qits-net and nowhere else, and so is this
-                            // container.
-                            .network(Boot.NETWORK)
-                            .volume("qits-edge-letsencrypt:/cert")
-                            .volume(ACME_STATE_VOLUME + ":/acme")
-                            .env("MODE", mode.word())
-                            .env("DIRECTORY", mode.directory())
-                            .env("DOMAIN", domain)
-                            .env("EMAIL", email)
-                            .env("EDGE_URL", boot.config.edgeLetsEncryptUrl())
-                            .entrypoint("sh")
-                            .args("-c", ACME_SCRIPT)
-                            .build())), ctx::log);
-            if (!result.ok()) {
-                ctx.warn("no certificate for " + domain + " (exit " + result.exitCode() + "). The "
-                        + "edge keeps its PLACEHOLDER certificate and browsers reject it. The usual "
-                        + "reason is dns: until the domain's A records have propagated, the "
-                        + "HTTP-01 challenge cannot be fetched over " + domain
-                        + " — and port 80 has to reach this host from the internet too. Nothing is "
-                        + "lost; a rerun asks again, and the closing report prints the command to "
-                        + "do it by hand.");
-                return;
-            }
-            // The skip is decided in the script's first lines and it exits there, so the captured
-            // head holds it whole — no need to reach into the tail for it.
-            String output = result.out();
-            if (output.contains(SKIPPED)) {
-                // Whatever is on the volume is already what was asked for, so the reload below would
-                // be a no-op on files nothing changed.
-                boot.state.certificate = output.contains("production") ? "production" : mode.word();
-                ctx.note("kept the " + boot.state.certificate + " certificate");
-                return;
-            }
-            boot.state.certificate = mode.word();
-            // The files are in place; this is what makes them LIVE now rather than within the hour.
-            // QUARKUS_TLS_RELOAD_PERIOD is 1h, so a reload that fails costs a wait and not a
-            // certificate — which is why it warns in place rather than undoing the phase.
-            String certs = boot.config.edgeLetsEncryptUrl() + "/certs";
-            ctx.status("POST " + certs);
-            Http.Response reloaded = boot.http.postJson(certs, "", Map.of());
-            if (reloaded.ok()) {
-                ctx.log("  the edge reloaded its certificate");
-            } else {
-                ctx.log("  the reload answered " + reloaded.describe() + " — the certificate is on "
-                        + "the volume and the TLS registry re-reads it within the hour anyway");
-            }
-            ctx.note(mode.word() + " certificate issued");
-        });
-    }
-
-    /** certbot's config, work and log directories, and with them the ACME account key. */
-    static final String ACME_STATE_VOLUME = "qits-edge-acme";
-
-    /** What the script prints when it decided the volume already holds the right certificate. */
-    static final String SKIPPED = "qits-acme: skipped";
-
-    /**
-     * The whole ACME run, in a throwaway container: decide whether anything is needed, write the two
-     * hooks, order the certificate, and put the PEMs where the edge's keystore names them.
-     * <p>
-     * <b>The hooks are the point of the whole design.</b> certbot runs the protocol and, for each
-     * authorization, hands the token and the key authorization to the auth hook — which does the one
-     * thing this platform needs: fills the edge's challenge slot over the management port. The
-     * cleanup hook empties it. Neither ever touches port 80: the edge is already listening there and
-     * already answers the challenge route.
-     * <p>
-     * <b>The slot is cleared before the order starts</b>, because it holds one challenge and answers
-     * 400 to a second. A run killed between filling it and cleaning it up would otherwise block
-     * every run after it, with a message about a challenge already being set that says nothing about
-     * why.
-     * <p>
-     * <b>The lineage is named per MODE</b> — the staging and the production certificates are two
-     * separate certbot lineages — so a flip from one to the other is a fresh order rather than a
-     * renewal against a different ACME server, which certbot refuses without being told twice.
-     * <p>
-     * The ownership is not decoration: the edge runs as uid 1001 and reads these two files at
-     * startup and at every reload. A key it cannot read is a reload that fails and a certificate
-     * nobody sees.
-     */
-    static final String ACME_SCRIPT = """
-            set -eu
-            apk add --no-cache openssl certbot curl >/dev/null 2>&1
-
-            # What is on the volume decides whether anything happens at all, and the certificate
-            # says for itself what it is: a placeholder is self-signed under the domain, a staging
-            # certificate names a STAGING issuer, a real one names Let's Encrypt.
-            have=none
-            if [ -f /cert/lets-encrypt.crt ]; then
-              issuer=$(openssl x509 -in /cert/lets-encrypt.crt -noout -issuer 2>/dev/null || echo "")
-              case "$issuer" in
-                *STAGING*|*Staging*|*staging*) have=staging ;;
-                *"Let's Encrypt"*|*"Lets Encrypt"*) have=production ;;
-                *) have=placeholder ;;
-              esac
-              # Thirty days, which is the window Let's Encrypt itself asks renewals to happen in.
-              if [ "$have" != placeholder ] \\
-                  && ! openssl x509 -in /cert/lets-encrypt.crt -noout -checkend 2592000 \\
-                       >/dev/null 2>&1; then
-                have="$have-expiring"
-              fi
-            fi
-            echo "on the volume now: $have"
-
-            case "$have" in
-              production)
-                # Never replaced by a staging certificate: a rerun that forgot to carry the mode
-                # must not take a working site down.
-                echo "qits-acme: skipped — a production certificate is live and not near expiry"
-                exit 0 ;;
-              staging)
-                if [ "$MODE" = staging ]; then
-                  echo "qits-acme: skipped — a staging certificate is live and not near expiry"
-                  exit 0
-                fi ;;
-            esac
-
-            cat >/tmp/qits-acme-auth <<'HOOK'
-            #!/bin/sh
-            set -eu
-            curl -fsS -G "$EDGE_URL/challenge" \\
-              --data-urlencode "challenge-resource=$CERTBOT_TOKEN" \\
-              --data-urlencode "challenge-content=$CERTBOT_VALIDATION" >/dev/null
-            HOOK
-            cat >/tmp/qits-acme-clean <<'HOOK'
-            #!/bin/sh
-            curl -fsS -X DELETE "$EDGE_URL/challenge" >/dev/null 2>&1 || true
-            HOOK
-            chmod +x /tmp/qits-acme-auth /tmp/qits-acme-clean
-
-            # One slot, and a second challenge is a 400. Clear whatever a killed run left behind.
-            curl -fsS -X DELETE "$EDGE_URL/challenge" >/dev/null 2>&1 || true
-
-            certbot certonly --manual --preferred-challenges http \\
-              --manual-auth-hook /tmp/qits-acme-auth \\
-              --manual-cleanup-hook /tmp/qits-acme-clean \\
-              --server "$DIRECTORY" --email "$EMAIL" --agree-tos --non-interactive \\
-              --config-dir /acme --work-dir /acme/work --logs-dir /acme/logs \\
-              --cert-name "qits-edge-$MODE" --keep-until-expiring -d "$DOMAIN"
-
-            cp "/acme/live/qits-edge-$MODE/fullchain.pem" /cert/lets-encrypt.crt
-            cp "/acme/live/qits-edge-$MODE/privkey.pem" /cert/lets-encrypt.key
-            chown 1001:0 /cert/lets-encrypt.crt /cert/lets-encrypt.key
-            chmod 644 /cert/lets-encrypt.crt
-            chmod 640 /cert/lets-encrypt.key
-            echo "qits-acme: issued a $MODE certificate for $DOMAIN"
-            """;
 
     /** The values the seed stack file is filled with. */
     Map<String, String> tokens() {
@@ -4901,9 +4649,9 @@ public class SeedPhases {
         values.put("PG_CONTAINERS_PASSWORD", orEmpty(boot.state.pgContainersPassword));
         values.put("PG_CONTAINERS_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgContainersEventstreamPassword));
-        values.put("PG_PLATFORM_EDGE_PASSWORD", orEmpty(boot.state.pgPlatformEdgePassword));
-        values.put("PG_PLATFORM_EDGE_EVENTSTREAM_PASSWORD",
-                orEmpty(boot.state.pgPlatformEdgeEventstreamPassword));
+        values.put("PG_CERTIFICATES_PASSWORD", orEmpty(boot.state.pgCertificatesPassword));
+        values.put("PG_CERTIFICATES_EVENTSTREAM_PASSWORD",
+                orEmpty(boot.state.pgCertificatesEventstreamPassword));
         values.put("PG_SYSTEM_PASSWORD", orEmpty(boot.state.pgSystemPassword));
         values.put("PG_SYSTEM_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgSystemEventstreamPassword));
@@ -4953,7 +4701,7 @@ public class SeedPhases {
         // where to go and what their passkey is bound to. Telling a person is not configuring a
         // service.
         //
-        // What QITS_DOMAIN adds: the edge's TLS wiring and the domain itself, stated once.
+        // What QITS_DOMAIN adds: the seed TLS wiring and the domain itself, stated once.
         String domain = boot.config.requiredDomain();
         values.putAll(DomainTokens.of(domain, Acme.mode(boot.config).word(),
                 Acme.email(boot.config, domain),
@@ -4966,12 +4714,11 @@ public class SeedPhases {
                 // The address the edge writes node.<domain> with (qits-2292). Checked the same way
                 // the host half checked it: four octets, never a name resolved here.
                 PublicIp.of(boot.config)));
-        // THE SEED EDGE ALWAYS HOLDS 443 (owner ruling 2026-11-05). Every image push of the boot
-        // goes to registry.qits.<domain> once that name serves its real certificate, and the
-        // seed deploys pull through the same name, so the edge has to answer it on 443 from the
-        // moment the seed stack is up — it orders the certificate over DNS-01 itself and needs no
-        // registry to start. The bootstrap ingress keeps port 80 (the progress page) and hands
-        // 443 over in edge-tls-handoff; the edge's seed deploy retires it altogether.
+        // THE SEED REGISTRY ALWAYS HOLDS 443 (qits-3273). Every image push of the boot goes to
+        // registry.qits.<domain>, and the seed deploys pull through the same name, so the seed
+        // qits-artifacts answers it on 443 from the moment the seed stack is up, with the
+        // certificate qits-certificates writes. The bootstrap ingress keeps port 80 (the progress
+        // page) and hands 443 over in registry-tls-handoff.
         return values;
     }
 

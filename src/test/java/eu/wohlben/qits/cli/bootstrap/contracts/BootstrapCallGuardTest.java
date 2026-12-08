@@ -85,9 +85,10 @@ class BootstrapCallGuardTest {
                     "excluded: edge-ready asks whether a public name answers over TLS at all —"
                             + " any status is an answer, so no service's API is read. Its private"
                             + " hosts are asked the same way by api/HttpProbe, in a helper"),
-            Map.entry("postJson(certs",
-                    "excluded: the edge's Quarkus management interface reloading its certificate"
-                            + " (:9000/q/lets-encrypt/certs), framework-owned and no API"));
+            Map.entry("http.get(anchorsUrl",
+                    "excluded: docker-anchor reads qits-certificates' public CA bundle"
+                            + " (GET /api/anchors, open to all, PEM text): no credential and no"
+                            + " JSON body to hold a contract row against (qits-3273)"));
 
     private static final Pattern DIRECT_CALL = Pattern.compile(
             "\\bhttp\\.(get|head|delete|post|postForm|postJson|patchJson|putJson|putFile)\\("

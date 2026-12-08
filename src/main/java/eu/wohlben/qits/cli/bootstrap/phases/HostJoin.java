@@ -210,10 +210,48 @@ final class HostJoin {
      * split DNS the join sets up.
      */
     static List<String> registryProbe(String registryHost) {
+        return registryProbe(registryHost, "");
+    }
+
+    /** Where the probe's CA bundle is written inside its container: the public roots and the CA. */
+    static final String PROBE_BUNDLE = "/tmp/qits-ca.pem";
+
+    /**
+     * The same, trusting the platform CA besides the public roots (qits-3273), as the host's docker
+     * daemon does once {@code docker-anchor} has written it: the registry serves the temporary
+     * platform-CA certificate until the Let's Encrypt one exists. The anchors travel by
+     * environment, so nothing is written on the host.
+     *
+     * @param anchorsPem the platform CA bundle, or blank for the public roots alone
+     */
+    static List<String> registryProbe(String registryHost, String anchorsPem) {
+        List<String> curl = List.of("curl", "-s", "-o", "/dev/null", "-w", "%{http_code}",
+                "--connect-timeout", "5", "--max-time", "20");
+        String url = "https://" + registryHost + "/v2/";
+        if (anchorsPem == null || anchorsPem.isBlank()) {
+            return Docker.argv(HostRunSpec.removed(PROBE_IMAGE).dns(TUNNEL_RESOLVER)
+                    .args(java.util.stream.Stream.concat(curl.stream().skip(1),
+                            java.util.stream.Stream.of(url)).toList())
+                    .build());
+        }
+        String script = "cat /etc/ssl/certs/ca-certificates.crt > " + PROBE_BUNDLE
+                + " && printf '%s\\n' \"$" + PlatformTrustEnv.NAME + "\" >> " + PROBE_BUNDLE
+                + " && exec " + String.join(" ", curl.stream().map(HostJoin::quoted).toList())
+                + " --cacert " + PROBE_BUNDLE + " " + quoted(url);
         return Docker.argv(HostRunSpec.removed(PROBE_IMAGE).dns(TUNNEL_RESOLVER)
-                .args("-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5",
-                        "--max-time", "20", "https://" + registryHost + "/v2/")
+                .env(PlatformTrustEnv.NAME, anchorsPem)
+                .entrypoint("sh")
+                .args("-c", script)
                 .build());
+    }
+
+    private static String quoted(String word) {
+        return "'" + word.replace("'", "'\\''") + "'";
+    }
+
+    /** The variable the probe reads the anchors from: the one {@code HttpProbe} reads too. */
+    private static final class PlatformTrustEnv {
+        static final String NAME = eu.wohlben.qits.cli.bootstrap.api.PlatformTrust.ANCHORS_ENV;
     }
 
     /**

@@ -85,14 +85,15 @@ class EdgeAddressesTest {
         assertThat(platform.proven("deployments")).isFalse();
     }
 
-    /** A public application still moves, by the same latch: the edge is the one seed app that is. */
+    /**
+     * No seed application is public any more (qits-3273: the edge, the one that was, is retired),
+     * so a proved label never moves this run off an alias.
+     */
     @Test
-    void aPublicApplicationStillMovesOntoItsPublicName() {
+    void noSeedApplicationMovesOntoAPublicName() {
         platform.ready(List.of("edge", "ci"));
 
-        assertThat(platform.base("edge", "http://prod-qits-edge:8080"))
-                .isEqualTo("https://edge.qits.qits-dev.eu");
-        assertThat(platform.throughEdge("edge")).isTrue();
+        assertThat(platform.throughEdge("edge")).isFalse();
         assertThat(platform.base("ci", CI)).isEqualTo(CI);
     }
 

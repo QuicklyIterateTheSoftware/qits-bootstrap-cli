@@ -48,11 +48,9 @@ class BootstrapConfigTest {
         assertThat(config.gitHostPort()).isEqualTo(8083);
         // NO POSTGRES PORT KNOB. The platform's postgres publishes nothing: every consumer dials
         // the wire alias on 5432, this CLI included.
-        // The edge's MANAGEMENT listener, published nowhere: the challenge slot and the certificate
-        // reload live on it, both unauthenticated, and this run reaches them because it is on
-        // qits-net. /q is the management root path and lets-encrypt is the extension's own segment.
-        assertThat(config.edgeLetsEncryptUrl())
-                .isEqualTo("http://prod-qits-edge:9000/q/lets-encrypt");
+        // qits-certificates on qits-net, with its path prefix (qits-3273): no edge any more.
+        assertThat(config.certificatesUrl())
+                .isEqualTo("http://prod-qits-certificates:8080/certificates");
         // No default — and unset is REFUSED before a run starts, so there is nothing to default.
         assertThat(config.domain()).isEmpty();
         // Mandatory beside the domain, so there is nothing to default it to either.

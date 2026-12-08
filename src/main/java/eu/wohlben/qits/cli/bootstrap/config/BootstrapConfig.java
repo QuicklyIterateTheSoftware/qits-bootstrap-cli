@@ -192,16 +192,12 @@ public interface BootstrapConfig {
     Optional<String> dnsHetznerSecret();
 
     /**
-     * Legacy HTTP-01 helper URL, retained only while old bootstrap compatibility code compiles.
-     * <p>
-     * The host is derived like every other address on qits-net, legacy or not: the dual alias is a
-     * property of the CONTAINER, so it covers the management port as readily as 8080, and a bare
-     * literal left in a corner nobody reads is exactly what the withdrawal of the bare alias will
-     * break silently.
+     * qits-certificates on qits-net (qits-3273), with its path prefix: {@code /certificates/q}
+     * for health and {@code /certificates/api} for its API. The seed stack starts it before the
+     * registry, which serves what it writes.
      */
-    default String edgeLetsEncryptUrl() {
-        return "http://" + PlatformModel.wireAlias("edge", envName())
-                + ":9000/q/lets-encrypt";
+    default String certificatesUrl() {
+        return "http://" + PlatformModel.wireAlias("certificates", envName()) + ":8080/certificates";
     }
 
     /**

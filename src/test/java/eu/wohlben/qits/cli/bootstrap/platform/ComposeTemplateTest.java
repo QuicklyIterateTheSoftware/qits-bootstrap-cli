@@ -54,6 +54,8 @@ class ComposeTemplateTest {
         values.put("PG_PROJECTS_EVENTSTREAM_PASSWORD", "abcdabcdabcdabcd");
         values.put("PG_CONTAINERS_PASSWORD", "def0def0def0def0");
         values.put("PG_CONTAINERS_EVENTSTREAM_PASSWORD", "0f0f0f0f0f0f0f0f");
+        values.put("PG_CERTIFICATES_PASSWORD", "c4c4c4c4c4c4c4c4");
+        values.put("PG_CERTIFICATES_EVENTSTREAM_PASSWORD", "4c4c4c4c4c4c4c4c");
         values.put("PG_SYSTEM_PASSWORD", "5a5a5a5a5a5a5a5a");
         values.put("PG_SYSTEM_EVENTSTREAM_PASSWORD", "a5a5a5a5a5a5a5a5");
         values.put("PG_WORKSPACES_PASSWORD", "c3c3c3c3c3c3c3c3");
@@ -173,7 +175,8 @@ class ComposeTemplateTest {
     void fillsEveryPlaceholderOfTheComposeFile() {
         String compose = ComposeTemplate.compose(tokens());
 
-        assertThat(compose).contains("published: 8080");
+        // No seed service publishes the boot's HTTP port any more: it was the edge's (qits-3273).
+        assertThat(compose).doesNotContain("published: 8080");
         assertThat(compose).doesNotContain("ISSUER");
         assertThat(compose).contains(
                 "QITS_IDP_SEED_CLIENT_ID: \"prod-qits-bootstrap\"")
@@ -202,9 +205,12 @@ class ComposeTemplateTest {
                 .doesNotContain("${GIT_HOST_PORT}");
         // The domain fragments are filled: a leftover placeholder would reach the file as literal
         // text and compose would refuse it.
-        assertThat(compose).doesNotContain("${LETSENCRYPT_VOLUME}")
-                .doesNotContain("${EDGE_SEED_TLS_PORTS}")
-                .doesNotContain("${EDGE_TLS}");
+        assertThat(compose).doesNotContain("${SEED_TLS_VOLUMES}")
+                .doesNotContain("${CERTIFICATES_ACME}")
+                .doesNotContain("${REGISTRY_TLS_PORTS}")
+                .doesNotContain("${REGISTRY_TLS}")
+                .doesNotContain("${PG_CERTIFICATES_PASSWORD}")
+                .doesNotContain("${PG_CERTIFICATES_EVENTSTREAM_PASSWORD}");
         assertThat(compose).doesNotContain("${ENV_NAME}");
         // The alias family, which replaced a single ENV_KEY the template pasted a repository name
         // after. One left unfilled is an address rendered as text.
@@ -243,7 +249,8 @@ class ComposeTemplateTest {
         byService.put(ENV + "-qits-ci", ENV + "-qits-ci");
         byService.put(ENV + "-qits-containers", ENV + "-qits-containers");
         byService.put(ENV + "-qits-deployments", ENV + "-qits-deployments");
-        byService.put(ENV + "-qits-edge", ENV + "-qits-edge");
+        // qits-certificates joined the seed stack with qits-3273, in the edge's place.
+        byService.put(ENV + "-qits-certificates", ENV + "-qits-certificates");
         // qits-system joined on 2026-10-23 (qits-1547): its targets module commissions every
         // target's credentials with this client.
         byService.put(ENV + "-qits-system", ENV + "-qits-system");
@@ -355,9 +362,11 @@ class ComposeTemplateTest {
                     .as("%s declaring its own name as an alias", name)
                     .isEmpty();
         }
-        // And no long networks: form is left at all — the edge's machine-name aliases went with
-        // qits-1434, so it joins qits-net under its own name like every other seed service.
-        assertThat(serviceBlock(compose, ENV + "-qits-edge")).contains("networks: [qits-net]");
+        // And no long networks: form is left at all. No seed service is public any more: the
+        // edge, the one that was, is retired (qits-3273).
+        assertThat(compose).doesNotContain("\n  " + ENV + "-qits-edge:\n");
+        assertThat(serviceBlock(compose, ENV + "-qits-certificates"))
+                .contains("networks: [qits-net, qits-private]");
         assertThat(serviceBlock(compose, ENV + "-qits-ci"))
                 .contains("networks: [qits-net, qits-private]");
     }
@@ -490,46 +499,6 @@ class ComposeTemplateTest {
     }
 
     /**
-     * <b>The edge's publish is INGRESS, and the mode is what makes it able to redeploy itself.</b>
-     * Under {@code mode: host} a cutover is stop-first — the old task gives the port up before the
-     * new one takes it — and the successor's image is pulled through the edge now, so it would have
-     * to be down to come up. Ingress is start-first: the predecessor keeps answering.
-     */
-    @Test
-    void theEdgeBindsTheHostPortInIngressModeWithoutAGatewayService() {
-        String compose = ComposeTemplate.compose(tokens());
-        String edge = serviceBlock(compose, ENV + "-qits-edge");
-
-        // The publish itself, whole: the comment above it names the mode it is NOT, so the port
-        // block is what has to be read rather than the word.
-        assertThat(edge).contains("""
-                      - target: 8080
-                        published: 8080
-                        protocol: tcp
-                        mode: ingress
-                """.stripTrailing());
-        assertThat(edge).contains("QITS_EDGE_ENVIRONMENTS: prod")
-                .contains("QITS_EDGE_DEFAULT_ENVIRONMENT: prod")
-                .doesNotContain("QITS_EDGE_UPSTREAM_HOST_PATTERN");
-        assertThat(compose).doesNotContain("\n  " + ENV + "-qits-gateway:\n");
-    }
-
-    /**
-     * <b>The three names that closed three host ports are no longer stated here at all.</b>
-     * registry, mirror and githost are matched by HOST NAME rather than by path prefix — a docker
-     * client and a git client own their own roots — but which host pattern answers each name is now
-     * the edge's own platform constant, derived in code as {@code <env>-qits-<application>}, and
-     * the stack file does not state it. What a caller must present to be answered at all is
-     * {@link #theFlipIsOn()}.
-     */
-    @Test
-    void theEdgeRoutesTheByteplaneByName() {
-        String edge = serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-edge");
-
-        assertThat(edge).doesNotContain("QITS_EDGE_APPS_");
-    }
-
-    /**
      * <b>A project slug sits where the edge reads a tier AND where it reads an app, so both are
      * reserved.</b> Position 1 of {@code <app>.<project>.<env>.<domain>} is the label
      * {@code <app>.<env>.<domain>} spells its environment at, and the edge asks "is this an
@@ -549,22 +518,19 @@ class ComposeTemplateTest {
     }
 
     /**
-     * <b>The extra SANs reach the seed edge as one generic key</b> — and the deployed edge as the
-     * same key in the deployer's settings (see {@link DeploymentSettings}). The edge derives the
-     * apex, {@code *.<domain>}, {@code *.<project>.<domain>} per project and
-     * {@code *.<env>.<project>.<domain>} per environment of a project that has them — every depth
-     * the right-to-left grammar has — so this key is for a name at some OTHER shape. It used to
-     * carry one host per project; the per-project wildcards are a live read off qits-projects'
-     * events now, and the key says nothing about projects either way — it is a list of names.
+     * <b>The extra SANs reach the seed qits-certificates as one generic key</b> (qits-3273) — and
+     * the deployed one as the same key in the deployer's settings (see {@link DeploymentSettings}).
+     * It derives the wildcards itself, so this key is for a name at some other shape.
      */
     @Test
-    void theExtraSansReachTheEdgeAsAdditionalCertificateNames() {
+    void theExtraSansReachQitsCertificatesAsAdditionalCertificateNames() {
         Map<String, String> values = tokens(DOMAIN,
                 List.of("status.support." + DOMAIN, "legacy.acme." + DOMAIN));
-        String edge = serviceBlock(ComposeTemplate.compose(values), ENV + "-qits-edge");
+        String certificates = serviceBlock(ComposeTemplate.compose(values),
+                ENV + "-qits-certificates");
 
-        assertThat(edge).contains("QITS_EDGE_ACME_ADDITIONAL_NAMES: status.support." + DOMAIN
-                + ",legacy.acme." + DOMAIN);
+        assertThat(certificates).contains("QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES: status.support."
+                + DOMAIN + ",legacy.acme." + DOMAIN);
     }
 
     /**
@@ -574,23 +540,50 @@ class ComposeTemplateTest {
     @Test
     void noExtraSansSpellsNoKey() {
         assertThat(ComposeTemplate.compose(tokens(DOMAIN)))
-                .doesNotContain("QITS_EDGE_ACME_ADDITIONAL_NAMES");
+                .doesNotContain("ADDITIONAL_NAMES");
     }
 
     /**
-     * <b>The byte plane publishes nothing, in the seed and in the deployment alike.</b> Three host
-     * ports went with unify-ingress: the host reaches all three services through the edge, by name.
-     * A publish that came back would be an unauthenticated door beside the authenticated one.
+     * <b>qits-certificates is the seed stack's writer and the registry serves what it writes</b>
+     * (qits-3273): the CA on the deployer's own volume name, the export on the seed TLS volume
+     * (read-write for the writer, read-only for the registry), and the gate's idp by its alias.
+     */
+    @Test
+    void theSeedRegistryServesWhatQitsCertificatesWrites() {
+        String compose = ComposeTemplate.compose(tokens());
+        String certificates = serviceBlock(compose, ENV + "-qits-certificates");
+        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
+
+        assertThat(certificates).contains("image: qits/certificates:latest")
+                .contains("QITS_CERTIFICATES_ACME_WRITER: \"true\"")
+                .contains("QITS_CERTIFICATES_ACME_EXPORT_DIR: /work/seed-tls")
+                .contains("- qits-certificates-seed-tls:/work/seed-tls\n")
+                .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_certificates")
+                .contains("QUARKUS_OIDC_AUTH_SERVER_URL: ");
+        assertThat(artifacts).contains("- qits-certificates-seed-tls:/run/qits/seed-tls:ro")
+                .contains("QITS_TLS_CERT_FILE: /run/qits/seed-tls/current/tls.crt")
+                .contains("QITS_INGRESS_IDP_URL: ");
+        assertThat(compose).contains("\n  qits-certificates-ca:\n    name: qits-certificates-ca\n")
+                .contains("\n  qits-certificates-seed-tls:\n    name: qits-certificates-seed-tls\n");
+    }
+
+    /**
+     * <b>The byte plane publishes nothing but the registry's 443.</b> Three host ports went with
+     * unify-ingress. Since qits-3273 the seed registry serves registry.qits.<domain> on 443 itself,
+     * with direct ingress (every method gated), until its seed deploy removes it; nothing else of
+     * the byte plane publishes, and no plain port does.
      */
     @Test
     void theByteplanePublishesNoHostPortAnywhere() {
         String compose = ComposeTemplate.compose(tokens());
 
-        for (String service : List.of(ENV + "-qits-artifacts", ENV + "-qits-mirror",
-                ENV + "-qits-githost-goservice")) {
+        for (String service : List.of(ENV + "-qits-mirror", ENV + "-qits-githost-goservice")) {
             assertThat(serviceBlock(compose, service)).as("ports of %s", service)
                     .doesNotContain("ports:");
         }
+        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
+        assertThat(artifacts).contains("ports:").contains("published: 443")
+                .contains("QITS_TLS_CERT_FILE: ").doesNotContain("published: 8080");
         assertThat(compose).doesNotContain("published: 8081")
                 .doesNotContain("published: 8082")
                 .doesNotContain("published: 8083");
@@ -765,18 +758,17 @@ class ComposeTemplateTest {
         String mirror = serviceBlock(compose, ENV + "-qits-mirror");
         String githost = serviceBlock(compose, ENV + "-qits-githost-goservice");
 
-        // The hosted store, behind the edge like the other two: no port of its own since
-        // unify-ingress. Its store is one database — metadata and blob bytes both — so the
-        // container mounts nothing either.
+        // The hosted store. Its seed twin serves 443 itself (qits-3273). Its store is one
+        // database — metadata and blob bytes both — so it mounts only the seed TLS volume.
         assertThat(compose).contains("image: qits/artifacts:latest");
-        assertThat(artifacts).doesNotContain("ports:")
+        assertThat(artifacts).contains("published: 443")
                 .contains("QITS_RESOURCE_DB_URL: "
                         + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_artifacts")
                 .contains("QITS_RESOURCE_DB_USERNAME: qits_artifacts")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"cafecafecafecafe\"")
                 .doesNotContain("QUARKUS_DATASOURCE_ARTIFACTS_JDBC_URL")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
-                .doesNotContain("volumes:")
+                .contains("volumes:\n      - qits-certificates-seed-tls:/run/qits/seed-tls:ro\n")
                 // The git host left, and every knob it owned left with it.
                 .doesNotContain("QITS_REPOSITORIES_GIT_")
                 .doesNotContain("QITS_CI_INTAKE_URL");
@@ -892,37 +884,6 @@ class ComposeTemplateTest {
     }
 
     /**
-     * <b>THE EDGE HOLDS A CLIENT FOR USER SESSIONS, and sessions are enforced by default.</b>
-     * <p>
-     * The id carries the environment while the service does not: it is the session gate's
-     * credential, and a session belongs to a tier.
-     */
-    @Test
-    void theEdgesSessionCredentialIsTheResourceTripleAndSessionsAreEnabled() {
-        String compose = ComposeTemplate.compose(tokens());
-        String edge = serviceBlock(compose, ENV + "-qits-edge");
-        String idp = serviceBlock(compose, ENV + "-qits-idp");
-
-        // THE IDP IS TOLD NOTHING ABOUT THE EDGE, or about any other client: the only pair on its
-        // block is its own seed client, which it creates its first database service client from.
-        assertThat(idp).contains("QITS_IDP_SEED_CLIENT_ID: \"prod-qits-bootstrap\"")
-                .doesNotContain("QITS_IDP_CLIENT_");
-        // The edge holds its session credential as the resource triple every seed service gets:
-        // qits-edge reads QITS_RESOURCE_IDP_CLIENT_ID/_CLIENT_SECRET first and maps them onto
-        // qits.edge.sessions.client-id/-secret itself, so the pair it used to be told separately
-        // is one row in the deployer's registry now.
-        assertThat(edge).contains("QITS_EDGE_SESSIONS_ENABLED: \"true\"")
-                .contains("QITS_RESOURCE_IDP_CLIENT_ID: " + ENV + "-qits-edge")
-                .contains("QITS_RESOURCE_IDP_CLIENT_SECRET: \"secret-" + ENV + "-qits-edge\"")
-                .doesNotContain("QITS_EDGE_SESSIONS_CLIENT_SECRET");
-        // And the gateway is untouched by all of it: which variant it is built as is a pipeline
-        // build arg, and neither generated file sets one — the comments that NAME it are not
-        // settings, which is why this reads the keys rather than the text.
-        assertThat(compose.lines().filter(line -> !line.strip().startsWith("#")))
-                .noneMatch(line -> line.contains("QITS_VARIANT"));
-    }
-
-    /**
      * <b>NOT ONE COMPOSED HOSTNAME IS HANDED TO A SERVICE, and this is the assertion that says
      * so.</b> These seven keys were the fan-out: the edge's canonical origin and return-host list,
      * the idp's canonical origin, return-host list and cookie domain, its rp id and its ceremony
@@ -986,9 +947,9 @@ class ComposeTemplateTest {
         // Exactly one line per service and not one more, so a stray second copy is a failure.
         assertThat(settings(domain).stream().filter(line -> line.contains("QITS_DOMAIN: ")).toList())
                 .hasSameSizeAs(qitsServices);
-        // The edge and the idp by name as well, because they are the two that read it today and a
-        // sweep that silently covered neither would still pass the count above.
-        assertThat(serviceBlock(domain, ENV + "-qits-edge")).contains("QITS_DOMAIN: " + DOMAIN);
+        // qits-certificates and the idp by name as well: both derive names from it, and a sweep
+        // that silently covered neither would still pass the count above.
+        assertThat(serviceBlock(domain, ENV + "-qits-certificates")).contains("QITS_DOMAIN: " + DOMAIN);
         assertThat(serviceBlock(domain, ENV + "-qits-idp")).contains("QITS_DOMAIN: " + DOMAIN);
         // And NOT the upstream postgres image, which is no qits application.
         assertThat(serviceBlock(domain, ENV + "-qits-oci-postgresql"))
@@ -1071,33 +1032,6 @@ class ComposeTemplateTest {
         // ci names no docker-auth-hosts list any more: a step now logs in with the
         // per-run credential ci commissions, against the public names ci composes from QITS_DOMAIN.
         assertThat(serviceBlock(compose, ENV + "-qits-ci")).doesNotContain("QITS_CI_DOCKER_AUTH_HOSTS");
-    }
-
-    /**
-     * <b>THE EDGE CLAIMS NO MACHINE NAME ON qits-net</b> (qits-1434). It used to alias
-     * {@code registry/mirror/githost.<env>.localhost} and {@code githost.<env>.internal} for
-     * containers that dialled a vhost on this network; every such container dials
-     * {@code https://<label>.qits.<domain>} now. The host daemon's pre-{@code edge-ready} push to
-     * {@code registry.<env>.localhost:<port>} resolves on the host and arrives on the published
-     * port, which no alias was ever part of.
-     */
-    @Test
-    void theEdgeClaimsNoMachineNameOnTheNetwork() {
-        String compose = ComposeTemplate.compose(tokens());
-        String edge = serviceBlock(compose, ENV + "-qits-edge");
-
-        assertThat(edge).contains("networks: [qits-net]").doesNotContain("aliases:");
-        assertThat(compose)
-                .doesNotContain("- registry.prod.localhost")
-                .doesNotContain("- mirror.prod.localhost")
-                .doesNotContain("- githost.prod.localhost")
-                .doesNotContain("githost.prod.internal")
-                .doesNotContain("-qits-configuration");
-        // The two container git keys that named the internal alias: qits-projects' is retired
-        // (qits-1415) and qits-workspaces' defaults to https://githost.qits.<domain>.
-        assertThat(compose)
-                .doesNotContain("QITS_PROJECTS_CONTAINER_GIT_URL")
-                .doesNotContain("QITS_WORKSPACE_CONTAINER_GIT_URL");
     }
 
     /**
@@ -1646,39 +1580,6 @@ class ComposeTemplateTest {
         return rendered;
     }
 
-    /**
-     * The seed edge's TLS wiring. The deployed edge's half is its settings rows
-     * ({@link DeploymentSettings}) and its own deployments.yml's volume and publish: a piece missing
-     * there is a cutover that takes 443 and the certificate away while health goes on passing on 8080.
-     * <p>
-     * The management port keeps its loopback ip, which a swarm service cannot express — so a domain
-     * on a swarm platform is a REFUSED deployment saying so, rather than an unauthenticated ACME
-     * endpoint on every interface. That refusal is the feature, and the generated comment says it.
-     */
-    @Test
-    void aDomainGivesTheEdgeItsCertificateSlot() {
-        String compose = ComposeTemplate.compose(tokens(DOMAIN));
-        String edge = serviceBlock(compose, ENV + "-qits-edge");
-
-        // DNS-01 needs neither the old port-80 challenge route nor its management interface.
-        assertThat(edge).contains("published: 8080")
-                .contains("published: 443")
-                .doesNotContain("published: 80\n")
-                .doesNotContain("published: 9000");
-        assertThat(edge).contains(
-                        "QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT: /work/.letsencrypt/current/lets-encrypt.crt")
-                .contains("QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY: /work/.letsencrypt/current/lets-encrypt.key")
-                .contains("QUARKUS_TLS_RELOAD_PERIOD: 1m")
-                .contains("QITS_EDGE_ACME_ENABLED: \"true\"")
-                // What the edge writes node.<domain> with (qits-2293), beside the token file.
-                .contains("QITS_EDGE_DNS_NODE_ADDRESS: " + DomainTokens.FIXTURE_ADDRESS)
-                .contains("- qits-edge-letsencrypt:/work/.letsencrypt");
-        // A mounted volume has to be declared, or compose refuses the file.
-        assertThat(compose).contains("qits-edge-letsencrypt:\n    name: qits-edge-letsencrypt");
-        // insecure-requests stays at its default: every health poll in the boot speaks plain HTTP.
-        assertThat(compose).doesNotContain("INSECURE_REQUESTS");
-    }
-
     @Test
     void aDomainCanReuseAnExistingDnsSecret() {
         String existing = "qits-dns-hetzner-token-v1";
@@ -1703,7 +1604,7 @@ class ComposeTemplateTest {
                 // registry.qits.<domain> itself, from QITS_DOMAIN, which carries no tier.
         assertThat(ComposeTemplate.compose(other))
                 .contains("\n  preprod-qits-ci:\n")
-                .contains("QITS_EDGE_ENVIRONMENTS: preprod")
+                .contains("\n  preprod-qits-certificates:\n")
                 .contains("QITS_RESOURCE_IDP_CLIENT_ID: preprod-qits-ci")
                 .doesNotContain("QITS_ARTIFACTS_REGISTRY_HOST");
     }

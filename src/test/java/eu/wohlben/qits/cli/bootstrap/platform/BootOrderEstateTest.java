@@ -72,7 +72,7 @@ class BootOrderEstateTest {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects", "workspaces-goservice", "events", "mirror",
                 "artifacts", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
-                "system", "edge", "deployments", "certificates", "network-access",
+                "system", "deployments", "certificates", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
                 // qits-3259, qits-3262).
                 "dns", "gateway", "public",
@@ -83,6 +83,9 @@ class BootOrderEstateTest {
                 "platform-access-monorepo",
                 // As release, the application qits-release, not as release-service (qits-3493).
                 "release");
+        // The retired edge declares a deployment and is no deploy (qits-3273): it is pushed only.
+        assertThat(order.deploys()).doesNotContain("edge");
+        assertThat(order.pushes()).contains("edge");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
                 .doesNotContain("oci-postgresql");
@@ -143,15 +146,14 @@ class BootOrderEstateTest {
      */
     private static final List<String[]> DEPLOY_PAIRS = List.of(
             // theDeployerIsLast / every subsequence ending in "deployments"
-            pair("edge", "deployments"), pair("orchestrator", "deployments"),
+            pair("orchestrator", "deployments"),
             pair("maintenance", "deployments"), pair("system", "deployments"),
-            pair("orchestrator", "edge"), pair("maintenance", "edge"), pair("system", "edge"),
             // idp second: every later application's tokens are minted by it (the RUNTIME edges)
             pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces-goservice"),
             pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts"),
             pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
-            pair("idp", "system"), pair("idp", "edge"), pair("idp", "deployments"),
+            pair("idp", "system"), pair("idp", "deployments"),
             pair("idp", "certificates"),
             // mirror, artifacts, githost, ci
             pair("mirror", "artifacts"), pair("mirror", "githost-goservice"), pair("mirror", "ci"),
@@ -221,7 +223,6 @@ class BootOrderEstateTest {
         assertThat(broken).as("deploys %s; dropped on purpose: %s", order.deploys(),
                 DROPPED_DEPLOY_PAIRS).isEmpty();
         assertThat(order.deploys().getLast()).isEqualTo("deployments");
-        assertThat(order.deploys().get(order.deploys().size() - 2)).isEqualTo("edge");
     }
 
     @Test

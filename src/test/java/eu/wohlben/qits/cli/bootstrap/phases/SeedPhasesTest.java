@@ -260,73 +260,6 @@ class SeedPhasesTest {
                 .contains("is not a git checkout and is not empty");
     }
 
-    // --- the ACME run -----------------------------------------------------------------------------
-
-    /**
-     * <b>The two field names the whole issuance hangs off.</b> certbot hands the hook
-     * {@code CERTBOT_TOKEN} and {@code CERTBOT_VALIDATION}; the edge's challenge slot is filled with
-     * {@code challenge-resource} and {@code challenge-content}. Getting either pair wrong fails
-     * silently — the slot is filled with nothing useful and the CA reads a 404 — so the mapping is
-     * pinned here rather than discovered on a live domain.
-     */
-    @Test
-    void theAuthHookMapsCertbotsVariablesOntoTheEdgesChallengeFields() {
-        assertThat(SeedPhases.ACME_SCRIPT)
-                .contains("challenge-resource=$CERTBOT_TOKEN")
-                .contains("challenge-content=$CERTBOT_VALIDATION");
-    }
-
-    /**
-     * The slot holds ONE challenge and answers 400 to a second, so a run killed between filling it
-     * and cleaning it up would block every run after it. The script clears it before it orders.
-     */
-    @Test
-    void theChallengeSlotIsClearedBeforeTheOrderAndByTheCleanupHook() {
-        assertThat(SeedPhases.ACME_SCRIPT).contains("-X DELETE \"$EDGE_URL/challenge\"");
-        // Before certbot is invoked, not after it.
-        assertThat(SeedPhases.ACME_SCRIPT.indexOf("-X DELETE \"$EDGE_URL/challenge\""))
-                .isLessThan(SeedPhases.ACME_SCRIPT.indexOf("certbot certonly"));
-    }
-
-    /**
-     * <b>A working public site is never taken down by a rerun that forgot the mode.</b> A production
-     * certificate on the volume ends the script whatever was asked for; a staging one only ends it
-     * when staging is what was asked for, so staging → production still issues.
-     */
-    @Test
-    void aProductionCertificateIsNeverReplacedByAStagingOne() {
-        String script = SeedPhases.ACME_SCRIPT;
-
-        // The production arm skips unconditionally; the staging arm asks what the mode is.
-        assertThat(script).contains("production)").contains("staging)")
-                .contains("if [ \"$MODE\" = staging ]");
-        assertThat(script).contains(SeedPhases.SKIPPED);
-    }
-
-    /**
-     * The edge runs as uid 1001 and reads these two files at startup and at every reload. A key it
-     * cannot read is a reload that fails and a certificate nobody ever sees.
-     */
-    @Test
-    void thePemsLandUnderTheNamesTheKeystoreExpectsAndAreReadableByTheEdge() {
-        assertThat(SeedPhases.ACME_SCRIPT)
-                .contains("/cert/lets-encrypt.crt")
-                .contains("/cert/lets-encrypt.key")
-                .contains("chown 1001:0")
-                .contains("chmod 640 /cert/lets-encrypt.key");
-    }
-
-    /**
-     * Staging and production are two certbot lineages, named per mode: a flip from one to the other
-     * is then a fresh order rather than a renewal against a different ACME server, which certbot
-     * refuses without being told twice.
-     */
-    @Test
-    void theCertbotLineageIsNamedPerMode() {
-        assertThat(SeedPhases.ACME_SCRIPT).contains("--cert-name \"qits-edge-$MODE\"")
-                .contains("/acme/live/qits-edge-$MODE/fullchain.pem");
-    }
-
     /**
      * The seed set and its order. A jar missing here fails a seed image build minutes in, naming a
      * version nobody ever pushed; a jar in the wrong place fails the deploy that needs it.
@@ -1098,7 +1031,8 @@ class SeedPhasesTest {
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
         boot.state.srcDir = temp.resolve("src");
         boot.state.wrapperDir = temp;
-        Path edge = Files.createDirectories(boot.state.repoDir("edge"));
+        // Any seed image's poms will do; the edge's are no longer built (qits-3273).
+        Path edge = Files.createDirectories(boot.state.repoDir("certificates"));
         Files.writeString(edge.resolve("pom.xml"), EDGE_POM, StandardCharsets.UTF_8);
         Path system = Files.createDirectories(boot.state.repoDir("system"));
         Files.writeString(system.resolve("pom.xml"), SYSTEM_PINS_POM, StandardCharsets.UTF_8);
@@ -1106,8 +1040,8 @@ class SeedPhasesTest {
     }
 
     /**
-     * <b>From the seed images' poms to a packed jar, with no server</b>: each pin the edge's poms
-     * carry is found in the consumer's checkout — the tag, or the {@code release(<version>):}
+     * <b>From the seed images' poms to a packed jar, with no server</b>: each pin a seed image's
+     * poms carry is found in the consumer's checkout — the tag, or the {@code release(<version>):}
      * commit when the tag is gone — its {@code pacts/} archived, copied in and deployed into the
      * file repository from a container on no network. A consumer this boot clones nothing of is
      * said, not guessed; golden masters are the other phase's.
@@ -1624,26 +1558,26 @@ class SeedPhasesTest {
 
     /**
      * <b>ONE VALUE, TWO SPELLINGS, and the pair is the whole credential.</b> The {@code idp-clients}
-     * phase records a secret under the APPLICATION — {@code qits-edge}, which is the key
+     * phase records a secret under the APPLICATION — {@code qits-certificates}, which is the key
      * qits-deployments' {@code pd_resource} registry uses — and the generated files read it under
      * the same name, because a placeholder cannot be spelled with an environment name the template
      * does not know yet. A pair that drifted apart is an idp holding a secret that nothing on this
-     * platform presents.
+     * platform presents. qits-certificates holds the seed client the retired edge held (qits-3273).
      */
     @Test
-    void theEdgesSecretIsRecordedByApplicationAndReadByApplication() {
+    void theCertificatesSecretIsRecordedByApplicationAndReadByApplication() {
         Boot boot = new Boot(TestConfig.from(Map.of("QITS_ENV_NAME", "prod",
                 "QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7")),
                 new RunLog(temp.resolve("run.log")));
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
-        boot.state.serviceClientSecrets.put(PlatformModel.application("edge"), "s3cr3t");
+        boot.state.serviceClientSecrets.put(PlatformModel.application("certificates"), "s3cr3t");
 
         Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
-        assertThat(tokens).containsEntry("IDP_CLIENT_SECRET_EDGE", "s3cr3t");
+        assertThat(tokens).containsEntry("IDP_CLIENT_SECRET_CERTIFICATES", "s3cr3t");
         // And the id beside it is the WIRE ALIAS, which the model already answers: there is no
         // second token for it, because a second spelling could not follow a plane change.
-        assertThat(tokens).containsEntry("ALIAS_EDGE", "prod-qits-edge");
+        assertThat(tokens).containsEntry("ALIAS_CERTIFICATES", "prod-qits-certificates");
         // AND NO BROWSER NAME TRAVELS WITH IT ANY MORE. Six tokens did — the door, the login host,
         // the return-host allow-list, the cookie domain, the rp id and the ceremony's origins — and
         // they were the fan-out itself: six readings of the ONE domain this run is told, rendered
@@ -1685,13 +1619,13 @@ class SeedPhasesTest {
     }
 
     /**
-     * <b>The seed edge holds 443 whatever mode the bootstrap ingress is in</b> (owner ruling
-     * 2026-11-05): every push goes to {@code registry.qits.<domain>}, which arrives on this host's
-     * 443, so the seed edge has to answer there from its first start. A public ingress gives 443 up
-     * in {@code edge-tls-handoff} and keeps the progress page on 80.
+     * <b>The seed registry holds 443 whatever mode the bootstrap ingress is in</b> (qits-3273):
+     * every push goes to {@code registry.qits.<domain>}, which arrives on this host's 443, so the
+     * seed qits-artifacts answers there from its first start. A public ingress gives 443 up in
+     * {@code registry-tls-handoff} and keeps the progress page on 80.
      */
     @Test
-    void aPublicBootstrapEdgeStillGivesTheSeedEdgeItsTlsPort() {
+    void aPublicBootstrapEdgeStillGivesTheSeedRegistryItsTlsPort() {
         Boot boot = new Boot(TestConfig.from(Map.of(
                 "QITS_DOMAIN", "wohlben.eu", "QITS_PUBLIC_IP", "203.0.113.7",
                 "QITS_BOOTSTRAP_INGRESS_PUBLIC", "true")),
@@ -1700,21 +1634,20 @@ class SeedPhasesTest {
 
         Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
-        assertThat(tokens.get("EDGE_SEED_TLS_PORTS")).contains("published: 443")
-                .contains("target: 8443").contains("mode: host");
-        // The deployed edge's 443 is its own deployments.yml's publish, not a stack token.
-        assertThat(tokens).doesNotContainKey("EDGE_TLS_ARGS");
+        assertThat(tokens.get("REGISTRY_TLS_PORTS")).contains("published: 443")
+                .contains("target: 443").contains("mode: host");
+        assertThat(tokens).doesNotContainKey("EDGE_SEED_TLS_PORTS").doesNotContainKey("EDGE_TLS");
     }
 
     /**
-     * <b>edge-tls-handoff: a TLS ingress gives 443 to the seed edge and keeps the progress page on
-     * 80</b> (owner ruling 2026-11-05). Every image push goes to {@code registry.qits.<domain>},
-     * which arrives on this host's 443, and only the seed edge can answer it there. The ingress
+     * <b>registry-tls-handoff: a TLS ingress gives 443 to the seed registry and keeps the progress
+     * page on 80</b> (qits-3273). Every image push goes to {@code registry.qits.<domain>}, which
+     * arrives on this host's 443, and only the seed registry can answer it there. The ingress
      * container is replaced by a port-80-only one, and the mode it records is the plain-HTTP one,
      * so a retry does not bind 443 again.
      */
     @Test
-    void theTlsHandoffGivesThePublicTlsPortToTheSeedEdge() throws Exception {
+    void theTlsHandoffGivesThePublicTlsPortToTheSeedRegistry() throws Exception {
         List<String> removed = new ArrayList<>();
         List<String> order = new ArrayList<>();
         ScriptedRunner runner = new ScriptedRunner(command -> {
@@ -1766,7 +1699,7 @@ class SeedPhasesTest {
         java.time.Duration pause = SeedPhases.handoffNotice;
         SeedPhases.handoffNotice = java.time.Duration.ZERO;
         try {
-            new SeedPhases(boot).edgeTlsHandoff().action().run(ctx);
+            new SeedPhases(boot).registryTlsHandoff().action().run(ctx);
         } finally {
             SeedPhases.handoffNotice = pause;
         }
@@ -1776,11 +1709,11 @@ class SeedPhasesTest {
         // goes. The note — console header, the page's phase list, state.json — keeps the address.
         assertThat(order).hasSize(2);
         assertThat(order.get(0)).startsWith("status THE PROGRESS PAGE MOVES to http://wohlben.eu")
-                .contains("https://wohlben.eu goes to the platform's edge");
+                .contains("https://wohlben.eu goes to the platform's registry");
         assertThat(order.get(1)).isEqualTo("rm " + BootstrapIngressLifecycle.CONTAINER);
         assertThat(notes).singleElement().asString()
                 .contains("the progress page is now http://wohlben.eu")
-                .contains("https://wohlben.eu is the edge's");
+                .contains("https://wohlben.eu is the registry's");
         assertThat(boot.state.progressMovedTo).isEqualTo("http://wohlben.eu");
         assertThat(boot.ingress.progressAddress()).isEqualTo("http://wohlben.eu");
 
@@ -1804,7 +1737,7 @@ class SeedPhasesTest {
                 .contains("QITS_BOOTSTRAP_INGRESS_MODE=PUBLIC_HTTP")
                 .doesNotContain("TLS_PORT");
         // A second pass has nothing left to give.
-        assertThatThrownBy(() -> new SeedPhases(boot).edgeTlsHandoff().action()
+        assertThatThrownBy(() -> new SeedPhases(boot).registryTlsHandoff().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(PhaseSkipped.class)
                 .hasMessageContaining("holds no 443 (PUBLIC_HTTP)");
@@ -1821,7 +1754,7 @@ class SeedPhasesTest {
                     runner);
             boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
 
-            assertThatThrownBy(() -> new SeedPhases(boot).edgeTlsHandoff().action()
+            assertThatThrownBy(() -> new SeedPhases(boot).registryTlsHandoff().action()
                     .run(new CiLogStreamTest.Recorder()))
                     .isInstanceOf(PhaseSkipped.class);
             assertThat(runner.argv).noneMatch(command -> command.contains("rm")
@@ -2093,42 +2026,39 @@ class SeedPhasesTest {
     }
 
     /**
-     * <b>The whole certificate volume belongs to the edge, because the edge WRITES to it.</b> It
-     * orders its real certificate itself and installs it as a new directory under
-     * {@code versions/} — so a {@code versions/} left root-owned by {@code mkdir -p} is an
-     * {@code AccessDeniedException} once a minute and a platform that never leaves the placeholder.
-     * Chowning the two files was the half that only let it read.
+     * <b>The seed TLS volume belongs to the services' user</b> (qits-3273): qits-certificates runs
+     * as 1001 and writes the served certificate there, and a fresh named volume is root's.
      */
     @Test
-    void theEdgeOwnsEveryDirectoryOfItsCertificateVolume() {
-        String script = SeedPhases.placeholderCertificateScript("wohlben.dev");
+    void theSeedTlsVolumeIsGivenToTheServicesUser() throws Exception {
+        ScriptedRunner runner = new ScriptedRunner(command -> ScriptedRunner.ok());
+        Boot boot = new Boot(TestConfig.from(Map.of("QITS_DOMAIN", "wohlben.eu")),
+                new RunLog(temp.resolve("run.log")), runner);
 
-        assertThat(script).contains("chown -R 1001:0 /cert\n");
-        // The narrow pair that left versions/ behind is gone.
-        assertThat(script).doesNotContain("chown 1001:0 /cert\n")
-                .doesNotContain("chown -R 1001:0 /cert/versions/placeholder");
-        // And the recursive chown is after the files exist, or it owns nothing.
-        assertThat(script.indexOf("openssl req")).isLessThan(script.indexOf("chown -R"));
-        assertThat(script).contains("subjectAltName=DNS:wohlben.dev,DNS:*.wohlben.dev");
+        new SeedPhases(boot).seedTlsVolume().action().run(new CiLogStreamTest.Recorder());
+
+        assertThat(SeedPhases.SEED_TLS_SCRIPT).contains("chown 1001:0 /tls");
+        assertThat(runner.argv).anySatisfy(command -> assertThat(command)
+                .contains("qits-certificates-seed-tls:/tls").contains(SeedPhases.SEED_TLS_SCRIPT));
     }
 
     // --- the bootstrap ingress, on a rerun ------------------------------------------------------
 
     /**
-     * The deployer's edge is a service under the bare alias (the swarm driver's shape) or a
-     * {@code qits-pd-} container (the docker driver's). The seed stack's own edge,
+     * The deployer's registry is a service under the bare alias (the swarm driver's shape) or a
+     * {@code qits-pd-} container (the docker driver's). The seed stack's own,
      * {@code qits_<alias>}, is not the deployer's: that is the bootstrap's, and the ingress stands
-     * beside it for the whole local-build step.
+     * beside it for the whole local-build step (qits-3273: the last seed deploy, no edge).
      */
     @Test
     void onlyADeployerManagedEdgeCountsAsLive() {
-        assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-edge"), "prod"))
+        assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-artifacts"), "prod"))
                 .isTrue();
-        assertThat(SeedPhases.deployerManagedEdge(List.of("qits-pd-prod-qits-edge-1a2b3c4d"),
+        assertThat(SeedPhases.deployerManagedEdge(List.of("qits-pd-prod-qits-artifacts-1a2b3c4d"),
                 List.of(), "prod")).isTrue();
-        assertThat(SeedPhases.deployerManagedEdge(List.of("qits_prod-qits-edge.1.xyz"),
-                List.of("qits_prod-qits-edge"), "prod")).isFalse();
-        // Another application's deployment is not the edge's.
+        assertThat(SeedPhases.deployerManagedEdge(List.of("qits_prod-qits-artifacts.1.xyz"),
+                List.of("qits_prod-qits-artifacts"), "prod")).isFalse();
+        // Another application's deployment is not the registry's.
         assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-ci"), "prod"))
                 .isFalse();
     }
@@ -2142,7 +2072,7 @@ class SeedPhasesTest {
     void aRerunOverADeployedEdgeStartsNoBootstrapIngress() throws Exception {
         ScriptedRunner runner = new ScriptedRunner(command ->
                 String.join(" ", command).startsWith("docker service ls")
-                        ? ScriptedRunner.ok("prod-qits-edge", "qits_prod-qits-githost")
+                        ? ScriptedRunner.ok("prod-qits-artifacts", "qits_prod-qits-githost")
                         : ScriptedRunner.ok());
         Boot boot = new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
@@ -2152,7 +2082,7 @@ class SeedPhasesTest {
             assertThatThrownBy(() -> phase.action().run(new CiLogStreamTest.Recorder()))
                     .as(phase.id())
                     .isInstanceOf(PhaseSkipped.class)
-                    .hasMessageContaining("prod-qits-edge is live");
+                    .hasMessageContaining("prod-qits-artifacts is live");
         }
         assertThat(runner.lines()).allMatch(line -> line.startsWith("docker ps --format")
                 || line.startsWith("docker service ls"));

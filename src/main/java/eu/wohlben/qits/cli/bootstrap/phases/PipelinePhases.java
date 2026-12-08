@@ -7,6 +7,7 @@ import eu.wohlben.qits.cli.bootstrap.api.EdgeAddresses;
 import eu.wohlben.qits.cli.bootstrap.api.HetznerZone;
 import eu.wohlben.qits.cli.bootstrap.api.Http;
 import eu.wohlben.qits.cli.bootstrap.api.HttpProbe;
+import eu.wohlben.qits.cli.bootstrap.api.PlatformTrust;
 import eu.wohlben.qits.cli.bootstrap.api.Json;
 import eu.wohlben.qits.cli.bootstrap.api.SystemApi;
 import eu.wohlben.qits.cli.bootstrap.config.Acme;
@@ -287,13 +288,12 @@ public class PipelinePhases {
             boot.awaitHealth(ctx, PlatformModel.wireAlias("idp", env)
                             + " (no host port, dialled on qits-net)",
                     () -> boot.http.get(boot.config.idpDialUrl() + "/q/health/ready", Map.of()));
-            // /q is the edge's own prefix, the one thing it never proxies. An answer here is this
-            // process, not something behind it. Its alias rather than the port it publishes: this
-            // run is on qits-net, and the published port is for a person's browser.
-            boot.awaitHealth(ctx, PlatformModel.wireAlias("edge", env)
-                            + " (the door, on qits-net)",
-                    () -> boot.http.get("http://" + PlatformModel.wireAlias("edge", env)
-                            + ":8080/q/health/ready", Map.of()));
+            // THE PLATFORM CA AND THE CERTIFICATE'S WRITER (qits-3273), before the registry that
+            // serves what it writes: its readiness includes its database and its CA.
+            boot.awaitHealth(ctx, PlatformModel.wireAlias("certificates", env)
+                            + " (the platform CA, on qits-net)",
+                    () -> boot.http.get(boot.config.certificatesUrl() + "/q/health/ready",
+                            Map.of()));
             // THE BYTE PLANE'S THREE, each at its own alias. They are polled together because they
             // fail together in the same way — a store, a cache and a git host are three services
             // now, and "the registry answers" stopped being one question at the split.
@@ -502,23 +502,23 @@ public class PipelinePhases {
     }
 
     /**
-     * The domain's place in the closing report: what the zone holds, and which certificate the edge
-     * is serving.
+     * The domain's place in the closing report: what the zone holds, and which certificate
+     * qits-certificates holds.
      * <p>
-     * <b>The edge keeps the zone, and this block reads it back</b> (qits-2293): the {@code dns:}
+     * <b>qits-dns keeps the zone, and this block reads it back</b> (qits-2293, qits-3256): the {@code dns:}
      * lines are passed in — {@link #dnsLines} over a Hetzner read and two lookups the summary made —
      * so the block stays a pure function of what was found.
      * <p>
      * <b>A failed order is a line here, not a failed boot.</b> The commonest reason is a record the
      * world has not seen yet, which fixes itself in minutes to hours and which this program can
-     * neither hurry nor detect. So the phase warns and this block prints the retry with the mode and
-     * the address already filled in, exactly as the register token's lines do for its own one call.
+     * neither hurry nor detect. qits-certificates retries by itself, so this block says where to
+     * look.
      */
     static List<String> domainLines(String domain, String environment, Acme.Mode mode,
             String email, String certificate, List<String> projectSlugs, List<String> extraSans,
             List<String> dnsLines) {
         List<String> lines = new ArrayList<>();
-        lines.add("domain:    " + domain + " — its zone is at Hetzner, and the edge writes every "
+        lines.add("domain:    " + domain + " — its zone is at Hetzner, and qits-dns writes every "
                 + "record in it.");
         lines.addAll(dnsLines);
         lines.addAll(projectLines(projectSlugs, extraSans));
@@ -737,63 +737,53 @@ public class PipelinePhases {
 
     /**
      * The certificate half, in the four states a run can end in: a staging certificate, a production
-     * one, issuance switched off, and an order that did not go through.
+     * one, issuance switched off, and an order that did not go through. qits-certificates holds
+     * and orders the certificate (qits-3273); until the Let's Encrypt one exists it serves a
+     * TEMPORARY one signed by the platform CA, which platform services trust and browsers do not.
      */
     private static List<String> tlsLines(String domain, Acme.Mode mode, String email,
             String certificate, String environment) {
         List<String> lines = new ArrayList<>();
+        String logs = "docker service logs " + PlatformModel.wireAlias("certificates", environment);
         if (Acme.Mode.STAGING.word().equals(certificate)) {
-            lines.add("tls:       ISSUED — the edge serves a Let's Encrypt STAGING certificate for "
-                    + domain + ".");
+            lines.add("tls:       ISSUED — qits-certificates holds a Let's Encrypt STAGING "
+                    + "certificate for " + domain + ".");
             lines.add("           A browser still refuses it: staging issues from an untrusted "
-                    + "root. It proves the");
-            lines.add("           records, the challenge and the reload, which is what it is "
-                    + "for. When you are");
-            lines.add("           satisfied, rerun with QITS_ACME_MODE=production — one rerun, and "
-                    + "NO redeploy:");
-            lines.add("           the PEMs land on the qits-edge-letsencrypt volume under the same "
-                    + "two names and");
-            lines.add("           the TLS registry reloads them within the hour.");
+                    + "root. When you are");
+            lines.add("           satisfied, rerun with QITS_ACME_MODE=production — NO redeploy by "
+                    + "hand: the deployer");
+            lines.add("           rolls each new certificate out to the services that serve it.");
             return lines;
         }
         if (Acme.Mode.PRODUCTION.word().equals(certificate)) {
-            lines.add("tls:       ISSUED — the edge serves a real Let's Encrypt certificate for "
-                    + domain + ".");
-            lines.add("           https://" + domain + " is the front door and browsers accept it. "
-                    + "Renewal is the same");
-            lines.add("           command below, and needs no redeploy: the PEMs are replaced on "
-                    + "the volume and the");
-            lines.add("           TLS registry reloads them within the hour.");
+            lines.add("tls:       ISSUED — qits-certificates holds a real Let's Encrypt "
+                    + "certificate for " + domain + ".");
+            lines.add("           Browsers accept it. It renews by itself, and the deployer rolls "
+                    + "each new one out.");
             return lines;
         }
         if (mode == Acme.Mode.OFF) {
-            lines.add("tls:       ISSUANCE OFF (QITS_ACME_MODE=off) — the edge holds the "
-                    + "PLACEHOLDER certificate, which");
-            lines.add("           browsers reject. Rerun with QITS_ACME_MODE=staging to have this "
-                    + "run order one, or");
-            lines.add("           do it by hand:");
-        } else {
-            lines.add("tls:       NOT ISSUED — the order did not go through, so the edge still "
-                    + "holds the PLACEHOLDER");
-            lines.add("           certificate and browsers reject it. The edge orders it itself "
-                    + "over DNS-01: it");
-            lines.add("           writes the _acme-challenge TXT records at Hetzner with "
-                    + "QITS_DNS_HETZNER_TOKEN (the seed edge directly,");
-            lines.add("           the deployed edge through qits-egress) and keeps retrying. The "
-                    + "usual reasons are that token, qits-egress, or a name in the dns: lines");
-            lines.add("           above that does not resolve yet. No port has to reach this host "
-                    + "for it — port 80 plays no part.");
-            lines.add("           Nothing is lost — rerun the boot, or issue it by hand from a "
-                    + "container on qits-net:");
+            lines.add("tls:       ISSUANCE OFF (QITS_ACME_MODE=off) — qits-certificates serves "
+                    + "only its TEMPORARY");
+            lines.add("           certificate, signed by the platform CA, which browsers reject. "
+                    + "Rerun with");
+            lines.add("           QITS_ACME_MODE=production to have it order one.");
+            return lines;
         }
-        lines.add("             quarkus tls lets-encrypt issue-certificate"
-                + (mode == Acme.Mode.PRODUCTION ? "" : " --staging") + " \\");
-        lines.add("               --domain=" + domain + " --email=" + email + " \\");
-        lines.add("               --management-url=http://"
-                + PlatformModel.wireAlias("edge", environment) + ":9000");
-        lines.add("           The management port is NOT published: it is unauthenticated and a "
-                + "swarm publish cannot");
-        lines.add("           be loopback-only, so it is reachable on qits-net and nowhere else.");
+        lines.add("tls:       NOT ISSUED — the order did not go through, so qits-certificates "
+                + "still serves its TEMPORARY");
+        lines.add("           certificate, signed by the platform CA: platform services trust "
+                + "it, browsers do not.");
+        lines.add("           It orders over DNS-01 and keeps retrying by itself: it writes the "
+                + "_acme-challenge TXT records");
+        lines.add("           at Hetzner with QITS_DNS_HETZNER_TOKEN (the seed directly, the "
+                + "deployed service through");
+        lines.add("           qits-egress). The usual reasons are that token, qits-egress, or a "
+                + "name in the dns: lines above");
+        lines.add("           that does not resolve yet. No port has to reach this host for it — "
+                + "port 80 plays no part.");
+        lines.add("           Its log: " + logs + " (account " + email + ", "
+                + mode.word() + ")");
         return lines;
     }
 
@@ -1712,29 +1702,6 @@ public class PipelinePhases {
         });
     }
 
-    /**
-     * <b>qits-certificates becomes the certificate writer from its next deploy</b> (qits-3273):
-     * {@link DeploymentSettings#CERTIFICATES_WRITER}, written after the seed deploys and before
-     * the train, which deploys qits-certificates again. Its seed deploy ran as a follower and took
-     * over the seed edge's certificate; see that constant for why the order matters.
-     */
-    public Phase certificatesWriter() {
-        return new Phase("certificates-writer",
-                "make qits-certificates the certificate writer from its next deploy", ctx -> {
-            String env = boot.config.envName();
-            DeploymentSettings.Setting writer = DeploymentSettings.CERTIFICATES_WRITER;
-            Http.Response answer = boot.pd.putSetting(writer.application(), env, writer.key(),
-                    writer.value(), writer.secret());
-            if (!answer.ok()) {
-                throw new IllegalStateException("the deployer refused the setting " + writer
-                        + " in " + env + ": HTTP " + answer.status());
-            }
-            ctx.log("  " + writer + " = " + writer.value() + ": qits-certificates orders and renews"
-                    + " the public certificate from its train deploy on");
-            ctx.note(writer.key() + "=" + writer.value());
-        });
-    }
-
     private void reconcileEnvironmentOnce(PhaseContext ctx) throws Exception {
             String name = boot.config.envName();
             Optional<String> existing = boot.pd.environmentId(name);
@@ -1908,9 +1875,8 @@ public class PipelinePhases {
      * on a rerun after this process died in between. An application that was already live at this
      * version before this phase looked is not recorded: it is running a release, not a seed.
      * <p>
-     * <b>The edge's phase retires the bootstrap ingress</b> ({@link #restoreRelease}), and that is
-     * the owner's order: the ingress serves the progress page for the whole local-build step, and the platform's own edge takes the door here — before the
-     * runner is started and before the first build.
+     * The bootstrap ingress is not retired here any more: no seed deploy takes its port 80
+     * (qits-3273). It serves the progress page until it expires.
      */
     public Phase seedDeploy(String name) {
         String repo = PlatformModel.repo(name);
@@ -2140,9 +2106,6 @@ public class PipelinePhases {
                 List.of("qits.token=" + boot.config.pushToken()),
                 "refs/tags/" + version);
 
-        if ("edge".equals(name)) {
-            boot.ingress.stop(ctx::log);
-        }
         return version;
     }
 
@@ -2787,23 +2750,22 @@ public class PipelinePhases {
     }
 
     /**
-     * <b>THE PLATFORM'S OWN EDGE SERVES WHAT THE TARGET IS ABOUT TO DIAL — before the target's
+     * <b>THE PLATFORM'S NAMES SERVE WHAT THE TARGET IS ABOUT TO DIAL — before the target's
      * runner is started.</b>
      * <p>
-     * The edge was deployed a phase ago and the bootstrap ingress retired with it, so this is the
-     * first moment the platform's door is the only door. The runner reaches qits-system, the idp
-     * and the registry through it and nothing else, and so does the ci-daemon in every CI slot it
-     * starts; a certificate it does not trust is a target that never connects, and waiting that
-     * out in {@code target-connected} would say "not connected" about a TLS problem. So this waits,
-     * bounded ({@code QITS_EDGE_READY_TIMEOUT}), for the edge's own ACME order to have landed — it
-     * has been running since the seed edge came up, so the wait is usually already over — and names
-     * each host's last answer while it does.
+     * The runner reaches qits-system, the idp and the registry by name and nothing else, and so
+     * does the ci-daemon in every CI slot it starts; a certificate it does not trust is a target
+     * that never connects, and waiting that out in {@code target-connected} would say "not
+     * connected" about a TLS problem. So this waits, bounded ({@code QITS_EDGE_READY_TIMEOUT}), and
+     * names each host's last answer while it does. Since qits-3273 no edge serves these names:
+     * each service serves its own ({@code ingress: direct}) with what qits-certificates holds, the
+     * temporary platform-CA certificate first, which this run trusts after {@code docker-anchor}.
      * <p>
-     * <b>Private hosts are proved through the resolver edge</b> (qits-2811). Every one of the five
-     * names is a private application's, served by the private edge, which a container here reaches
-     * only through the resolver edge's VIP. So the wait first waits for that resolver edge to
-     * answer the lookup ({@link PrivateEdgeResolvers}, from the same budget) — it comes up at
-     * {@code seed-deploy-edge}, the last seed deploy — and then asks each private name from a
+     * <b>Private hosts are proved through the resolver</b> (qits-2811). Every one of the five
+     * names is a private application's, which a container here reaches only through a resolver
+     * VIP on {@code qits-private}. So the wait first waits for the resolver to answer the lookup
+     * ({@link PrivateEdgeResolvers}, from the same budget) — qits-dns, up since
+     * {@code seed-deploy-dns} — and then asks each private name from a
      * short-lived helper on {@code qits-private} created with {@code --dns <vip> --dns
      * <upstream>…}, exactly the resolvers {@code target-localhost} starts the runner with.
      * <p>
@@ -2818,7 +2780,7 @@ public class PipelinePhases {
      * and stays on its alias.
      */
     public Phase edgeReady() {
-        return new Phase("edge-ready", "wait for the platform's edge to serve what the target dials",
+        return new Phase("edge-ready", "wait for the platform's names to serve what the target dials",
                 ctx -> {
             String domain = boot.config.requiredDomain();
             String refusal = Acme.edgeRunnerRefusal(Acme.mode(boot.config));
@@ -2952,6 +2914,10 @@ public class PipelinePhases {
                                           List<String> urls) {
         HostRunSpec.Builder spec = HostRunSpec.removed(image).network(resolvers.network());
         resolvers.dns().forEach(spec::dns);
+        // The platform CA this run trusts, so the helper trusts it too (qits-3273).
+        if (!PlatformTrust.anchors().isBlank()) {
+            spec.env(PlatformTrust.ANCHORS_ENV, PlatformTrust.anchors());
+        }
         List<String> args = new ArrayList<>(List.of(PROBE_HELPER_HEAP, "-cp", HttpProbe.CLASSPATH,
                 HttpProbe.class.getName()));
         args.addAll(urls);
@@ -2995,6 +2961,64 @@ public class PipelinePhases {
         return edgeProbes(domain).stream()
                 .filter(probe -> Boot.REGISTRY_LABEL.equals(probe.label()))
                 .map(probe -> new EdgeProbe(probe.what(), probe.label(), false)).toList();
+    }
+
+    /**
+     * <b>THE HOST'S DOCKER DAEMON TRUSTS THE PLATFORM CA FOR THE REGISTRY, before the first push by
+     * name</b> (qits-3273).
+     * <p>
+     * qits-certificates serves a TEMPORARY certificate signed by the platform CA until the Let's
+     * Encrypt wildcard exists, and the seed registry serves whatever it holds. The host's docker
+     * daemon trusts only public roots, so this phase reads the CA bundle from qits-certificates
+     * ({@code GET /certificates/api/anchors}, open to anyone: it holds no key) and writes it to
+     * {@code /etc/docker/certs.d/registry.qits.<domain>/ca.crt}. The daemon adds that file to its
+     * public roots for that host alone, so the file stays harmless once the real certificate is
+     * served. No daemon restart: the daemon reads the directory on every connection.
+     * <p>
+     * This run trusts the same bundle from here on ({@link PlatformTrust}), so {@code registry-ready}
+     * accepts a certificate that chains to the platform CA or to a public root.
+     */
+    public Phase dockerAnchor() {
+        return new Phase("docker-anchor",
+                "give the host's docker daemon the platform CA for registry.qits.<domain>", ctx -> {
+            String anchorsUrl = boot.config.certificatesUrl() + "/api/anchors";
+            String pem = Waiter.await(ctx, "the platform CA at " + anchorsUrl,
+                    boot.config.edgeReadyTimeout(), boot.config.pollInterval(), () -> {
+                Http.Response answer = boot.http.get(anchorsUrl, Map.of("Accept", "text/plain"));
+                return answer.ok() && answer.body().contains("BEGIN CERTIFICATE")
+                        ? Waiter.Poll.done(answer.body(), "read")
+                        : Waiter.Poll.pending(answer.describe());
+            });
+            PlatformTrust.add(pem);
+            String registryHost = publicRegistryHost(boot.config.requiredDomain());
+            ProcessResult wrote = boot.docker.run(Cmd.of(dockerAnchorCommand(registryHost, pem)),
+                    ctx::log);
+            Boot.must(wrote, "writing " + dockerAnchorPath(registryHost) + " on this host failed");
+            ctx.log("  " + dockerAnchorPath(registryHost) + " holds the platform CA");
+            ctx.note(PlatformTrust.parseCount(pem) + " anchor(s) for " + registryHost);
+        });
+    }
+
+    /** Where docker reads a registry's extra CA from. */
+    static String dockerAnchorPath(String registryHost) {
+        return "/etc/docker/certs.d/" + registryHost + "/ca.crt";
+    }
+
+    /**
+     * The host command: the bundle written beside the target and moved over it, so the daemon
+     * never reads half a file. The PEM is data in a quoted here-document: nothing in it expands.
+     */
+    static List<String> dockerAnchorCommand(String registryHost, String pem) {
+        String path = dockerAnchorPath(registryHost);
+        String script = "set -eu\n"
+                + "mkdir -p '/etc/docker/certs.d/" + registryHost + "'\n"
+                + "cat > '" + path + ".new' <<'QITS_PLATFORM_CA'\n"
+                + pem.strip() + "\n"
+                + "QITS_PLATFORM_CA\n"
+                + "chmod 0644 '" + path + ".new'\n"
+                + "mv '" + path + ".new' '" + path + "'\n"
+                + "echo 'wrote " + path + "'\n";
+        return SeedPhases.onHost(script);
     }
 
     /**
@@ -3069,34 +3093,29 @@ public class PipelinePhases {
     }
 
     /**
-     * <b>THE PUBLIC REGISTRY NAME HAS ITS REAL CERTIFICATE — and not one image is pushed before
-     * this passes</b> (owner ruling 2026-11-05).
+     * <b>THE PUBLIC REGISTRY NAME ANSWERS OVER A CERTIFICATE THIS HOST TRUSTS — and not one image
+     * is pushed before this passes</b> (owner ruling 2026-11-05; qits-3273).
      * <p>
-     * Every image this boot pushes — the step, runner and workspace images, and the seed images at
-     * their release tag — goes to {@code registry.qits.<domain>}, the name the deployer, the target
-     * and every CI slot pull by. So the push waits for exactly what those pulls need: the edge
-     * serving that name over a certificate the JVM's own trust store accepts. It is
-     * {@code edge-ready}'s proof, narrowed to the {@code registry} label: the same probe
-     * ({@code /v2/}, where any answer of the service's own — the 401 of the token dance — is the
-     * door), the same bounded wait and the same refusals. A placeholder or staging certificate is a
-     * failed handshake, so it never passes, and ACME off or on staging is refused before a poll.
+     * Every image this boot pushes goes to {@code registry.qits.<domain>}, the name the deployer,
+     * the target and every CI slot pull by. The seed qits-artifacts serves that name on 443 itself,
+     * with what qits-certificates exported: the TEMPORARY certificate, signed by the platform CA,
+     * until the Let's Encrypt one exists, then that one. {@code docker-anchor} has by now given the
+     * docker daemon the CA and this process trusts it ({@link PlatformTrust}), so either passes.
+     * The probe is {@code /v2/}, where the service's own 401 of the token dance is the answer.
+     * ACME off or on staging is refused before a poll: a staging certificate chains to neither.
      * <p>
-     * <b>Why nothing needs an earlier push.</b> The seed edge serves 443 from the moment the seed
-     * stack is up ({@code edge-tls-handoff}) and orders its certificate over DNS-01 itself; it is
-     * started from a local image, so it needs nothing from the registry to get there. Every seed
-     * deploy pulls {@code registry.qits.<domain>/qits/<app>:<version>} through this same name, so
-     * a push that reached the store any earlier would only have waited here for its puller.
+     * <b>Why nothing needs an earlier push.</b> The seed registry and qits-certificates start from
+     * local images, so they need nothing from the registry. Every seed deploy pulls
+     * {@code registry.qits.<domain>/qits/<app>:<version>} through this same name.
      * <p>
-     * A pass latches the {@code registry} label in {@link Boot#addresses} as PROVEN: from here on
-     * {@link Boot#registryHost()}'s pushes are allowed. The store is still READ at its alias, over
-     * qits-private — qits-artifacts is private (qits-2811). Probed from this process through the
-     * public edge, because the resolver edge does not exist yet. The pushes and the seed deploys
-     * all happen while the seed edge still serves the name publicly; every host pull after
-     * {@code seed-deploy-edge} goes through the {@code qits0} tunnel {@code host-join} joins.
+     * A pass latches the {@code registry} label in {@link Boot#addresses}. The store is still READ
+     * at its alias, over qits-private. Every host pull after the registry's own seed deploy goes
+     * through the {@code qits0} tunnel {@code host-join} joins ({@code registry-tunnel} proves it).
      */
     public Phase registryReady() {
         return new Phase("registry-ready",
-                "wait for registry.qits.<domain> to serve its real certificate", ctx -> {
+                "wait for registry.qits.<domain> to answer over a certificate this host trusts",
+                ctx -> {
             String domain = boot.config.requiredDomain();
             String refusal = Acme.edgeRunnerRefusal(Acme.mode(boot.config));
             if (refusal != null) {
@@ -3791,10 +3810,51 @@ public class PipelinePhases {
                 joinHost(ctx, id);
             }
             awaitTunnel(ctx);
-            String registryHost = publicRegistryHost(boot.config.requiredDomain());
-            proveRegistry(ctx, registryHost);
-            ctx.note("qits0 up, " + registryHost + " answers through it");
+            // The registry is proved through the tunnel by registry-tunnel, after its seed deploy:
+            // until then the seed registry still answers on this host's 443 (qits-3273).
+            ctx.note("qits0 up");
         });
+    }
+
+    /**
+     * <b>The host reaches the deployed registry through its tunnel</b> (qits-3273). Run after
+     * {@code seed-deploy-artifacts}, which removed the seed registry and with it this host's 443:
+     * from here on every pull the host's docker daemon makes goes through {@code qits0}, resolved
+     * by qits-dns to the deployed qits-artifacts. The probe trusts the public roots and the
+     * platform CA, as the docker daemon does, because the registry may still serve the temporary
+     * certificate.
+     */
+    public Phase registryTunnel() {
+        return new Phase("registry-tunnel",
+                "prove the registry answers this host through its qits0 tunnel", ctx -> {
+            if (boot.state.targetId == null) {
+                ctx.skip("this host joined no private network, so there is no tunnel to prove");
+            }
+            String registryHost = publicRegistryHost(boot.config.requiredDomain());
+            try {
+                Waiter.await(ctx, "https://" + registryHost + "/v2/ through " + HostJoin.TUNNEL_RESOLVER,
+                        boot.config.edgeReadyTimeout(), boot.config.pollInterval(), () -> {
+                    String status = registryThroughTunnel(registryHost);
+                    return "401".equals(status) ? Waiter.Poll.done(status, status)
+                            : Waiter.Poll.pending(status.isBlank() ? "no answer" : status);
+                });
+            } catch (TimeoutException gaveUp) {
+                throw new IllegalStateException(gaveUp.getMessage() + "\nThe tunnel is up and "
+                        + "the registry is not reached through it, so every pull of a private image "
+                        + "would fail. qits-dns answers " + registryHost + " with qits-artifacts' "
+                        + "address only while qits-artifacts is `ingress: direct`.");
+            }
+            ctx.log("  https://" + registryHost + "/v2/, resolved by " + HostJoin.TUNNEL_RESOLVER
+                    + ", answers 401");
+            ctx.note(registryHost + " answers through qits0");
+        });
+    }
+
+    /** One probe: the status, or curl's {@code 000} for no answer. */
+    private String registryThroughTunnel(String registryHost) {
+        ProcessResult probe = boot.docker.run(Cmd.of(HostJoin.registryProbe(registryHost,
+                PlatformTrust.anchors())).timeout(Duration.ofMinutes(1)), null);
+        return probe.trimmed();
     }
 
     /** The forward, the helper, the join and the record — the forward removed whatever happens. */
@@ -3851,26 +3911,6 @@ public class PipelinePhases {
                     + "the tunnel did not come up: `systemctl status " + HostJoin.UNIT
                     + "` and `journalctl -u " + HostJoin.UNIT + "` on this host say why.");
         }
-    }
-
-    /**
-     * {@code https://registry.qits.<domain>/v2/} from the host's namespace, resolved to the private
-     * edge: 401 is the registry answering — it asks every pull for the credential it carries.
-     */
-    private void proveRegistry(PhaseContext ctx, String registryHost) {
-        ProcessResult probe = boot.docker.run(Cmd.of(HostJoin.registryProbe(registryHost))
-                .timeout(Duration.ofMinutes(1)), null);
-        String status = probe.trimmed();
-        if (!"401".equals(status)) {
-            throw new IllegalStateException("https://" + registryHost + "/v2/, resolved by "
-                    + HostJoin.TUNNEL_RESOLVER + ", answered "
-                    + (status.isBlank() || status.equals("000")
-                            ? "nothing (curl exit " + probe.exitCode() + ")" : status)
-                    + " from this host — the tunnel is up and the registry is not reached through "
-                    + "it, so every pull of a private image would fail");
-        }
-        ctx.log("  https://" + registryHost + "/v2/, resolved by " + HostJoin.TUNNEL_RESOLVER
-                + ", answers 401");
     }
 
     /**
@@ -4462,7 +4502,7 @@ public class PipelinePhases {
                         + "and artifacts trust the network");
             }
             report.add("state:     seed compose + .qits-bootstrap.env in " + boot.state.wrapperDir);
-            // The edge keeps the zone; the report reads it back and looks two names up, and every
+            // qits-dns keeps the zone; the report reads it back and looks two names up, and every
             // answer — a failed one included — is a line rather than a failed boot.
             report.addAll(domainLines(apex, env, Acme.mode(boot.config),
                     Acme.email(boot.config, apex), boot.state.certificate,

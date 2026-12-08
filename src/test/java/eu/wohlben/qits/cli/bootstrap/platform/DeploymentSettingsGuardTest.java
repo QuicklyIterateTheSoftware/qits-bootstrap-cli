@@ -41,27 +41,21 @@ class DeploymentSettingsGuardTest {
         List<DeploymentSettings.Setting> settings =
                 DeploymentSettings.of(inputs(8080, List.of(), "hetzner-secret"));
 
-        // The deployed edge orders nothing and qits-certificates does (qits-3273). The TLS PEM
-        // rows are the edge image's own (qits-2009) and are never written here at all.
+        // qits-certificates orders, as the writer from the start, and no edge is deployed at all
+        // (qits-3273), so no edge row is written.
         assertThat(keys(settings)).containsExactly(
                 "qits-deployments QITS_DOMAIN",
                 "qits-deployments QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
                 "qits-deployments QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH",
-                "qits-edge QITS_EDGE_ACME_ENABLED",
-                "qits-edge QITS_EDGE_ACME_EMAIL",
+                "qits-certificates QITS_CERTIFICATES_ACME_WRITER",
                 "qits-certificates QITS_CERTIFICATES_ACME_MODE",
-                // The Hetzner token is qits-egress's route secret since qits-2618; the edge calls
-                // through it and holds none.
+                "qits-certificates QITS_CERTIFICATES_ACME_EMAIL",
+                // The Hetzner token is qits-egress's route secret since qits-2618; the deployed
+                // qits-certificates and qits-dns call through it and hold none.
                 "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
-                "qits-edge QITS_EDGE_DNS_NODE_ADDRESS",
-                // qits-dns's own copy of the node address (qits-3256).
+                // qits-dns's node address (qits-3256): it writes node.<domain>.
                 "qits-dns QITS_EDGE_DNS_NODE_ADDRESS",
-                // Both edge variants inherit one forward key each, the private edge the record
-                // switch, and the deployer refuses a variant whose key has no row; qits-dns writes
-                // the zone (qits-3256, D6).
-                "qits-edge QITS_EDGE_PRIVATE_DNS_FORWARD_TO",
-                "qits-edge QITS_EDGE_OVERLAY_DNS_FORWARD_TO",
-                "qits-edge QITS_EDGE_DNS_RECORDS_ENABLED",
+                // qits-dns writes the zone (qits-3256, D6).
                 "qits-dns QITS_DNS_ZONE_MODE",
                 "qits-ci QITS_CI_DAEMON_VERSION_OVERRIDE",
                 "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
@@ -77,7 +71,7 @@ class DeploymentSettingsGuardTest {
         assertThat(value(settings, "qits-deployments", "QITS_DOMAIN")).isEqualTo("qits-dev.eu");
         assertThat(value(settings, "qits-deployments", "QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH"))
                 .isEqualTo("true");
-        assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_EMAIL"))
+        assertThat(value(settings, "qits-certificates", "QITS_CERTIFICATES_ACME_EMAIL"))
                 .isEqualTo("hostmaster@qits-dev.eu");
         assertThat(value(settings, "qits-ci", "QITS_CI_DAEMON_VERSION_OVERRIDE"))
                 .isEqualTo("abc123");
@@ -123,18 +117,15 @@ class DeploymentSettingsGuardTest {
         List<String> plain = keys(DeploymentSettings.of(inputs(8080, List.of(), "")));
         assertThat(plain).doesNotContain("qits-deployments QITS_PORT",
                 "qits-deployments QITS_ARTIFACTS_REGISTRY_HOST", "qits-ci QITS_ARTIFACTS_REGISTRY_HOST",
-                "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS", "qits-edge QITS_EDGE_DNS_NODE_ADDRESS",
-                "qits-edge QITS_EDGE_ACME_ADDITIONAL_NAMES");
+                "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS", "qits-dns QITS_EDGE_DNS_NODE_ADDRESS");
 
         List<DeploymentSettings.Setting> moved = DeploymentSettings.of(
                 inputs(9090, List.of("status.support.qits-dev.eu"), "hetzner-secret"));
         assertThat(value(moved, "qits-deployments", "QITS_PORT")).isEqualTo("9090");
         assertThat(keys(moved)).doesNotContain("qits-deployments QITS_ARTIFACTS_REGISTRY_HOST",
                 "qits-ci QITS_ARTIFACTS_REGISTRY_HOST");
-        assertThat(value(moved, "qits-edge", "QITS_EDGE_ACME_ADDITIONAL_NAMES"))
-                .isEqualTo("status.support.qits-dev.eu");
-        // qits-certificates wants the same names as the edge (qits-3273), and none when there are
-        // none; qits-dns gets the node address only with the token, as the edge does.
+        // qits-certificates gets the extra names (qits-3273), and none when there are none;
+        // qits-dns gets the node address only with the token.
         assertThat(value(moved, "qits-certificates", "QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES"))
                 .isEqualTo("status.support.qits-dev.eu");
         assertThat(plain).doesNotContain("qits-certificates QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES",
@@ -143,69 +134,28 @@ class DeploymentSettingsGuardTest {
     }
 
     /**
-     * <b>qits-dns answers for both edges and writes the zone; no deployed edge writes</b>
-     * (qits-3256, D6) — the live platform's rows, on every boot, ACME or not, token or not. Each
-     * edge variant inherits its own forward key and the private edge the record switch, and the
-     * deployer refuses a variant whose key has no row. The targets are qits-dns's wire alias in
-     * this run's environment: the private edge forwards to the tunnel view, the overlay edge to the
-     * overlay view. No flip is needed, because qits-dns is seed-deployed before the edges.
+     * <b>qits-dns writes the zone</b> (qits-3256, D6) on every boot, ACME or not, token or not.
+     * No edge row is written, because no edge is deployed (qits-3273).
      */
     @Test
-    void theEdgesForwardToQitsDnsWhichWritesTheZone() {
+    void qitsDnsWritesTheZoneAndNoEdgeRowIsWritten() {
         for (DeploymentSettings.Inputs in : List.of(inputs(8080, List.of(), "hetzner-secret"),
                 inputs(8080, List.of(), ""),
                 new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, false, "off",
                         "hostmaster@qits-dev.eu", "", "203.0.113.7", List.of(), "pg", "push", ""))) {
             List<DeploymentSettings.Setting> settings = DeploymentSettings.of(in);
-            assertThat(value(settings, "qits-edge", "QITS_EDGE_PRIVATE_DNS_FORWARD_TO"))
-                    .isEqualTo("prod-qits-dns:5300");
-            assertThat(value(settings, "qits-edge", "QITS_EDGE_OVERLAY_DNS_FORWARD_TO"))
-                    .isEqualTo("prod-qits-dns:53");
-            assertThat(value(settings, "qits-edge", "QITS_EDGE_DNS_RECORDS_ENABLED"))
-                    .isEqualTo("false");
             assertThat(value(settings, "qits-dns", "QITS_DNS_ZONE_MODE")).isEqualTo("write");
-            assertThat(settings).filteredOn(s -> s.key().endsWith("_DNS_FORWARD_TO")
-                            || s.key().equals("QITS_EDGE_DNS_RECORDS_ENABLED")
-                            || s.key().equals("QITS_DNS_ZONE_MODE"))
-                    .hasSize(4)
-                    .allSatisfy(s -> assertThat(s.secret()).isFalse());
-        }
-    }
-
-    /**
-     * <b>The deployed edge is told ACME is off, whatever the mode</b> (qits-3273): qits-certificates
-     * orders. The row and the e-mail exist on every boot, because qits-edge-private inherits both
-     * and the deployer refuses a variant whose inherited key has no row. {@code false} also differs
-     * from the image default, which the deployer would retire as redundant (qits-3437).
-     */
-    @Test
-    void theDeployedEdgeOrdersNothingInEveryMode() {
-        for (String mode : List.of("production", "staging", "off")) {
-            List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
-                    new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, !"off".equals(mode),
-                            mode, "hostmaster@qits-dev.eu", "token", "203.0.113.7", List.of(),
-                            "pg", "push", ""));
-
-            assertThat(keys(settings)).as(mode).containsOnlyOnce("qits-edge QITS_EDGE_ACME_ENABLED")
-                    .containsOnlyOnce("qits-edge QITS_EDGE_ACME_EMAIL")
-                    .doesNotContain("qits-edge QITS_EDGE_ACME_MODE",
-                            "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
-                            "qits-edge QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
-                            "qits-edge QUARKUS_TLS_RELOAD_PERIOD");
-            assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_ENABLED")).as(mode)
-                    .isEqualTo("false");
-            assertThat(value(settings, "qits-edge", "QITS_EDGE_ACME_EMAIL")).as(mode)
-                    .isEqualTo("hostmaster@qits-dev.eu");
+            assertThat(settings).noneMatch(setting -> setting.application().equals("qits-edge"));
         }
     }
 
     /**
      * <b>qits-certificates is told its mode on every boot</b>, because its own default is
-     * staging; ACME off is mode {@code off}. Whether it orders at all is the writer row, which is
-     * never among these: it is written after its seed deploy (qits-3273).
+     * staging; ACME off is mode {@code off}. And it is the writer from the first deploy on
+     * (qits-3273): the seed stack starts it as the writer, so its seed deploy has to keep it one.
      */
     @Test
-    void qitsCertificatesGetsItsModeAndNeverTheWriterRowHere() {
+    void qitsCertificatesGetsItsModeAndIsTheWriterFromTheStart() {
         for (String mode : List.of("production", "staging", "off")) {
             List<DeploymentSettings.Setting> settings = DeploymentSettings.of(
                     new DeploymentSettings.Inputs("prod", "qits-dev.eu", 8080, !"off".equals(mode),
@@ -214,13 +164,11 @@ class DeploymentSettingsGuardTest {
 
             assertThat(value(settings, "qits-certificates", "QITS_CERTIFICATES_ACME_MODE"))
                     .as(mode).isEqualTo(mode);
-            assertThat(keys(settings)).as(mode)
-                    .doesNotContain("qits-certificates QITS_CERTIFICATES_ACME_WRITER");
+            assertThat(value(settings, "qits-certificates", "QITS_CERTIFICATES_ACME_WRITER"))
+                    .as(mode).isEqualTo("true");
+            // No edge is deployed, so no edge row is written (qits-3273).
+            assertThat(keys(settings)).as(mode).noneMatch(key -> key.startsWith("qits-edge "));
         }
-        assertThat(DeploymentSettings.CERTIFICATES_WRITER.application()).isEqualTo("qits-certificates");
-        assertThat(DeploymentSettings.CERTIFICATES_WRITER.key()).isEqualTo("QITS_CERTIFICATES_ACME_WRITER");
-        assertThat(DeploymentSettings.CERTIFICATES_WRITER.value()).isEqualTo("true");
-        assertThat(DeploymentSettings.CERTIFICATES_WRITER.secret()).isFalse();
     }
 
     /** A blank password is a bug in the run, never a row: it would deploy a database nobody opens. */

@@ -90,7 +90,7 @@ class BootstrapPlanTest {
         // first address is dialled: every address this CLI uses is a wire alias on qits-net.
         // The wrapper comes before the sources because the sources are read out of it, and a cold
         // machine has none: that phase clones it from the org.
-        // THE HOST RULE IS THIRD, before anything can dial the edge by name: every *.localhost
+        // THE HOST RULE IS THIRD, before anything can dial a platform name: every *.localhost
         // name resolves to ::1 and the swarm ingress mesh serves IPv4 only, so a client that meets
         // the landmine hangs rather than failing over.
         assertThat(ids(phases)).startsWith("preflight", "network", "ipv6-loopback", "host-oom",
@@ -102,16 +102,21 @@ class BootstrapPlanTest {
                 "git-repos", "target-connected", "plan-train", "push-oci", "push-spa-projects",
                 "release-eventstream", "deploy-idp");
         // qits-network-access is built and seed-deployed, and the host joins its private network
-        // once, between the target's declaration and its runner (qits-2830).
+        // once, between the target's declaration and its runner (qits-2830). The registry's seed
+        // deploy and the two proofs follow the join (qits-3273).
         assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
-                "seed-deploy-network-access", "seed-deploy-edge", "edge-ready", "target-localhost",
-                "host-join", "target-runner", "target-connected");
-        // qits-gateway is built after qits-network-access and seed-deployed between it and the
-        // edge, so host-join finds the tunnel's holder up whichever of the two holds it
-        // (qits-3284, task T7.1 of qits-3259).
+                "seed-deploy-network-access", "target-localhost", "host-join",
+                "seed-deploy-artifacts", "registry-tunnel", "edge-ready", "target-runner",
+                "target-connected");
+        // qits-gateway is built after qits-network-access and seed-deployed right after it, so
+        // host-join finds the tunnel's holder up whichever of the two holds it (qits-3284).
         assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
                 "seed-image-gateway", "seed-deploy-network-access", "seed-deploy-gateway",
-                "seed-deploy-edge", "host-join");
+                "host-join");
+        // No edge is built or deployed (qits-3273).
+        assertThat(ids(phases)).noneMatch(id -> id.equals("seed-image-edge")
+                || id.equals("seed-deploy-edge") || id.equals("deploy-edge")
+                || id.equals("edge-cert") || id.equals("certificates-writer"));
         assertThat(ids(phases)).endsWith("deploy-deployments", "summary",
                 "teardown-bootstrap-builder");
         assertThat(phases).allSatisfy(phase -> assertThat(phase.title()).isNotBlank());
@@ -160,7 +165,7 @@ class BootstrapPlanTest {
 
     /**
      * <b>The contract jars are in the file repository before ANYTHING is built</b> (qits-889):
-     * the edge, the first image, pins fourteen pacts and qits-idp's golden masters, and maven-seed
+     * the seed images pin pacts and qits-idp's golden masters, and maven-seed
      * builds two contracts kits that compile against golden masters. Neither phase needs a server,
      * so both precede everything of the platform; the store gets them from store-seed.
      */
@@ -169,7 +174,7 @@ class BootstrapPlanTest {
         List<String> ids = ids(plan(Map.of()));
 
         assertThat(ids).containsSubsequence("sources", "seed-golden-masters", "seed-pacts",
-                "maven-seed", "seed-image-edge", "seed-image-mirror");
+                "maven-seed", "seed-image-mirror");
         assertThat(ids).doesNotContain("publish-golden-masters", "publish-pacts");
         assertThat(ids(plan(Map.of("QITS_SKIP_BUILD", "1"))))
                 .doesNotContain("seed-pacts", "seed-golden-masters");
@@ -186,7 +191,7 @@ class BootstrapPlanTest {
         List<String> ids = ids(plan(Map.of()));
 
         assertThat(ids).containsSubsequence("sources", "maven-seed", "seed-npm-packages",
-                "seed-image-edge", "seed-image-mirror");
+                "seed-image-mirror");
         for (String client : eu.wohlben.qits.cli.bootstrap.platform.PlatformModel.seedClients()) {
             assertThat(ids.indexOf("seed-npm-packages"))
                     .isLessThan(ids.indexOf("seed-image-" + client));
@@ -257,18 +262,19 @@ class BootstrapPlanTest {
                     "register-token", "store-seed", "registry-ready", "images-publish",
                     "seed-images-publish", "daemon-publish", "publish-credential-release");
             assertThat(ids.get(ids.indexOf("images-publish") - 1)).isEqualTo("registry-ready");
-            assertThat(ids.get(ids.indexOf("registry-ready") - 1)).isEqualTo("dns-records");
+            assertThat(ids.get(ids.indexOf("registry-ready") - 1)).isEqualTo("docker-anchor");
+            assertThat(ids.get(ids.indexOf("docker-anchor") - 1)).isEqualTo("dns-records");
             assertThat(ids.get(ids.indexOf("dns-records") - 1)).isEqualTo("store-seed");
         }
     }
 
     /**
-     * <b>NO IMAGE IS PUSHED BEFORE THE PUBLIC REGISTRY NAME HAS ITS REAL CERTIFICATE — in both
-     * arms</b> (owner ruling 2026-11-05). Both pushing phases sit after {@code registry-ready},
-     * which proves {@code registry.qits.<domain>} over a trusted certificate; so does every seed
-     * deploy, whose pull goes through the same name. And the seed edge holds 443 from its first
-     * start: the handoff is the phase straight before the seed stack, so the name the pushes dial
-     * arrives at an edge.
+     * <b>NO IMAGE IS PUSHED BEFORE THE REGISTRY NAME ANSWERS OVER A CERTIFICATE THIS HOST TRUSTS —
+     * in both arms</b> (owner ruling 2026-11-05; since qits-3273 that may be the temporary
+     * certificate, signed by the platform CA that docker-anchor gave the docker daemon). Both
+     * pushing phases sit after {@code registry-ready}; so does every seed deploy, whose pull goes
+     * through the same name. The seed registry holds 443 from its first start: the handoff is the
+     * phase straight before the seed stack.
      */
     @Test
     void noPushPhaseRunsBeforeTheRegistryCertificateIsProven() {
@@ -283,10 +289,11 @@ class BootstrapPlanTest {
             }
             assertThat(ids.stream().filter(id -> id.startsWith("seed-deploy-")))
                     .allSatisfy(id -> assertThat(ids.indexOf(id)).as(id).isGreaterThan(proven));
-            assertThat(ids).containsSubsequence("edge-tls-handoff", "seed-stack", "seed-health",
-                    "registry-ready", "images-publish", "seed-images-publish", "seed-deploy-idp",
-                    "seed-deploy-edge", "edge-ready");
-            assertThat(ids.get(ids.indexOf("seed-stack") - 1)).isEqualTo("edge-tls-handoff");
+            assertThat(ids).containsSubsequence("seed-tls", "registry-tls-handoff", "seed-stack",
+                    "seed-health", "docker-anchor", "registry-ready", "images-publish",
+                    "seed-images-publish", "seed-deploy-idp", "seed-deploy-artifacts",
+                    "registry-tunnel", "edge-ready");
+            assertThat(ids.get(ids.indexOf("seed-stack") - 1)).isEqualTo("registry-tls-handoff");
             // The registry's proof is edge-ready's, narrowed: it comes before every push, and the
             // full gate stays where the target needs it.
             assertThat(proven).isLessThan(ids.indexOf("edge-ready"));
@@ -296,8 +303,9 @@ class BootstrapPlanTest {
     /**
      * <b>The registry's record is listed in the zone before anything looks the name up</b>
      * (qits-2293), in both arms: {@code dns-records} reads the Hetzner zone and resolves nothing,
-     * and {@code registry-ready} — the first phase to dial {@code registry.qits.<domain>} — is the
-     * phase straight after it, so its first lookup finds the record instead of caching NXDOMAIN.
+     * and {@code registry-ready} — the first phase to dial {@code registry.qits.<domain>} — follows
+     * it with only docker-anchor between them, which dials qits-certificates by its alias. So the
+     * first lookup finds the record instead of caching NXDOMAIN.
      */
     @Test
     void theRegistryRecordIsListedBeforeTheRegistryNameIsDialled() {
@@ -306,7 +314,8 @@ class BootstrapPlanTest {
             List<String> ids = ids(plan(env));
 
             assertThat(ids.stream().filter("dns-records"::equals)).hasSize(1);
-            assertThat(ids.get(ids.indexOf("dns-records") + 1)).isEqualTo("registry-ready");
+            assertThat(ids.subList(ids.indexOf("dns-records"), ids.indexOf("dns-records") + 3))
+                    .containsExactly("dns-records", "docker-anchor", "registry-ready");
             assertThat(ids).containsSubsequence("seed-stack", "seed-health", "dns-records",
                     "registry-ready", "images-publish", "edge-ready");
         }
@@ -365,15 +374,17 @@ class BootstrapPlanTest {
 
             assertThat(ids).containsSubsequence("seed-health", "images-publish",
                     "publish-credential-release", "qits-project", "git-repos",
-                    "seed-deploy-system", "seed-deploy-edge", "edge-ready", "target-localhost",
-                    "host-join", "target-runner", "target-connected", "plan-train");
-            // The platform's own edge is proved to serve what the target dials, right before it
-            // dials it; the host joins the private network between the declaration and the
-            // runner's start (qits-2830).
+                    "seed-deploy-system", "target-localhost", "host-join", "seed-deploy-artifacts",
+                    "registry-tunnel", "edge-ready", "target-runner", "target-connected",
+                    "plan-train");
+            // The host joins the private network between the declaration and the runner's start
+            // (qits-2830); the registry's seed deploy frees 443 and the platform's names are
+            // proved through the tunnel right before the runner dials them (qits-3273).
             int target = ids.indexOf("target-localhost");
-            assertThat(ids.subList(target - 3, target + 5)).containsExactly(
-                    "seed-deploy-edge", "certificates-writer", "edge-ready", "target-localhost",
-                    "host-join", "target-runner", "target-connected", "plan-train");
+            assertThat(ids.subList(target - 1, target + 8)).containsExactly(
+                    "seed-deploy-gateway", "target-localhost", "host-join", "seed-deploy-artifacts",
+                    "registry-tunnel", "edge-ready", "target-runner", "target-connected",
+                    "plan-train");
             assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(3);
             assertThat(ids).doesNotContain("runner-localhost", "runner-connected",
                     "workspaces-runner-localhost", "workspaces-runner-connected");
@@ -385,29 +396,30 @@ class BootstrapPlanTest {
      * <b>THE HOST JOINS ITS OWN PRIVATE NETWORK BEFORE ANYTHING PULLS FROM A PRIVATE NAME</b>
      * (qits-2830), in both arms:
      * <ul>
-     *   <li>qits-network-access is seed-deployed directly before the edge — its image is pulled
-     *       while the seed edge still serves the registry publicly, and it is running when the
-     *       edge's deployment brings the private edge up;
-     *   <li>{@code host-join} is after {@code edge-ready} and after {@code target-localhost}, which
-     *       settles the target id it joins as;
+     *   <li>qits-network-access and qits-gateway are seed-deployed while the seed registry still
+     *       serves its name publicly;
+     *   <li>{@code host-join} is after {@code target-localhost}, which settles the target id it
+     *       joins as, and before the registry's own seed deploy, whose twin held 443 until then
+     *       (qits-3273);
      *   <li>and before {@code target-runner} — whose warm-rerun pull is a host pull of the private
      *       registry — and before {@code plan-train}, whose deploys all are.
      * </ul>
      */
     @Test
-    void theHostJoinsAfterTheEdgeAndTheTargetAndBeforeAnyPrivatePull() {
+    void theHostJoinsAfterTheTargetAndBeforeAnyPrivatePull() {
         for (Map<String, String> env : List.of(Map.<String, String>of(),
                 Map.of("QITS_SKIP_BUILD", "1"))) {
             List<String> ids = ids(plan(env));
 
             int networkAccess = ids.indexOf("seed-deploy-network-access");
             assertThat(networkAccess).isNotNegative();
-            // The gateway between the peers' source and the edge (qits-3284).
+            // The gateway straight after the peers' source (qits-3284).
             assertThat(ids.get(networkAccess + 1)).isEqualTo("seed-deploy-gateway");
-            assertThat(ids.get(networkAccess + 2)).isEqualTo("seed-deploy-edge");
             int join = ids.indexOf("host-join");
-            assertThat(join).isGreaterThan(ids.indexOf("edge-ready"))
-                    .isGreaterThan(ids.indexOf("target-localhost"))
+            assertThat(join).isGreaterThan(ids.indexOf("target-localhost"))
+                    .isLessThan(ids.indexOf("seed-deploy-artifacts"))
+                    .isLessThan(ids.indexOf("registry-tunnel"))
+                    .isLessThan(ids.indexOf("edge-ready"))
                     .isLessThan(ids.indexOf("target-runner"))
                     .isLessThan(ids.indexOf("target-connected"))
                     .isLessThan(ids.indexOf("plan-train"));
@@ -424,8 +436,8 @@ class BootstrapPlanTest {
     /**
      * <b>THE OWNER'S FOUR STEPS, in both arms.</b> Everything the platform needs is built locally
      * first; then the platform comes up as it runs in steady state — the seed images put live by
-     * the deployer at their release tag, the edge last of them, which retires the bootstrap
-     * ingress; then this host's target; and only then the first build, the release replays and
+     * the deployer at their release tag, the registry last of them, after the host has joined;
+     * then this host's target; and only then the first build, the release replays and
      * the train.
      * <ul>
      *   <li>The project, the repositories and the platform environment are all before the first
@@ -446,26 +458,30 @@ class BootstrapPlanTest {
                     .toList();
             assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
                     "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events",
-                    "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-artifacts",
-                    "seed-deploy-githost-goservice", "seed-deploy-containers", "seed-deploy-ci",
-                    "seed-deploy-system", "seed-deploy-network-access", "seed-deploy-gateway",
-                    "seed-deploy-edge");
-            // Contiguous: nothing builds, publishes or pushes in the middle of step two.
+                    "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-githost-goservice",
+                    "seed-deploy-containers", "seed-deploy-ci", "seed-deploy-system",
+                    "seed-deploy-network-access", "seed-deploy-gateway", "seed-deploy-artifacts");
+            // Contiguous but the last: nothing builds, publishes or pushes in the middle of step
+            // two. The registry's waits for the host's join (qits-3273).
             int first = ids.indexOf("seed-deploy-idp");
-            assertThat(ids.subList(first, first + seedDeploys.size())).isEqualTo(seedDeploys);
+            assertThat(ids.subList(first, first + seedDeploys.size() - 1))
+                    .isEqualTo(seedDeploys.subList(0, seedDeploys.size() - 1));
+            assertThat(ids).containsSubsequence("seed-deploy-gateway", "target-localhost",
+                    "host-join", "seed-deploy-artifacts");
             assertThat(ids).containsSubsequence("seed-images-publish",
                     "publish-credential-release", "qits-project", "git-repos", "environment",
                     "deployment-settings", "seed-deploy-idp");
             // THE SETTINGS ARE THE LAST THING BEFORE THE FIRST DEPLOYMENT: every seed deploy — the
-            // edge's TLS and ACME rows above all — reads its environment from them, and the
+            // certificates writer's ACME rows above all — reads its environment from them, and the
             // environment reconcile before them is what proves the deployer answers writes.
             assertThat(ids.get(first - 1)).isEqualTo("deployment-settings");
             assertThat(ids.get(first - 2)).isEqualTo("environment");
             assertThat(ids.stream().filter("deployment-settings"::equals)).hasSize(1);
-            assertThat(ids).containsSubsequence("seed-deploy-edge", "edge-ready", "target-localhost",
-                    "target-connected", "plan-train", "push-spa-ui-components",
-                    "release-spa-ui-components", "deploy-idp", "deploy-edge",
+            assertThat(ids).containsSubsequence("target-localhost", "seed-deploy-artifacts",
+                    "edge-ready", "target-connected", "plan-train", "push-spa-ui-components",
+                    "release-spa-ui-components", "deploy-idp", "deploy-certificates",
                     "deploy-deployments", "summary");
+            assertThat(ids).doesNotContain("deploy-edge");
             assertThat(ids).doesNotContain("seed-deploy-deployments",
                     "seed-deploy-oci-postgresql");
             // The environment is reconciled once, before the first deployment of either kind.
@@ -479,7 +495,7 @@ class BootstrapPlanTest {
 
         // maven-seed fills the file repository every seed image resolves from, so every image is
         // after it — in the order the libraries' consumers force, not one a store would.
-        assertThat(ids).containsSubsequence("maven-seed", "seed-image-edge", "seed-image-mirror",
+        assertThat(ids).containsSubsequence("maven-seed", "seed-image-mirror",
                 "seed-image-artifacts", "seed-image-githost-goservice", "seed-image-oci-postgresql",
                 "seed-image-events", "seed-postgres", "seed-qits-runner",
                 "seed-qits-platform-access-cli-binary", "seed-qits-ci-daemon-protocol",
@@ -493,9 +509,8 @@ class BootstrapPlanTest {
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-ci", "store-seed",
                 "deploy-projects");
         assertThat(ids).containsSubsequence("store-seed", "deploy-githost-goservice");
-        // The edge needs nothing from the platform — no client bundle, no qits dependency — so its
-        // image is built in the first half and needs no service image before it.
-        assertThat(ids).containsSubsequence("seed-image-edge", "seed-image-artifacts");
+        // No edge image: the edge is retired (qits-3273).
+        assertThat(ids).doesNotContain("seed-image-edge");
         // The daemon digest is written into the compose file and the deployer's settings, so it
         // is measured before either.
         // AND THE IDENTITY ORDER INSIDE IT. The seed services' clients are created against a
@@ -572,12 +587,12 @@ class BootstrapPlanTest {
         assertThat(ids).containsSubsequence("seed-deploy-gateway", "host-join", "deploy-idp",
                 "deploy-gateway");
         assertThat(ids).containsSubsequence("seed-image-dns", "seed-deploy-events",
-                "seed-deploy-dns", "seed-deploy-edge", "deploy-idp", "deploy-dns");
+                "seed-deploy-dns", "deploy-idp", "deploy-dns");
         assertThat(ids).contains("deploy-public")
                 .doesNotContain("seed-deploy-public", "seed-image-public");
-        // THE EDGES FORWARD TO qits-dns FROM THEIR FIRST DEPLOYMENT, so it answers first, and the
-        // rows that say so are written before any seed deploy reads them.
-        assertThat(ids.indexOf("seed-deploy-dns")).isLessThan(ids.indexOf("seed-deploy-edge"))
+        // qits-dns answers the tunnel view before the host joins, and the rows that configure it
+        // are written before any seed deploy reads them.
+        assertThat(ids.indexOf("seed-deploy-dns")).isLessThan(ids.indexOf("host-join"))
                 .isGreaterThan(ids.indexOf("deployment-settings"));
         // postgres is the seed database, never a train phase: re-reading its spec from qits-githost
         // (whose storage is postgres) is a circular dependency that crash-loops it.
@@ -750,27 +765,23 @@ class BootstrapPlanTest {
     }
 
     /**
-     * The phase the domain brings, and where it has to sit.
-     * <p>
-     * The PLACEHOLDER certificate goes before the seed stack, because the edge is started there with
-     * a keystore and a keystore whose files are missing fails startup. There is no ACME phase at all:
-     * the running edge orders its certificate itself over DNS-01 — TXT records written at Hetzner,
-     * by the seed edge directly and by the deployed edge through qits-egress — so no listener, and no port 80, has to reach this host for it.
-     * <p>
-     * There is no zone phase between them any more: the edge writes the zone's records itself, and
-     * {@code dns-records} only reads them back, after the seed stack is up.
+     * <b>What the domain brings, and where it has to sit</b> (qits-3273). The DNS-01 secret goes
+     * before the stack file that mounts it: the seed qits-certificates alone calls Hetzner
+     * directly; the deployed one goes through qits-egress, whose token is a deployer setting. The
+     * seed TLS volume is given to the services' user before the stack starts. There is no
+     * placeholder certificate and no ACME phase: qits-certificates serves its temporary
+     * certificate at once and orders the real one over DNS-01, so no listener, and no port 80, has
+     * to reach this host for it.
      */
     @Test
-    void theDomainAddsThePlaceholderAndTheRunningEdgeOwnsIssuance() {
+    void theDomainAddsTheSecretAndQitsCertificatesOwnsIssuance() {
         List<String> ids = ids(plan(Map.of()));
 
-        assertThat(ids).containsSubsequence("compose-file", "edge-cert", "seed-stack", "seed-health");
-        assertThat(ids).doesNotContain("dns-zone", "edge-acme");
-        // THE SEED EDGE'S swarm secret, before the stack file that mounts it (qits-2618): the seed
-        // edge alone calls Hetzner directly, for the first certificate; the deployed edge goes
-        // through qits-egress, whose token is a deployer setting.
-        assertThat(ids).containsSubsequence("idp-clients", "edge-dns-secret", "compose-file");
-        assertThat(ids.get(ids.indexOf("compose-file") - 1)).isEqualTo("edge-dns-secret");
+        assertThat(ids).containsSubsequence("idp-clients", "acme-dns-secret", "compose-file",
+                "seed-tls", "registry-tls-handoff", "seed-stack", "seed-health");
+        assertThat(ids.get(ids.indexOf("compose-file") - 1)).isEqualTo("acme-dns-secret");
+        assertThat(ids).doesNotContain("dns-zone", "edge-acme", "edge-cert", "edge-dns-secret",
+                "edge-tls-handoff");
     }
 
     /**
@@ -910,7 +921,8 @@ class BootstrapPlanTest {
         assertThat(deferred.values()).allSatisfy(reason -> assertThat(reason).isNotBlank());
         // The unused entry, with its one-line reason, and exactly it: the retired workspaces runner
         // and client left with their submodules, so the boot clones neither and lists neither.
-        assertThat(notBuilt).containsOnlyKeys("oci-workspace-editor");
+        // And the retired edge (qits-3273): cloned and pushed, never built or deployed.
+        assertThat(notBuilt).containsOnlyKeys("oci-workspace-editor", "edge");
         assertThat(notBuilt.keySet()).allSatisfy(name ->
                 assertThat(estate.sourceRepos()).as("%s is a repository the boot clones", name)
                         .contains(name));
@@ -930,19 +942,21 @@ class BootstrapPlanTest {
     }
 
     /**
-     * <b>qits-certificates becomes the writer between its seed deploy and the train</b>
-     * (qits-3273): its seed deploy runs as a follower and takes over the seed edge's certificate,
-     * and the train deploys it again as the writer. In both arms.
+     * <b>qits-certificates is the writer from the seed stack on</b> (qits-3273): no phase hands
+     * the role over, and no phase starts or waits for a seed edge. Its seed deploy comes right
+     * after the idp's, before every other service's, so the deployed writer takes over the CA
+     * volume the seed one made. In both arms.
      */
     @Test
-    void qitsCertificatesBecomesTheWriterAfterItsSeedDeployAndBeforeTheTrain() {
+    void qitsCertificatesIsTheWriterFromTheSeedStackOn() {
         for (Map<String, String> env : List.of(Map.<String, String>of(),
                 Map.of("QITS_SKIP_BUILD", "1"))) {
             List<String> ids = ids(plan(env));
 
-            assertThat(ids.stream().filter("certificates-writer"::equals)).hasSize(1);
-            assertThat(ids).containsSubsequence("deployment-settings", "seed-deploy-certificates",
-                    "seed-deploy-edge", "certificates-writer", "plan-train");
+            assertThat(ids).doesNotContain("certificates-writer", "seed-deploy-edge",
+                    "seed-image-edge", "edge-cert");
+            assertThat(ids).containsSubsequence("deployment-settings", "seed-deploy-idp",
+                    "seed-deploy-certificates", "seed-deploy-projects");
         }
     }
 }

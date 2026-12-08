@@ -644,7 +644,7 @@ class PipelinePhasesTest {
         String report = domainReport(Acme.Mode.STAGING, "staging");
 
         assertThat(report).contains("ISSUED").contains("STAGING")
-                .contains("QITS_ACME_MODE=production").contains("NO redeploy");
+                .contains("QITS_ACME_MODE=production").contains("NO redeploy by hand");
         // Nothing to retry: the order went through.
         assertThat(report).doesNotContain("NOT ISSUED");
     }
@@ -653,29 +653,28 @@ class PipelinePhasesTest {
     void aProductionCertificateIsStatedAsTheLiveOne() {
         String report = domainReport(Acme.Mode.PRODUCTION, "production");
 
-        assertThat(report).contains("ISSUED").contains("https://qits-dev.eu")
-                .contains("browsers accept it");
-        assertThat(report).doesNotContain("NOT ISSUED").doesNotContain("PLACEHOLDER");
+        assertThat(report).contains("ISSUED").contains("qits-dev.eu")
+                .contains("Browsers accept it");
+        assertThat(report).doesNotContain("NOT ISSUED").doesNotContain("TEMPORARY");
     }
 
     /**
-     * <b>A failed order is a report line, not a failed boot.</b> The retry is printed with the mode
-     * and the contact already filled in, so it is a command to run rather than one to compose, and
-     * the likeliest cause is named — the records, which nothing here can hurry.
+     * <b>A failed order is a report line, not a failed boot.</b> qits-certificates retries by
+     * itself (qits-3273), so the line names where to look, with the mode and the contact filled
+     * in, and the likeliest cause — the records, which nothing here can hurry.
      */
     @Test
     void anOrderThatDidNotGoThroughPrintsTheRetryWithEverythingFilledIn() {
         String report = domainReport(Acme.Mode.STAGING, null);
 
-        assertThat(report).contains("NOT ISSUED").contains("PLACEHOLDER")
+        assertThat(report).contains("NOT ISSUED").contains("TEMPORARY")
                 .contains("dns: lines")
-                // DNS-01, the edge's own: no HTTP-01 and no port that must reach the host.
+                // DNS-01: no HTTP-01 and no port that must reach the host.
                 .contains("DNS-01").contains("QITS_DNS_HETZNER_TOKEN")
                 .doesNotContain("HTTP-01").doesNotContain("Port 80 has to")
-                .contains("--staging")
-                .contains("--domain=qits-dev.eu")
-                .contains("--email=hostmaster@qits-dev.eu")
-                .contains("--management-url=http://" + ENV + "-qits-edge:9000");
+                .contains("docker service logs " + ENV + "-qits-certificates")
+                .contains("hostmaster@qits-dev.eu, staging")
+                .doesNotContain("management-url").doesNotContain("qits-edge");
     }
 
     /** Issuance off is a choice, so it reads as one rather than as a failure. */
@@ -684,14 +683,15 @@ class PipelinePhasesTest {
         String report = domainReport(Acme.Mode.OFF, null);
 
         assertThat(report).contains("ISSUANCE OFF").contains("QITS_ACME_MODE")
-                .contains("PLACEHOLDER");
+                .contains("TEMPORARY");
         assertThat(report).doesNotContain("NOT ISSUED");
     }
 
     /** A production order that failed offers the production retry, not a staging one. */
     @Test
     void theRetryCommandFollowsTheModeThatWasAskedFor() {
-        assertThat(domainReport(Acme.Mode.PRODUCTION, null)).doesNotContain("--staging");
+        assertThat(domainReport(Acme.Mode.PRODUCTION, null)).contains("hostmaster@qits-dev.eu, production")
+                .doesNotContain("staging");
     }
 
     // --- an environment may not be called after a project -----------------------------------------
@@ -861,23 +861,19 @@ class PipelinePhasesTest {
         boot.state.daemonSha = "abc123";
         String base = boot.config.platformDeploymentsUrl() + "/api/settings/";
         // No QITS_ACME_MODE is set, so this run keeps the config's own default, staging: that is
-        // the mode qits-certificates is told. The deployed edge orders nothing (qits-3273), and the
-        // TLS PEM rows are the image's own (qits-2009) and are never written here at all.
+        // the mode qits-certificates is told. It is the writer from the start, and no edge is
+        // deployed, so no edge row is written (qits-3273).
         for (String row : List.of("qits-deployments/prod/QITS_DOMAIN",
                 "qits-deployments/prod/QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
                 "qits-deployments/prod/QITS_PLATFORM_DEPLOYMENTS_REGISTRY_AUTH",
-                "qits-edge/prod/QITS_EDGE_ACME_ENABLED",
-                "qits-edge/prod/QITS_EDGE_ACME_EMAIL",
+                "qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER",
                 "qits-certificates/prod/QITS_CERTIFICATES_ACME_MODE",
+                "qits-certificates/prod/QITS_CERTIFICATES_ACME_EMAIL",
                 "qits-ci/prod/QITS_CI_DAEMON_VERSION_OVERRIDE",
                 "qits-githost-goservice/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-oci-postgresql/prod/POSTGRES_PASSWORD",
-                // Both edge variants forward to qits-dns, no deployed edge writes records, and
                 // qits-dns writes the zone (qits-3256, D6).
-                "qits-edge/prod/QITS_EDGE_PRIVATE_DNS_FORWARD_TO",
-                "qits-edge/prod/QITS_EDGE_OVERLAY_DNS_FORWARD_TO",
-                "qits-edge/prod/QITS_EDGE_DNS_RECORDS_ENABLED",
                 "qits-dns/prod/QITS_DNS_ZONE_MODE")) {
             http.answer("PUT " + base + row, 200, "{}");
         }
@@ -886,23 +882,16 @@ class PipelinePhasesTest {
         new PipelinePhases(boot).deploymentSettings().action().run(ctx);
 
         List<String> puts = http.calls.stream().filter(call -> call.startsWith("PUT ")).toList();
-        assertThat(puts).hasSize(14).allMatch(call -> call.startsWith("PUT " + base));
-        assertThat(http.bodies.get("PUT " + base + "qits-edge/prod/QITS_EDGE_ACME_ENABLED"))
-                .isEqualTo("{\"value\":\"false\",\"secret\":false}");
+        assertThat(puts).hasSize(11).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(http.bodies.get("PUT " + base
+                + "qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER"))
+                .isEqualTo("{\"value\":\"true\",\"secret\":false}");
         assertThat(http.bodies.get("PUT " + base
                 + "qits-certificates/prod/QITS_CERTIFICATES_ACME_MODE"))
                 .isEqualTo("{\"value\":\"staging\",\"secret\":false}");
-        assertThat(http.bodies.get("PUT " + base
-                + "qits-edge/prod/QITS_EDGE_PRIVATE_DNS_FORWARD_TO"))
-                .isEqualTo("{\"value\":\"prod-qits-dns:5300\",\"secret\":false}");
         assertThat(http.bodies.get("PUT " + base + "qits-dns/prod/QITS_DNS_ZONE_MODE"))
                 .isEqualTo("{\"value\":\"write\",\"secret\":false}");
-        assertThat(puts).doesNotContain(
-                "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_CERT",
-                "PUT " + base + "qits-edge/prod/QUARKUS_TLS_KEY_STORE_PEM_ACME_KEY",
-                "PUT " + base + "qits-edge/prod/QUARKUS_TLS_RELOAD_PERIOD",
-                "PUT " + base + "qits-edge/prod/QITS_EDGE_ACME_MODE",
-                "PUT " + base + "qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER");
+        assertThat(puts).noneMatch(call -> call.contains("/qits-edge/"));
         assertThat(http.bodies.get("PUT " + base
                 + "qits-oci-postgresql/prod/POSTGRES_PASSWORD"))
                 .isEqualTo("{\"value\":\"pg-superuser-secret\",\"secret\":true}");
@@ -913,39 +902,60 @@ class PipelinePhasesTest {
         assertThat(String.join("\n", ctx.lines)).doesNotContain("pg-superuser-secret")
                 .doesNotContain(boot.config.pushToken())
                 .contains("qits-oci-postgresql POSTGRES_PASSWORD (secret)");
-        assertThat(ctx.note).isEqualTo("14 settings");
+        assertThat(ctx.note).isEqualTo("11 settings");
     }
 
-    /** certificates-writer writes the one row, under the bootstrap's own bearer (qits-3273). */
+    /**
+     * <b>docker-anchor writes the platform CA where the host's docker daemon reads it for the
+     * registry host</b> (qits-3273): through a file beside it and a move, and with the PEM as a
+     * quoted here-document, so nothing in it expands.
+     */
     @Test
-    void certificatesWriterPutsTheWriterRow() throws Exception {
-        CannedHttp http = commissioning(new CannedHttp());
-        Boot boot = runnerBoot(new ScriptedRunner(command -> ScriptedRunner.ok()), http,
-                Map.of("QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7"));
-        String row = "PUT " + boot.config.platformDeploymentsUrl()
-                + "/api/settings/qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER";
-        http.answer(row, 200, "{}");
+    void theDockerAnchorIsWrittenForTheRegistryHostAlone() {
+        String pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+
+        List<String> command = PipelinePhases.dockerAnchorCommand("registry.qits.wohlben.eu", pem);
+
+        assertThat(PipelinePhases.dockerAnchorPath("registry.qits.wohlben.eu"))
+                .isEqualTo("/etc/docker/certs.d/registry.qits.wohlben.eu/ca.crt");
+        assertThat(command).contains("nsenter");
+        String script = command.getLast();
+        assertThat(script).contains("<<'QITS_PLATFORM_CA'\n" + pem.strip() + "\nQITS_PLATFORM_CA\n")
+                .contains("mv '/etc/docker/certs.d/registry.qits.wohlben.eu/ca.crt.new' "
+                        + "'/etc/docker/certs.d/registry.qits.wohlben.eu/ca.crt'");
+        assertThat(script.indexOf("cat >")).isLessThan(script.indexOf("mv "));
+    }
+
+    /**
+     * <b>docker-anchor waits for qits-certificates' CA bundle, writes it for the docker daemon and
+     * trusts it for the rest of the run</b> (qits-3273). An answer with no certificate yet is a
+     * wait, not a failure.
+     */
+    @Test
+    void theDockerAnchorPhaseReadsTheBundleWritesItAndTrustsIt() throws Exception {
+        String pem = new String(getClass().getResourceAsStream("/platform-ca.pem").readAllBytes(),
+                java.nio.charset.StandardCharsets.US_ASCII);
+        java.util.concurrent.atomic.AtomicInteger asked = new java.util.concurrent.atomic.AtomicInteger();
+        CannedHttp http = new CannedHttp();
+        ScriptedRunner runner = new ScriptedRunner(command -> ScriptedRunner.ok());
+        Boot boot = runnerBoot(runner, http, Map.of("QITS_DOMAIN", "qits-dev.eu",
+                "QITS_PUBLIC_IP", "203.0.113.7", "QITS_POLL_INTERVAL", "PT0.001S"));
+        String url = boot.config.certificatesUrl() + "/api/anchors";
+        http.answer("GET " + url, () -> asked.incrementAndGet() < 2
+                ? new Http.Response(503, "") : new Http.Response(200, pem));
         Ctx ctx = new Ctx();
+        try {
+            new PipelinePhases(boot).dockerAnchor().action().run(ctx);
 
-        new PipelinePhases(boot).certificatesWriter().action().run(ctx);
-
-        assertThat(http.calls.stream().filter(call -> call.startsWith("PUT "))).containsExactly(row);
-        assertThat(http.bodies.get(row)).isEqualTo("{\"value\":\"true\",\"secret\":false}");
-        assertThat(http.headers.get(row)).containsKey("Authorization");
-        assertThat(ctx.note).isEqualTo("QITS_CERTIFICATES_ACME_WRITER=true");
-    }
-
-    /** A refused writer row stops the boot: the train would deploy a follower that never renews. */
-    @Test
-    void aRefusedWriterRowStopsTheBoot() throws Exception {
-        CannedHttp http = commissioning(new CannedHttp());
-        Boot boot = runnerBoot(new ScriptedRunner(command -> ScriptedRunner.ok()), http,
-                Map.of("QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7"));
-
-        assertThatThrownBy(() -> new PipelinePhases(boot).certificatesWriter().action().run(new Ctx()))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("qits-certificates QITS_CERTIFICATES_ACME_WRITER")
-                .hasMessageContaining("HTTP 500");
+            assertThat(asked.get()).isEqualTo(2);
+            assertThat(http.headers.get("GET " + url)).containsEntry("Accept", "text/plain");
+            assertThat(runner.lines()).anyMatch(line -> line.contains(
+                    "/etc/docker/certs.d/registry.qits.qits-dev.eu/ca.crt"));
+            assertThat(eu.wohlben.qits.cli.bootstrap.api.PlatformTrust.anchors()).isEqualTo(pem);
+            assertThat(ctx.note).isEqualTo("1 anchor(s) for registry.qits.qits-dev.eu");
+        } finally {
+            eu.wohlben.qits.cli.bootstrap.api.PlatformTrust.reset();
+        }
     }
 
     /** A refused write stops the boot, naming the row and the status — never the answer's body. */
@@ -2014,8 +2024,10 @@ class PipelinePhasesTest {
 
         assertThat(runner.lines()).contains(
                 "docker tag qits/idp:latest registry.qits.qits-dev.eu/qits/qits-idp:" + RELEASE,
-                "docker tag qits/edge:latest registry.qits.qits-dev.eu/qits/qits-edge:"
+                "docker tag qits/artifacts:latest registry.qits.qits-dev.eu/qits/qits-artifacts:"
                         + RELEASE);
+        // No edge image: the edge is retired (qits-3273).
+        assertThat(runner.lines()).noneMatch(line -> line.contains("qits/edge"));
         assertThat(runner.argv.stream().filter(command -> command.contains("push"))
                 .map(List::getLast)).containsExactly(
                 "registry.qits.qits-dev.eu/qits/qits-idp:" + RELEASE,
@@ -2025,14 +2037,13 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-events:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-dns:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-mirror:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-artifacts:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-githost-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-containers:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-ci:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-system:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-network-access:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-gateway:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-edge:" + RELEASE);
+                "registry.qits.qits-dev.eu/qits/qits-artifacts:" + RELEASE);
         // The deployer's own image is not among them: its deployment stays last of the train.
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits-deployments:"));
     }
@@ -2062,7 +2073,7 @@ class PipelinePhasesTest {
         assertThatThrownBy(() -> new PipelinePhases(rerun).seedImagesPublish().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(PhaseSkipped.class)
-                .hasMessageContaining("the registry holds all 15 seed-deployed images");
+                .hasMessageContaining("the registry holds all 14 seed-deployed images");
         assertThat(again.lines()).noneMatch(line -> line.startsWith("docker tag")
                 || line.contains(" push "));
     }
@@ -2247,36 +2258,6 @@ class PipelinePhasesTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("qits-ci " + RELEASE)
                 .hasMessageContaining("403");
-    }
-
-    /**
-     * <b>The edge's seed deploy retires the bootstrap ingress</b> — after its source is on the git
-     * host and before its service is created, as the train's own edge deploy always did.
-     */
-    @Test
-    void theEdgesSeedDeployRetiresTheBootstrapIngress() throws Exception {
-        ScriptedRunner base = deployDocker(List.of());
-        ScriptedRunner runner = new ScriptedRunner(command ->
-                String.join(" ", command).startsWith("docker ps -a --format")
-                        ? ScriptedRunner.ok("qits-bootstrap-edge")
-                        : base.run(Cmd.of(command), null));
-        boolean[] posted = {false};
-        CannedHttp http = new CannedHttp();
-        http.answer(DEPLOYMENTS, () -> posted[0] ? deployments(deploymentRow("d-1",
-                "qits-edge", RELEASE, "ACTIVE", "prod-qits-edge.1")) : deployments());
-        http.answer(DOOR, () -> {
-            posted[0] = true;
-            return new Http.Response(202, "");
-        });
-        Boot boot = deployBoot(runner, http, Map.of());
-
-        new PipelinePhases(boot).seedDeploy("edge").action().run(new CiLogStreamTest.Recorder());
-
-        assertThat(runner.lines()).containsSubsequence(
-                runner.lines().stream().filter(line -> line.endsWith("refs/tags/" + RELEASE))
-                        .findFirst().orElseThrow(),
-                "docker rm -f qits-bootstrap-edge");
-        assertThat(http.calls).contains(DOOR);
     }
 
     // --- step four: the train replaces a seed image -----------------------------------------------
@@ -3235,7 +3216,7 @@ class PipelinePhasesTest {
         int removed = lines.lastIndexOf("docker rm -f qits-bootstrap-host-join");
         assertThat(lines.subList(removed, lines.size()))
                 .anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 53"))
-                .anyMatch(line -> line.contains("curlimages/curl"));
+                .noneMatch(line -> line.contains("curlimages/curl"));
         // The bearer: a value only in the environment of the two commands that need it.
         assertThat(lines).noneMatch(line -> line.contains(BEARER));
         assertThat(ctx.logs).noneMatch(line -> line.contains(BEARER));
@@ -3250,15 +3231,15 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>The registry probe asks the host's namespace, with the name resolved to the private
-     * edge</b>, and prints the status alone.
+     * <b>registry-tunnel asks with the name resolved by the tunnel's resolver</b>, and prints the
+     * status alone (qits-3273: after the registry's seed deploy, not in host-join).
      */
     @Test
     void theRegistryIsProvedThroughTheTunnelsResolverFromTheHost() throws Exception {
         ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(), REACHED, "401");
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
-        new PipelinePhases(joinBoot(runner)).hostJoin().action().run(ctx);
+        new PipelinePhases(joinBoot(runner)).registryTunnel().action().run(ctx);
 
         // Resolved by the tunnel's resolver, never pinned to the private edge (qits-3261).
         assertThat(runner.lines()).contains("docker run --rm --dns 100.96.0.1 curlimages/curl -s -o "
@@ -3289,7 +3270,7 @@ class PipelinePhasesTest {
                         + "/etc/qits/node-tunnel/bootstrap-target 2>/dev/null)\" = \"$1\" ] sh "
                         + RUNNER_ID);
         assertThat(runner.lines()).anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 53"))
-                .anyMatch(line -> line.contains("curlimages/curl"));
+                .noneMatch(line -> line.contains("curlimages/curl"));
         assertThat(runner.cmds).noneMatch(cmd -> cmd.environment().containsKey(HostJoin.TOKEN_ENV));
         assertThat(ctx.logs).anyMatch(line -> line.contains("joined as target " + RUNNER_ID
                 + " — no join, only the wait"));
@@ -3371,24 +3352,47 @@ class PipelinePhasesTest {
         new PipelinePhases(joinBoot(runner)).hostJoin().action().run(new CiLogStreamTest.Recorder());
 
         assertThat(polls.get()).isEqualTo(3);
-        assertThat(runner.lines().getLast()).contains("curlimages/curl");
+        // The registry is proved by registry-tunnel, after its seed deploy (qits-3273).
+        assertThat(runner.lines()).noneMatch(line -> line.contains("curlimages/curl"));
     }
 
     /**
-     * <b>A REGISTRY THAT DOES NOT ANSWER 401 THROUGH THE TUNNEL FAILS THE PHASE</b>: a timeout
-     * ({@code 000}) is a host that would fail every private pull.
+     * <b>A REGISTRY THAT DOES NOT ANSWER 401 THROUGH THE TUNNEL FAILS THE PHASE</b>, once its
+     * wait is over: a timeout ({@code 000}) is a host that would fail every private pull.
      */
     @Test
     void aRegistryThatDoesNotAnswerThroughTheTunnelFailsThePhase() throws Exception {
         for (String probe : List.of("000", "421")) {
             ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(), REACHED, probe);
 
-            assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
+            assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).registryTunnel().action()
                     .run(new CiLogStreamTest.Recorder()))
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("https://registry.qits.qits-dev.eu/v2/, resolved by 100.96.0.1,"
-                            + " answered " + (probe.equals("000") ? "nothing" : probe));
+                    .hasMessageContaining("https://registry.qits.qits-dev.eu/v2/ through 100.96.0.1")
+                    .hasMessageContaining("last seen: " + probe)
+                    .hasMessageContaining("ingress: direct");
         }
+    }
+
+    /**
+     * <b>Once docker-anchor has read the platform CA, the tunnel probe trusts it too</b>
+     * (qits-3273): the bundle goes in by environment, beside the public roots, and curl is told to
+     * use both. Without anchors the probe is the plain one.
+     */
+    @Test
+    void theTunnelProbeTrustsThePlatformCaBesideThePublicRoots() {
+        String pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----";
+
+        List<String> probe = HostJoin.registryProbe("registry.qits.qits-dev.eu", pem);
+
+        assertThat(probe).containsSubsequence("--dns", "100.96.0.1")
+                .contains("QITS_PLATFORM_ANCHORS=" + pem).contains("sh");
+        assertThat(probe.getLast()).contains("cat /etc/ssl/certs/ca-certificates.crt > /tmp/qits-ca.pem")
+                .contains("--cacert /tmp/qits-ca.pem")
+                .contains("'https://registry.qits.qits-dev.eu/v2/'");
+        assertThat(HostJoin.registryProbe("registry.qits.qits-dev.eu", ""))
+                .isEqualTo(HostJoin.registryProbe("registry.qits.qits-dev.eu"))
+                .doesNotContain("--cacert");
     }
 
     /** No target of this installation's, no node to join as: skipped, and no docker at all. */

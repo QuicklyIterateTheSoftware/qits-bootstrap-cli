@@ -130,8 +130,8 @@ public class RunState {
      */
     public String pgContainersPassword;
     public String pgContainersEventstreamPassword;
-    public String pgPlatformEdgePassword;
-    public String pgPlatformEdgeEventstreamPassword;
+    public String pgCertificatesPassword;
+    public String pgCertificatesEventstreamPassword;
     /** qits-system's pair, in the seed since qits-1547: the targets store and its outbox. */
     public String pgSystemPassword;
     public String pgSystemEventstreamPassword;
