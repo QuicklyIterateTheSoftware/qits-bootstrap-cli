@@ -157,15 +157,14 @@ first seed deploy on, a private application's alias answers only on `qits-privat
 - **Private applications stay on their aliases for the whole run.** Seed health, githost pushes and
   repository PUTs, qits-system's doors, the deployer — all keep their aliases, resolved over
   `qits-private`.
-- **A private host's PUBLIC name is not reachable from this container.** Once the edge has written
-  its record, `system.qits.<domain>` and its siblings answer `100.96.0.1`, an address that exists
-  only inside qits-edge-private's WireGuard interface. A container on this host reaches it only by
-  resolving through the **resolver edge's VIP** on `qits-private` (qits-edge-overlay, else
-  qits-edge-private — the lookup qits-2775 starts the runner's successor with,
-  `PrivateEdgeResolvers`). The payload's own resolv.conf was fixed before the resolver edge
-  existed, so the boot never dials those names itself. What dials them is what the boot STARTS
-  after `seed-deploy-edge`, each created with `--dns <vip> --dns <upstream>…` (the upstreams from
-  the payload's `# ExtServers:` line, less loopback, the VIP and every `qits-private` address):
+- **A private host's PUBLIC name is not reachable from this container.** `system.qits.<domain>`
+  and its siblings resolve to addresses on the private network. A container on this host reaches
+  them only by resolving through **qits-dns's VIP** on `qits-private` (`PrivateEdgeResolvers`; the
+  old resolver edges are only fallbacks now, and a cold boot deploys none, qits-3273). The payload's
+  own resolv.conf was fixed before qits-dns existed, so the boot never dials those names itself.
+  What dials them is what the boot STARTS after `seed-deploy-dns`, each created with
+  `--dns <vip> --dns <upstream>…` (the upstreams from the payload's `# ExtServers:` line, less
+  loopback, the VIP and every `qits-private` address):
   - **`edge-ready` probes every private host from a short-lived helper** —
     `docker run --rm --network qits-private --dns <vip> --dns <upstream>… --entrypoint java
     <payload image> -cp /opt/qits/app/* …HttpProbe <url>…`, the payload image's own JVM and trust
@@ -213,42 +212,40 @@ the edge answers none any more (qits-1433). The bootstrap configures no registry
 credential in `qits-buildkitd` at all — a seed build resolves nothing from a registry — and from
 its first deployment qits-containers configures that container's mirrors for the public names.
 
-**Every image push goes to `registry.qits.<domain>`, and only once that name has its real
-certificate** (owner ruling 2026-11-05). There is no loopback vhost to push through instead:
+**Every image push goes to `registry.qits.<domain>`, and only once that name answers over a
+certificate this host trusts** (owner ruling 2026-11-05; qits-3273). No edge is involved:
 
-1. `edge-tls-handoff`, right before the seed stack: the seed edge publishes 443 from its first start.
-   A bootstrap ingress serving the progress page over TLS (`PUBLIC_TLS`) gives 443 up and keeps
-   serving the page on port 80; in the other modes it never held 443.
-2. The seed edge orders its Let's Encrypt certificate over DNS-01 itself (no listener needed) and
-   routes `registry.qits.<domain>` to the seed qits-artifacts in code. It starts from its local
-   build, so nothing it needs comes out of the registry, and it calls Hetzner directly with the
-   swarm-secret token — there is no cycle. Only the deployed edge goes through qits-egress (see "Two
-   holders of the token").
-3. `dns-records`, after `store-seed`: the bootstrap creates `node.<domain>` and the
-   `registry.qits.<domain>` CNAME where they are missing (no edge writes records, and qits-dns is not
-   up yet; qits-3273), then reads the Hetzner zone, never a resolver, until both are listed — so the
-   next phase's lookup is the first one and finds the record instead of caching NXDOMAIN.
-4. `registry-ready`, right after it: `edge-ready`'s proof narrowed to the `registry` label —
-   `https://registry.qits.<domain>/v2/` asked over the JVM's own trust store, bounded by
-   `QITS_EDGE_READY_TIMEOUT`. A placeholder or staging certificate is a failed handshake and never
-   passes; ACME off or on staging is refused before a poll. A pass proves the `registry` label:
-   pushes to that name are allowed from then on, while the store is still READ at its alias —
-   qits-artifacts is private. It is asked from this process, through the public edge: the
-   resolver edge does not exist yet. Every host pull after `seed-deploy-edge` goes through the
-   `qits0` tunnel `host-join` joins.
-5. `images-publish` and `seed-images-publish` push there, and refuse to run without that latch.
-   The credential is the commissioned `bootstrap-publish` client, as client id and secret in a
-   per-phase `docker --config` `config.json` for `registry.qits.<domain>`: docker presents it to the
-   edge in HTTP Basic, the edge validates it at the idp and hands docker a bearer.
-6. The seed deploys pull the same name, so none of them ever needed an earlier push.
+1. `acme-dns-secret` puts the Hetzner token in a content-named swarm secret, and `seed-tls` makes the
+   `qits-certificates-seed-tls` volume and gives it to uid 1001.
+2. `registry-tls-handoff`, right before the seed stack: the seed registry publishes 443 from its
+   first start. A bootstrap ingress serving the progress page over TLS (`PUBLIC_TLS`) gives 443 up
+   and keeps serving the page on port 80; in the other modes it never held 443.
+3. The seed stack starts **qits-certificates as the writer**. It creates the platform CA on the
+   `qits-certificates-ca` volume (the name its seed deploy mounts too), serves a TEMPORARY
+   certificate for the platform's names at once (14 days, signed by the platform CA), and orders the
+   Let's Encrypt one over DNS-01, calling Hetzner directly with the swarm-secret token
+   (`hetzner-token-file`, `hetzner-api-url=https://api.hetzner.cloud/v1/`). qits-egress is not in
+   the seed, so the seed cannot go through it. It writes what it serves to
+   `qits-certificates-seed-tls` (`export-dir`): the temporary pair first, the real one when it lands.
+4. The seed **qits-artifacts** serves `registry.qits.<domain>` on 443 itself (direct ingress, every
+   method behind the idp gate), from that volume, read-only. It reloads the files every minute.
+5. `dns-records`, after `store-seed`: the bootstrap creates `node.<domain>` and the
+   `registry.qits.<domain>` CNAME where they are missing, then reads the Hetzner zone, never a
+   resolver, until both are listed.
+6. `docker-anchor`: reads the platform CA from qits-certificates (`GET /certificates/api/anchors`,
+   PEM, open to all) and writes it to `/etc/docker/certs.d/registry.qits.<domain>/ca.crt` on the
+   host. Docker adds it to the public roots for that host only, so the file is harmless once the
+   real certificate is served. This run trusts the same CA from then on.
+7. `registry-ready`: `https://registry.qits.<domain>/v2/` must answer over a certificate that chains
+   to a public root OR the platform CA, bounded by `QITS_EDGE_READY_TIMEOUT`. ACME off or staging is
+   refused at once: a staging certificate chains to neither.
+8. `images-publish` and `seed-images-publish` push there, with the commissioned `bootstrap-publish`
+   client in HTTP Basic; the registry's own docker realm turns it into a bearer at the idp.
+9. The seed deploys pull the same name. The registry's own seed deploy waits until `host-join`: it
+   reaps the twin that held 443, and from then on the host pulls through its `qits0` tunnel, where
+   qits-dns resolves the name to the deployed registry (`registry-tunnel` proves it).
 
-**The seed edge claims no machine name on `qits-net`** (qits-1434). It used to alias the
-registry, the mirror and the git host under machine names there, for containers that dialled a
-vhost on the network; none does now, and the seed's qits-projects and qits-workspaces are no longer
-told a machine-name git url (the first key is retired, the second defaults to
-`https://githost.qits.<domain>`).
-
-**You still run it on the host, and it puts itself in there.** See
+**You still run it on the host, and it puts itself in there.****You still run it on the host, and it puts itself in there.** See
 [Two halves, one binary](#two-halves-one-binary): started outside a container it preflights docker,
 builds `docker/Dockerfile.bootstrap` into a payload image tagged by its own content, runs itself
 inside it and relays the exit code.
@@ -311,12 +308,12 @@ the same names `qits-local-up.sh` read:
 | `QITS_ORG_URL` | the GitHub org | where a repository with no local checkout is cloned from — the wrapper included, on a cold start. Read anonymously |
 | `QITS_PORT` | `8080` | **the host's ONE HTTP port**, bound by qits-platform-edge in swarm INGRESS mode beside its 443. The registry, the mirror and the git host are not reached on it: they are `registry.qits.<domain>`, `mirror.qits.<domain>` and `githost.qits.<domain>` on 443, over the edge's real certificate. The CLI dials the edge's alias instead |
 | `QITS_GIT_HOST_PORT` | `8083` | qits-githost's old host port. **Nothing publishes it any more** — neither the seed, which comes up inside the stack, nor the deployment. A person clones and pushes at `https://githost.qits.<domain>/git/<projectId>/<repo>.git` through the edge, where every method needs a bearer, reads included. The knob stays because this is the number to reopen by hand while an edge is being repaired. Nothing in the CLI dials it; every phase that pushes runs inside a container on qits-net |
-| `QITS_DOMAIN` | unset | **the domain this platform serves, and REQUIRED: a boot without one is refused before anything runs (exit 2).** The platform addresses its services by subdomain, and CI reaches it only through its public names (`https://ci.qits.<domain>` and so on), so a boot without it could never pass. The edge gets ports 80 and 443 with a certificate slot on a volume, and a real Let's Encrypt certificate is ordered for the name. The management port 9000 is NOT published: the challenge-management endpoint is unauthenticated and a swarm publish cannot be loopback-only, so it is reached on qits-net. `QITS_PUBLIC_IP` is **mandatory** beside it. **The zone must exist at Hetzner, and the edge writes every record in it** — `node.<domain>`, the apex and one CNAME per host — through `QITS_DNS_HETZNER_TOKEN`; nothing is typed in by hand, and no wildcard is needed (see "The zone is the edge's" below). Lowercase, at least two labels, no trailing dot; a bad value stops the run before anything is built. `--domain` is the same knob for one run. **CI is why it is required, from qits-515 on**: the internal step-address plane is gone, and qits-ci now composes every address a step or a runner is told from this variable alone — unset, it hands out none, launches no step (`LAUNCH_FAILED EDGE_PLANE_UNCONFIGURED` on every run) and the runner register door answers 503. A step on the platform host used to reach those composed public names directly through the host's NAT hairpin (measured 2026-09-30). That ended when ci, system, the idp and the registry went `exposure: private`: their names now resolve to the private edge, which a container reaches only through the resolver edge's VIP on `qits-private` — how the runner and every lease it starts are created (qits-2775, qits-2811) |
-| `QITS_PUBLIC_IP` | unset | **this host's public IPv4 address, and mandatory beside `QITS_DOMAIN`.** It is what the edge writes the node record with: the run hands it to the seed edge (`QITS_EDGE_DNS_NODE_ADDRESS` in the stack file) and to the deployed one (a settings row), the edge writes `node.<domain>` as an A record holding it, and every public name is a CNAME to that record. The run cannot learn it, because it is a container behind a NAT. Four dotted octets, no leading zeros; **a hostname is refused rather than resolved**, since the value becomes an A record a resolver later reads back. `--public-ip` for one run |
-| `QITS_ACME_MODE` | `staging` | **which Let's Encrypt directory the edge's certificate is ordered from**: `staging`, `production` or `off`. Staging by default and deliberately — production counts *failed* orders per registered domain per week, and the order most likely to fail is the first one, against records the world has not seen yet. Staging issues from an untrusted root, so a browser still refuses the certificate; it proves the records, the challenge and the reload for free. Flipping to production is one rerun with this set and **no redeploy**: the PEMs land on the `qits-edge-letsencrypt` volume under the same two names and the edge's TLS registry reloads them within the hour. `off` keeps the self-signed placeholder and prints the manual command. **A bootstrap refuses anything but `production`, before it starts**: this host's runner is an EDGE runner, and neither it nor docker accepts a staging or placeholder certificate — see phase 68. `--acme-mode` for one run |
+| `QITS_DOMAIN` | unset | **the domain this platform serves, and REQUIRED: a boot without one is refused before anything runs (exit 2).** The platform addresses its services by subdomain, and CI reaches it only through its public names (`https://ci.qits.<domain>` and so on), so a boot without it could never pass. qits-certificates holds its certificate (temporary first, Let's Encrypt when ordered) and the seed registry serves `registry.qits.<domain>` on 443 with it. **The zone must exist at Hetzner**; the bootstrap writes `node.<domain>` and the registry's CNAME, and qits-dns the rest (see "The zone is qits-dns's" below). Lowercase, at least two labels, no trailing dot; a bad value stops the run before anything is built. `--domain` is the same knob for one run. **CI is why it is required, from qits-515 on**: the internal step-address plane is gone, and qits-ci now composes every address a step or a runner is told from this variable alone — unset, it hands out none, launches no step (`LAUNCH_FAILED EDGE_PLANE_UNCONFIGURED` on every run) and the runner register door answers 503. A step on the platform host used to reach those composed public names directly through the host's NAT hairpin (measured 2026-09-30). That ended when ci, system, the idp and the registry went `exposure: private`: their names now resolve to the private edge, which a container reaches only through the resolver edge's VIP on `qits-private` — how the runner and every lease it starts are created (qits-2775, qits-2811) |
+| `QITS_PUBLIC_IP` | unset | **this host's public IPv4 address, and mandatory beside `QITS_DOMAIN`.** `dns-records` writes `node.<domain>` as an A record holding it, and qits-dns gets it as `QITS_EDGE_DNS_NODE_ADDRESS`; every public name is a CNAME to that record. The run cannot learn it, because it is a container behind a NAT. Four dotted octets, no leading zeros; a hostname is refused. `--public-ip` for one run |
+| `QITS_ACME_MODE` | `staging` | **which Let's Encrypt directory qits-certificates orders from**: `staging`, `production` or `off`. **A bootstrap refuses anything but `production`, before it starts**: this host's runner and docker accept a public certificate or the platform CA's temporary one, and a staging certificate is neither — see phase 68. `--acme-mode` for one run |
 | `QITS_ACME_EMAIL` | `hostmaster@<domain>` | **the ACME account's contact**, where Let's Encrypt sends expiry warnings if a renewal ever stops happening. Derived rather than defaulted: `hostmaster` is the convention for the role that answers for a domain, so a platform with a domain has a working contact without a second knob to fill in. Set it when the mail for that domain is not read. `--acme-email` for one run |
-| `QITS_DNS_HETZNER_TOKEN` | unset | Hetzner Cloud token for the domain's zone. It has two holders (qits-2618, see "Two holders of the token" below): the **seed** edge reads it from a swarm secret and calls Hetzner directly, and the masked deployer setting `QITS_EGRESS_SECRET_HETZNER_DNS` gives it to **qits-egress**, which the deployed edge calls through. The bootstrap also reads the zone back with it (`dns-records`, the closing report) and never prints it. Required when a domain uses `staging` or `production`; keep it out of source control. |
-| `QITS_DNS_HETZNER_SECRET` | unset | Name of an existing Swarm secret containing the Hetzner token, for repeat bootstraps; when set, bootstrap verifies it and mounts it into the **seed** edge instead of creating one. It reaches the seed edge only: qits-egress's setting needs the value, so with ACME on a run that has the secret name and no `QITS_DNS_HETZNER_TOKEN` is refused at preflight, as before. |
+| `QITS_DNS_HETZNER_TOKEN` | unset | Hetzner Cloud token for the domain's zone. Two holders (see "Two holders of the token"): the **seed** qits-certificates reads it from a swarm secret and calls Hetzner directly, and the masked deployer setting `QITS_EGRESS_SECRET_HETZNER_DNS` gives it to **qits-egress** for every deployed caller. The bootstrap also reads the zone with it (`dns-records`, the closing report) and never prints it. Required with ACME on; keep it out of source control |
+| `QITS_DNS_HETZNER_SECRET` | unset | Name of an existing Swarm secret holding the Hetzner token, for repeat bootstraps; when set, the bootstrap verifies it and mounts it into the **seed** qits-certificates instead of creating one. qits-egress's setting needs the value, so with ACME on a run that has the secret name and no `QITS_DNS_HETZNER_TOKEN` is refused at preflight |
 | `QITS_SKIP_BUILD` | `0` | 1 = the seed images and the daemon binary exist; skip to the stack deploy and the pushes |
 | `QITS_SHIP_MAINS` | `0` | **ignored**, and kept only so an old `.env` does not fail a boot. It built and deployed the local mains instead of RESTORING each deployable's and publisher's newest release tag. A deployment is `qits/<app>:<version>` now and an unreleased main has no version, so there is nothing to point at — and honouring the build half alone would seed from main beside deployments of the last release, which is the Flyway mismatch the restore exists to prevent. A run that sets it is warned in the `sources` phase. Deploying your commit means cutting a release request in qits-projects |
 | `QITS_CI_CONCURRENT_BUILDS` | computed | **how many builds this host's target runs at once, and it is sized by this host's memory rather than written down**: `max(1, floor((total GiB - 10) / 6))` — 1 on a 16 GB host, 2 from 22 GB, 3 from 28 GB. It is the `min_ci` the `target-localhost` phase declares the `localhost` target with, and the CI share of the `QITS_SYSTEM_RUNNER_SLOTS` it starts the target's runner with (`TargetSlots`); it sized this host's CI runner until the target replaced it (qits-1547), and it sized qits-ci's own in-process executor the same way before qits-443 retired that executor. A step's `docker build` is served by the HOST daemon, so a GraalVM-native build runs OUTSIDE the step container's `QITS_CI_MEMORY_LIMIT=4g` and costs gigabytes of its own; two of them on a 16 GB host with no swap livelocked the machine on 2026-08-22, and the literal `2` this replaces is what wrote an operator's hand-set `1` back over on the next re-bootstrap. Set this to use a number of your own instead |
@@ -381,61 +378,30 @@ both values leave this machine: they become a certificate request to Let's Encry
 edge writes at Hetzner, and a rerun with the spelling fixed undoes neither. A run without a domain is
 refused, and so is a domain without an address.
 
-**The zone is the edge's (qits-2292, qits-2293).** The domain's zone must exist at Hetzner, and the
-only DNS inputs are the token (`QITS_DNS_HETZNER_TOKEN`) and the address (`QITS_PUBLIC_IP`). The edge
-writes the rest itself, each RRSet labelled `qits-exposure=public` or `=private`:
+**The zone is qits-dns's (qits-2292, qits-2293, qits-3256).** The domain's zone must exist at
+Hetzner, and the only DNS inputs are the token (`QITS_DNS_HETZNER_TOKEN`) and the address
+(`QITS_PUBLIC_IP`). In the seed window the bootstrap itself creates the two records `dns-records`
+waits for, in qits-dns's shape; qits-dns adopts them and writes the rest through qits-egress once the
+train deploys that. `deployment-settings` writes `qits-dns QITS_DNS_ZONE_MODE=write` on every boot
+and `qits-dns QITS_EDGE_DNS_NODE_ADDRESS=<QITS_PUBLIC_IP>` with a token.
 
-    node      A      <QITS_PUBLIC_IP> — the one address record
-    @         A      the apex, the browser door
-    <host>    CNAME  node.<domain>. — one per name the edge serves, the platform's own included
+**Two holders of the token (qits-2618, qits-3273).** The **seed** qits-certificates reads it from a
+swarm secret and calls Hetzner directly, because qits-egress is not in the seed. Every **deployed**
+holder (qits-certificates, qits-dns) holds no token: they call qits-egress's `hetzner` route with
+their own bearer, and qits-egress injects the masked row `QITS_EGRESS_SECRET_HETZNER_DNS`. The
+bootstrap's own zone reads (`dns-records`, the closing report) keep their copy: they run here.
 
-**Two holders of the token (qits-2523, qits-2618).** The **deployed** qits-edge holds no token: it
-sends every Hetzner call — the DNS-01 TXT records and the address records — to qits-egress's
-`hetzner` route (`http://<env>-qits-egress:8081/hetzner/v1/…`, its default
-`qits.edge.acme.hetzner-api-url`) with its own qits bearer, and qits-egress injects the token. So
-`deployment-settings` writes `QITS_DNS_HETZNER_TOKEN` as qits-egress's masked row
-`QITS_EGRESS_SECRET_HETZNER_DNS`, and no token row on qits-edge.
+**The public certificate** (qits-3273). qits-certificates is the writer from its first start:
+`deployment-settings` writes `QITS_CERTIFICATES_ACME_WRITER=true`, `_MODE` and `_EMAIL` (and
+`_ADDITIONAL_NAMES` with `QITS_ACME_EXTRA_SANS`), so its seed deploy is the writer too and takes over
+the store and CA the seed made. No edge row is written and no edge is built or deployed. If the seed
+has not got the real certificate before its seed deploy replaces it, the deployed writer orders it
+once the train has deployed qits-egress; until then every `tls: wildcard` service serves the
+temporary one, and `CertificateRollout` in the deployer redeploys them on the new serial.
 
-**qits-dns answers and writes; the deployed edges do neither (qits-3256, D6).** `deployment-settings`
-writes these rows on every boot:
-
-    qits-edge  QITS_EDGE_PRIVATE_DNS_FORWARD_TO  <env>-qits-dns:5300   (the tunnel view)
-    qits-edge  QITS_EDGE_OVERLAY_DNS_FORWARD_TO  <env>-qits-dns:53     (the overlay view)
-    qits-edge  QITS_EDGE_DNS_RECORDS_ENABLED     false
-    qits-dns   QITS_DNS_ZONE_MODE                write
-    qits-dns   QITS_EDGE_DNS_NODE_ADDRESS        <QITS_PUBLIC_IP>      (with a Hetzner token)
-
-Each edge variant inherits one forward key, the private edge also the record switch, and the
-deployer refuses a variant whose inherited key has no row. qits-dns is seed-deployed after
-qits-events and before the edges, so every forward target answers before an edge forwards to it,
-and no row has to change later. No edge writes records (qits-3256 D3). In the compose window the
-bootstrap itself creates the two records `dns-records` waits for, in qits-dns's shape, and qits-dns
-adopts them; qits-dns writes through qits-egress once the train deploys that. Until then the zone
-keeps those two.
-
-**The public certificate** (qits-3273). The deployed edge orders nothing: `QITS_EDGE_ACME_ENABLED`
-is `false` on every boot (the private edge inherits the row, so it must exist), and qits-certificates
-gets `QITS_CERTIFICATES_ACME_MODE`. The seed edge still orders the boot's first certificate onto
-`qits-edge-letsencrypt`. qits-certificates is seed-deployed as a follower, which imports it and the
-ACME account key at its first start; `certificates-writer`, after the seed deploys, then writes
-`QITS_CERTIFICATES_ACME_WRITER=true`, so its train deploy is the writer, serves what it imported
-and orders only at renewal. A writer imports nothing, so writing the row earlier would leave every
-`tls: wildcard` service on the temporary platform-CA certificate until qits-egress is deployed.
-
-The **seed** edge alone talks to Hetzner directly, to get the platform's first certificate and
-records: `edge-dns-secret` puts the token in a content-named swarm secret, and the stack file mounts
-it with `QITS_EDGE_ACME_HETZNER_TOKEN_FILE` and sets `QITS_EDGE_ACME_HETZNER_API_URL=https://api.hetzner.cloud/v1/`.
-It has to: qits-egress is not in the seed — the train deploys it, after `registry-ready` — and
-everything that brings it up (the deployer's pull through `registry.qits.<domain>`, qits-egress's idp
-at `https://idp.qits.<domain>`, the grant table the deployer pushes to `https://egress.qits.<domain>`)
-needs that certificate first. Through qits-egress, a bootstrap would wait at `dns-records` for ever.
-The edge's seed deploy replaces it with the deployed edge, which renews through qits-egress from then
-on. The bootstrap's own zone reads (`dns-records`, the closing report) keep their copy of the token
-too: they run on this machine.
-
-**No wildcard is needed, and none should be created.** A wildcard beside the edge's exact records is
+**No wildcard is needed, and none should be created.****No wildcard is needed, and none should be created.** A wildcard beside the exact records is
 the mixed zone behind the qits-2273 and qits-2280 outages; delete any that a past bootstrap told you
-to create. A project created later gets its CNAME from the edge, with no dns step.
+to create. A project created later gets its CNAME from qits-dns, with no dns step.
 
 **The bootstrap waits for the records rather than looking them up.** `dns-records`, the phase straight
 before `registry-ready`, polls the Hetzner API
@@ -926,17 +892,17 @@ workspaces and, after the desk cutover, the desks of this host are all leases on
 | 43–47 | **the images the platform starts workspaces and agents from** (qits-889), at the versions qits-workspaces, qits-projects and qits-system pin (`qits.workspace-daemon-protocol.version`, `qits.projects-daemon-protocol.version` — the jar's version IS the image tag), each from its repository's RELEASE TAG and producer first: the `qits` binary each workspace base carries (`seed-qits-cli`: qits-platform-access-cli's own Dockerfile, stage `binary` — a static musl native build on the tarballs phase 40 seeded, its jars out of the `qits-maven-seed` volume); `qits/build-images/node-browser-base` at the tag each base names; `qits/workspace-base` on it, with that binary placed in its context where the release recipe puts the one it downloads; then `qits/workspace` (the workspace daemon's native build) and `qits/projects-daemon` + `qits/project-agent` on those bases. **qits-buildkitd cannot see the host's image store**, so every platform-built base is also exported as an OCI layout into the `qits-oci-seed` volume and read back by the next build as a named context (`--oci-layout`, `context:<ref>=oci-layout://…@<digest>`); `SeedDockerfile.localBase` rewrites the base argument's registry default to that reference, and `refusePlatformBases` stops a build any stage of which would still start from `registry.qits.`/`mirror.qits.`. The started images are tagged under `registry.qits.<domain>/qits/<image>:<pin>` too, so this host's target finds them without a pull. Not built: `qits/workspace-editor` (no consumer since qits-1152) and the workspaces runner (retired by the target, qits-1535) — both in `PlatformModel.NOT_BUILT` |
 | 48 | resolve the BOOTSTRAP's own idp client (given, kept, generated) and record it in `.qits-bootstrap.env`. One pair, and the run creates every other credential with it |
 | 49 | start **qits-platform-idp alone** from the seed stack file. A client cannot be created at a service that is not up, and the idp seeds its first database service client from the pair above — `QITS_IDP_SEED_CLIENT_ID`/`_SECRET`, once per installation, gated by an `idp_seed` marker row rather than by the variables, so every rerun spells them and seeds nothing twice |
-| 50 | create the SEVEN seed services' idp clients against that running idp (`POST /idp/api/service-clients`): qits-projects, qits-ci, qits-containers, qits-deployments, qits-platform-edge, qits-system (whose targets module commissions every target's credentials with it) and qits-workspaces (whose every peer call carries a bearer, qits-889) — the applications that are up before anything exists that could provision a credential for them. Each secret is recorded in qits-deployments' `pd_resource` registry, keyed by the application and this tier, which is the same row the deployer injects as `QITS_RESOURCE_IDP_*` when it replaces the seed container. Every other application declares an `idp:client` resource and is handed one by the deployer in the ordinary way |
+| 50 | create the SEVEN seed services' idp clients against that running idp (`POST /idp/api/service-clients`): qits-projects, qits-ci, qits-containers, qits-deployments, qits-certificates (in the retired edge's place, qits-3273), qits-system (whose targets module commissions every target's credentials with it) and qits-workspaces (whose every peer call carries a bearer, qits-889) — the applications that are up before anything exists that could provision a credential for them. Each secret is recorded in qits-deployments' `pd_resource` registry, keyed by the application and this tier, which is the same row the deployer injects as `QITS_RESOURCE_IDP_*` when it replaces the seed container. Every other application declares an `idp:client` resource and is handed one by the deployer in the ordinary way |
 | 51–52 | generate the seed stack file. There is no extras file any more: the deployer reads its settings store, which phase 66 fills. **After the three phases above, because the values are not known until the idp has issued them**: each seed service's block carries `QITS_RESOURCE_IDP_URL`, `_CLIENT_ID` (the wire alias — a client id IS the alias) and `_CLIENT_SECRET`. What the deployer configures itself with is `QITS_PLATFORM_DEPLOYMENTS_*` env on the seed service, and **nothing identity-shaped is in its settings at all**: no `QITS_RESOURCE_IDP_*`, no `QUARKUS_OIDC_CLIENT_*`, no `QITS_IDP_CLIENT*`. For a deployed application the deployer injects the credential from its own registry, and a stored one would shadow the row it keeps current and outlive every rotation of it. **The three seed pullers no longer get a bootstrap-written `config.json` on a config volume** (`docker-configs`, retired qits-2266): the deployer, the orchestrator and qits-system each write their own under `/tmp/qits-docker` at boot from the `QITS_RESOURCE_IDP_CLIENT_ID`/`_SECRET` pair the seed stack already hands them |
-| — | **with `QITS_DOMAIN` only**: write a self-signed placeholder certificate onto the `qits-edge-letsencrypt` volume, unless one is already there. It is before the stack starts because the edge's keystore names those files and a keystore whose files are missing fails startup. The real one replaces it two phases later, and this is what the edge keeps if that order does not go through |
-| — | **`edge-tls-handoff`: port 443 is the seed edge's.** A bootstrap ingress in `PUBLIC_TLS` mode is restarted as a port-80-only one (the same progress page, plain HTTP, the mode recorded so a retry keeps it); the seed edge publishes 443 from its first start, because every image push goes to `registry.qits.<domain>` and that name arrives on this host's 443. A no-op in the other modes |
+| — | **`seed-tls`** (qits-3273): create the `qits-certificates-seed-tls` volume and give it to uid 1001, so qits-certificates can write the certificate it serves there and the seed registry can read it |
+| — | **`registry-tls-handoff`: port 443 is the seed registry's.** A bootstrap ingress in `PUBLIC_TLS` mode is restarted as a port-80-only one (the same progress page, plain HTTP, the mode recorded so a retry keeps it); the seed qits-artifacts publishes 443 from its first start, because every image push goes to `registry.qits.<domain>`. A no-op in the other modes |
 | 55–56 | `docker stack deploy` the seed (only what the deployer does not already manage — the rest is left out of the FILE, since a stack deploy takes no service list, and any seed SERVICE of a deployer-managed application is removed); wait for the idp, the edge, the gateway, the store, the mirror, the git host, the alias table (qits-projects, whose readiness is the three databases it refuses to boot without), ci, the deployer, the bus and the container orchestrator — all on qits-net. The orchestrator is polled at its own alias: it has no gateway route and must not have one, because every caller is a machine and a route would put a socket-holding service behind the platform's public door |
 | 57 | mint the ONE-TIME token the first account registers with (`POST /idp/api/register-tokens`, as the edge's own static client) and record it in `.qits-bootstrap.env`. Once per installation: a rerun that finds `IDP_REGISTER_TOKEN` there mints nothing, because every call makes another key to an admin account. A refusal WARNS and the boot goes on — nothing this platform runs waits on a person registering |
 | 58 | **fill the store, once and only here** (`store-seed`, qits-889): ONE container on qits-net uploads the whole `eu/wohlben/qits` subtree of the `qits-maven-seed` volume — the libraries at every pinned version, golden masters, pacts (phase 4's provider replays resolve them), the protocols, the runner, the toolchain tarballs — into `<artifactsUrl>/maven/maven`, a `curl -T` PUT per file presenting the commissioned `bootstrap-publish` bearer on every request. It is the first publish of the boot, so it is where that credential is commissioned: the idp is healthy by now, and there is no bare publish to fall back to — no idp or no secret fails the phase, and with the machine gate off the credential is presented all the same. Each file is asked for with a HEAD first and one the store holds is left alone with its checksums (release paths are immutable, and a rebuilt seed jar's bytes differ); poms go last; `maven-metadata.xml` is not sent, since the store derives it |
 | — | **`dns-records`: the registry's record is in the zone before anything looks the name up.** The Hetzner API with the run's token: `node` A (`QITS_PUBLIC_IP`) and `registry.qits` CNAME `node.<domain>.` are created where missing (label `qits-exposure=public`, TTL 60, qits-dns's shape; nothing existing is changed), then every page of `rrsets?label_selector=qits-exposure=public` is read until both are listed. No DNS lookup, so nothing is negatively cached; bounded by `QITS_EDGE_READY_TIMEOUT`, and a timeout names what is missing |
-| — | **`registry-ready`: the public registry name has its real certificate before the first push.** `https://registry.qits.<domain>/v2/` over the JVM's own trust store, waited for up to `QITS_EDGE_READY_TIMEOUT` — `edge-ready`'s probe for the `registry` label alone. A placeholder or staging certificate is a failed handshake and keeps it waiting; ACME off or staging is refused at once. A pass proves the `registry` label (the store is still read at its alias: it is private); nothing pushes without it |
+| — | **`docker-anchor`, then `registry-ready`** (qits-3273): the platform CA from qits-certificates goes to `/etc/docker/certs.d/registry.qits.<domain>/ca.crt` and into this run's trust; then `https://registry.qits.<domain>/v2/` must answer over a certificate that chains to a public root or the platform CA, waited for up to `QITS_EDGE_READY_TIMEOUT`. ACME off or staging is refused at once |
 | 59 | **push the six step images, the runner image and the workspace-side images of 44–48 into the store** — the bases too, because phase 4's release builds of the workspace and agent images start `FROM` them through the registry — `docker --config <dir> push registry.qits.<domain>/…` by the host's daemon, through the edge — refused unless `registry-ready` has passed, with the publishing credential as a pair in a 0700 directory of this phase's own. Since 2026-09-22 qits-ci pins a step image by asking the store for its digest and REFUSES a run the store cannot answer for, so an image the host daemon merely holds is an image no run may use. What the store already holds is left alone, which is every rerun and every live platform |
-| — | **with `QITS_DOMAIN` only**: nothing is ordered by this run. The edge orders its own Let's Encrypt certificate over DNS-01 from the moment the seed edge is up, and renews it there; the bootstrap neither runs certbot nor holds a challenge. What a domain boot DOES require is `QITS_ACME_MODE=production`, refused up front otherwise — see phase 68 |
+| — | **with `QITS_DOMAIN` only**: nothing is ordered by this run. qits-certificates orders the Let's Encrypt certificate over DNS-01 from its first start in the seed stack and renews it; the bootstrap neither runs certbot nor holds a challenge. A domain boot requires `QITS_ACME_MODE=production`, refused up front otherwise |
 | 60 | **push the seed images into the store at their REAL release tag**: each seed-deployed application's `qits/<name>:latest` is tagged `registry.qits.<domain>/qits/<application>:<newest release>` and pushed with the publishing credential, the way phase 52 pushes. The version is the one the deployer reads `deployments.yml` at — a stand-in version would deploy the defaults, with no resources and no host labels. What the store already holds is left alone, and only a 404 counts as "not there": a store that does not answer stops the phase rather than risk a seed build over a released tag |
 | 61 | publish the ci-daemon binary, version-addressed by its digest, and each `qits` binary of phase 43 at `daemons/qits-platform-access-cli/<version>` — where a workspace base's release build downloads its own |
 | 62 | hand the bootstrap's publishing credential back to the idp — the last publish of the boot is above it |
@@ -1285,17 +1251,74 @@ Five additions:
   something and is not a checkout, or a refresh that fails, ends the run and names the fix.
 - **The platform host joins its own private network** (qits-2830). The script never had to: the
   byte plane was public then. Since the registry and the mirror moved behind the private edge,
-  every host pull after `seed-deploy-edge` needs a `qits0` node tunnel, and a target this program
-  declares never runs the install line that would join it. So qits-network-access is seed-deployed
-  directly before the edge, and `host-join` — between `target-localhost` and `target-runner` —
-  does what that install line's `join_network` does on every other node, through a temporary
-  forward, and waits until the registry answers through the tunnel.
+  every host pull after the registry's seed deploy needs a `qits0` node tunnel, and a target this
+  program declares never runs the install line that would join it. So qits-network-access and
+  qits-gateway are seed-deployed, and `host-join` — right after `target-localhost` — does what that
+  install line's `join_network` does on every other node, through a temporary forward.
+  `seed-deploy-artifacts` follows, and `registry-tunnel` waits until the registry answers through
+  the tunnel.
 - **A machine with nothing on it is enough.** The script had to be run from a wrapper checkout,
   and so did this CLI until now: no checkout was "no wrapper directory at …" and a stopped boot.
   A cold machine cannot have one — the git host that would serve it is what the bootstrap creates —
   so the `wrapper` phase clones qits-qits from the org into the working directory and the run
   carries on with it. Without its submodules, on purpose: `sources` clones each repository from the
   org anyway. `curl … | bash` now ends with a platform and with a checkout to rerun from.
+
+## Trial: a cold boot on a spare machine
+
+The procedure for proving the cold boot end to end (qits-3273: first certificate from
+qits-certificates, no edge). Run it only on a machine you may wipe — **never on the live host**,
+whose data a bootstrap replaces.
+
+**Requirements.**
+
+- A fresh Linux server, 8 CPU / 16 GB or more (each native build takes about 4 GB), Docker CE with
+  swarm-capable `dockerd`, git, and ports 443 and 80 free and reachable from the internet. IPv4.
+- A domain whose zone exists at Hetzner DNS and holds no wildcard, and a Hetzner Cloud token with
+  write access to it. Nothing else may write that zone during the trial.
+- The org's repositories readable from the machine (public, or a token for git).
+
+**Environment.**
+
+    QITS_DOMAIN=<domain>                 # required
+    QITS_PUBLIC_IP=<the host's IPv4>     # required, four octets
+    QITS_DNS_HETZNER_TOKEN=<token>       # required with ACME on; never printed
+    QITS_ACME_MODE=production            # required: anything else is refused at preflight
+    QITS_ACME_EMAIL=hostmaster@<domain>  # optional, this is the default
+    QITS_EDGE_READY_TIMEOUT=1800         # optional; bounds docker-anchor, registry-ready,
+                                         # registry-tunnel and edge-ready
+
+Then `./qits-local-up.sh` from the wrapper, or the `curl … | bash` installer.
+
+**Pass criteria, per phase.** Each phase must pass (or skip with its stated reason); the checks
+after the arrow are what to look at if it does not.
+
+| phase | passes when | look at |
+|---|---|---|
+| `preflight` … `seed-image-*` | every seed image is built locally; no `seed-image-edge` phase exists | `docker images 'qits/*'` |
+| `idp-clients` | every seed service's client exists, qits-certificates among them, none for qits-edge | the phase log |
+| `acme-dns-secret` | a swarm secret `qits-dns-hetzner-token-<hash>` exists | `docker secret ls` |
+| `compose-file` | the stack file has a `<env>-qits-certificates` block with `QITS_CERTIFICATES_ACME_WRITER: "true"`, the artifacts block publishes 443 in host mode, and no service is named `*-qits-edge` | the generated `docker-compose.qits.yml` |
+| `seed-tls` | the volume `qits-certificates-seed-tls` exists, owned by 1001 | `docker volume inspect` |
+| `registry-tls-handoff` | 443 is free for the seed registry | `ss -ltnp 'sport = 443'` |
+| `seed-stack`, `seed-health` | qits-certificates answers `/certificates/q/health/ready`; `current/tls.crt` appears on the seed TLS volume within a minute, issued by the platform CA | `docker service logs <env>-qits-certificates` |
+| `dns-records` | `node.<domain>` A and `registry.qits.<domain>` CNAME are listed at Hetzner | the Hetzner console |
+| `docker-anchor` | `/etc/docker/certs.d/registry.qits.<domain>/ca.crt` holds the platform CA | `openssl x509 -noout -subject -in …` |
+| `registry-ready` | `/v2/` answers 401 over a trusted certificate, temporary or real | `curl -v --cacert <that file> https://registry.qits.<domain>/v2/` |
+| `images-publish`, `seed-images-publish` | every push succeeds from the host's dockerd | the phase log; `x509` errors mean the anchor is missing |
+| `deployment-settings` | qits-certificates' writer, mode and e-mail rows are written; no `qits-edge` row | `qits deployments settings` |
+| `seed-deploy-*` | each seed service runs as a deployment at its release tag; `seed-deploy-certificates` keeps the CA (the anchor is unchanged) | `docker service ls` |
+| `host-join` | `qits-node-tunnel` is active and reaches `100.96.0.1:53` | `journalctl -u qits-node-tunnel` |
+| `seed-deploy-artifacts` | the seed registry twin is gone and the deployed qits-artifacts runs | `docker service ls` |
+| `registry-tunnel` | `registry.qits.<domain>/v2/` answers 401 through the tunnel's resolver | the phase log; a 000 means qits-artifacts is not `ingress: direct` yet |
+| `edge-ready` | system, idp, ci and the registry answer through qits-dns's VIP | the phase log names each host's last answer |
+| `target-*`, `plan-train`, `deploy-*` | the target connects, every train deploy turns green, and no `deploy-edge` phase exists | `qits ci runs` |
+| closing report | `tls: ISSUED … real Let's Encrypt certificate` once the order lands | `openssl s_client -connect registry.qits.<domain>:443` shows a Let's Encrypt issuer |
+
+**After the run.** `docker service ls` lists no `qits-edge`, `qits-edge-private` or
+`qits-edge-overlay`. Within the hour qits-certificates holds the Let's Encrypt certificate and the
+deployer has redeployed every `tls: wildcard` service on the new serial; a browser then accepts
+`https://registry.qits.<domain>`.
 
 ## Status
 
