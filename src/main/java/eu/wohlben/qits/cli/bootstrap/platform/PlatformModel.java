@@ -197,7 +197,7 @@ public final class PlatformModel {
      * <p>
      * The brief's six are genuine satellites, each wanted later; {@code bootstrap-javalib} joined them
      * in qits-3 on the same terms — its only consumers are a deferred service and this CLI — and
-     * qits-egress, qits-toggles, qits-agents and qits-agents-daemon in qits-3320. {@link #NOT_BUILT} is the
+     * qits-egress, qits-toggles, qits-agents and qits-agents-daemon in qits-3320, qits-release in qits-3493. {@link #NOT_BUILT} is the
      * other half of what that coverage test found: repositories the model clones that nothing
      * built here is waiting on at all.
      */
@@ -229,7 +229,10 @@ public final class PlatformModel {
             "agents", "the agent roster service — nothing the boot brings up calls it",
             // The process inside a long-running agent (qits-3320): only qits-agents-service pins its
             // protocol jar, and that service is deferred too.
-            "agents-daemon", "the agent's in-container daemon — only qits-agents-service (deferred) pins its protocol");
+            "agents-daemon", "the agent's in-container daemon — only qits-agents-service (deferred) pins its protocol",
+            // The Go release flow (qits-3493): the train deploys it, and nothing the boot brings up
+            // before the train calls it.
+            "release", "the Go release flow — the train deploys it; nothing the boot brings up calls it");
 
     /**
      * <b>THE REPOSITORIES THE MODEL CLONES THAT ARE NOT DEFERRED WORK AT ALL, each with the
@@ -582,6 +585,9 @@ public final class PlatformModel {
             Map.entry("egress", "qits-egress-service"),
             Map.entry("toggles", "qits-toggles-service"),
             Map.entry("agents", "qits-agents-service"),
+            // And one more (qits-3493): qits-release-service declares the application
+            // qits-release, so without an entry the train waited for qits-release-service.
+            Map.entry("release", "qits-release-service"),
 
             // What used to be the platform tier. Both halves of the plane have moved: these
             // repositories dropped the -platform- modifier and their applications dropped the

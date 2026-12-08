@@ -369,6 +369,8 @@ class PlatformModelTest {
         expected.put("toggles", "qits-toggles-service");
         expected.put("agents", "qits-agents-service");
         expected.put("agents-daemon", "qits-agents-daemon");
+        // The Go release flow, named by its application too (qits-3493).
+        expected.put("release", "qits-release-service");
 
         // Every repository of the platform, and nothing that is not one.
         assertThat(ESTATE.repos())
@@ -493,7 +495,7 @@ class PlatformModelTest {
                 "workspaces-goservice", "events", "mirror", "artifacts", "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "edge", "deployments", "certificates", "network-access",
-                "dns", "gateway", "public", "egress", "toggles", "agents");
+                "dns", "gateway", "public", "egress", "toggles", "agents", "release");
         // The chain's three deploy as the application their deployments.yml names, never as the
         // repository: the train waits for that row (qits-3256, qits-3259, qits-3262).
         assertThat(PlatformModel.application("dns")).isEqualTo("qits-dns");
@@ -1203,10 +1205,10 @@ class PlatformModelTest {
      * bootstrap since. A derivation asserted against itself would pass while the platform and the
      * template disagreed.
      * <p>
-     * Twenty-nine entries: the environment, the twenty-five deployables' browser labels
+     * Thirty entries: the environment, the twenty-six deployables' browser labels
      * (qits-network-access joined the estate's deploys with qits-2830; qits-dns, qits-gateway and
      * qits-public with the direct-access chain; qits-agents, qits-egress and qits-toggles with the
-     * estate fixture in qits-3320), {@code workspaces-goservice}'s derived label beside the host
+     * estate fixture in qits-3320; qits-release in qits-3493), {@code workspaces-goservice}'s derived label beside the host
      * {@code workspaces} it declares (qits-3354), and the edge app labels no
      * application name spells ({@code registry} is qits-artifacts). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
@@ -1216,7 +1218,7 @@ class PlatformModelTest {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
                 + "agents,artifacts,certificates,ci,containers,deployments,dns,docs,edge,egress,"
                 + "events,gateway,githost,githost-goservice,idp,maintenance,mirror,network-access,"
-                + "observability,orchestrator,projects,public,registry,"
+                + "observability,orchestrator,projects,public,registry,release,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");
     }
 
@@ -1306,7 +1308,9 @@ class PlatformModelTest {
                 "stt", "docs", "observability", "maintenance", "orchestrator", "landing-app",
                 "bootstrap-javalib", "public",
                 // qits-3320: deployed by the train, and nothing the boot brings up calls them.
-                "egress", "toggles", "agents", "agents-daemon");
+                "egress", "toggles", "agents", "agents-daemon",
+                // qits-3493: the same terms.
+                "release");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
                 "oci-workspace-editor");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())
@@ -1347,6 +1351,7 @@ class PlatformModelTest {
             }
         }
         assertThat(declared).as("the fixture's declared applications")
+                .containsEntry("qits-release-service", "qits-release")
                 .containsEntry("qits-egress-service", "qits-egress")
                 .containsEntry("qits-toggles-service", "qits-toggles")
                 .containsEntry("qits-agents-service", "qits-agents");
@@ -1374,5 +1379,19 @@ class PlatformModelTest {
         assertThat(ESTATE.deploys()).contains("egress", "toggles", "agents")
                 .doesNotContain("egress-service", "toggles-service", "agents-service",
                         "agents-daemon");
+    }
+
+    /**
+     * <b>The train's deploy of qits-release-service waits for qits-release</b> (qits-3493), the
+     * application its deployments.yml names: under the plain derivation it was release-service, and
+     * the wait was for a qits-release-service row the deployer never writes.
+     */
+    @Test
+    void releaseDeploysAsTheApplicationItsFileNames() {
+        assertThat(PlatformModel.nameOf("qits-release-service")).isEqualTo("release");
+        assertThat(PlatformModel.repo("release")).isEqualTo("qits-release-service");
+        assertThat(PlatformModel.application("release")).isEqualTo("qits-release");
+        assertThat(PlatformModel.wireAlias("release", "dev")).isEqualTo("dev-qits-release");
+        assertThat(ESTATE.deploys()).contains("release").doesNotContain("release-service");
     }
 }
