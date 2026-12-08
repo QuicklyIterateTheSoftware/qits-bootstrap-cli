@@ -49,6 +49,21 @@ class HostJoinTest {
         }
     }
 
+    /**
+     * <b>Neither the wait nor the proof dials the private edge</b> (qits-3261, qits-3284): the wait
+     * connects to the tunnel's resolver on 53, which the gateway forwards to qits-dns, and the
+     * probe lets that resolver answer the registry's name instead of pinning it to 100.96.0.1:443.
+     */
+    @Test
+    void theWaitAndTheProofGoThroughTheTunnelsResolverOnly() {
+        String reach = String.join(" ", HostJoin.reachCheck());
+        assertThat(reach).contains("nc -z -w 3 100.96.0.1 53").doesNotContain(" 443");
+        assertThat(HostJoin.registryProbe("registry.qits.example.org"))
+                .containsSubsequence("--dns", "100.96.0.1", "curlimages/curl")
+                .contains("https://registry.qits.example.org/v2/")
+                .doesNotContain("--resolve", "--network");
+    }
+
     /** The forward is temporary, so the sweep finds it, and binds the host's loopback only. */
     @Test
     void theForwardIsTemporaryAndLoopbackOnly() {

@@ -68,13 +68,18 @@ final class HostJoin {
      */
     static final String TARGET_FILE = STATE_DIR + "/bootstrap-target";
 
-    /** The private edge's address inside the tunnel, and the only resolver of the private names. */
-    static final String PRIVATE_EDGE = "100.96.0.1";
+    /**
+     * <b>The tunnel's own address, and its resolver</b> (qits-3259, qits-3284). qits-gateway holds
+     * it: port 53 goes to qits-dns's tunnel view, which answers every platform name. Ports 80 and
+     * 443 there go to the private edge only while it exists (qits-3261 retires it), so nothing here
+     * dials them.
+     */
+    static final String TUNNEL_RESOLVER = "100.96.0.1";
 
     /** The one-shot helper image: busybox's wget and nc, and nsenter. */
     static final String HELPER_IMAGE = "alpine:3";
 
-    /** The registry probe's image: curl, for {@code --resolve}. */
+    /** The registry probe's image: curl. */
     static final String PROBE_IMAGE = "curlimages/curl";
 
     /** A target id as qits-system writes one; anything else is refused before it reaches a script. */
@@ -179,27 +184,35 @@ final class HostJoin {
 
     /**
      * <b>One poll of the wait</b>: the unit active (asked of the host's systemd), then a TCP connect
-     * to the private edge from the host's network namespace. Each failure says which half it was.
+     * to the tunnel's resolver from the host's network namespace. The gateway accepts that connect
+     * only once its own dial to qits-dns succeeded, so a pass is the tunnel and qits-dns both up.
+     * Each failure says which half it was.
      */
     static List<String> reachCheck() {
         String script = "nsenter -t 1 -m -- systemctl is-active --quiet " + UNIT
                 + " || { echo '" + UNIT + " is not active'; exit 1; }\n"
-                + "nc -z -w 3 " + PRIVATE_EDGE + " 443"
-                + " || { echo 'no TCP connect to " + PRIVATE_EDGE + ":443'; exit 1; }\n"
-                + "echo 'reached " + PRIVATE_EDGE + ":443'\n";
+                + "nc -z -w 3 " + TUNNEL_RESOLVER + " 53"
+                + " || { echo 'no TCP connect to " + TUNNEL_RESOLVER + ":53'; exit 1; }\n"
+                + "echo 'reached " + TUNNEL_RESOLVER + ":53'\n";
         return Docker.argv(hostHelper(false).args("sh", "-c", script).build());
     }
 
     /**
-     * <b>The purpose, proved</b>: {@code https://registry.qits.<domain>/v2/} from the host's network
-     * namespace with the name resolved to the private edge, printing the status alone. 401 is the
-     * registry asking for the credential every pull presents; {@code 000} is no answer at all.
+     * <b>The purpose, proved</b>: {@code https://registry.qits.<domain>/v2/}, with the name resolved
+     * by the tunnel's resolver, printing the status alone. 401 is the registry asking for the
+     * credential every pull presents; {@code 000} is no answer at all.
+     * <p>
+     * Resolved, not pinned to an address: qits-dns answers the private edge while the registry is
+     * served there and the store's own address once it is {@code ingress: direct}, so the probe
+     * follows whichever holds the name (qits-3261). On docker's default bridge with
+     * {@code --dns} at the tunnel, so both the lookup and the connect leave through the host's
+     * routes into {@code qits0}, as the host's pulls do. The host's dockerd resolves through the
+     * split DNS the join sets up.
      */
     static List<String> registryProbe(String registryHost) {
-        return Docker.argv(HostRunSpec.removed(PROBE_IMAGE).network("host")
+        return Docker.argv(HostRunSpec.removed(PROBE_IMAGE).dns(TUNNEL_RESOLVER)
                 .args("-s", "-o", "/dev/null", "-w", "%{http_code}", "--connect-timeout", "5",
-                        "--max-time", "20", "--resolve", registryHost + ":443:" + PRIVATE_EDGE,
-                        "https://" + registryHost + "/v2/")
+                        "--max-time", "20", "https://" + registryHost + "/v2/")
                 .build());
     }
 

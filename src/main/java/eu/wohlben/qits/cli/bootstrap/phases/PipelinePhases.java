@@ -3749,8 +3749,9 @@ public class PipelinePhases {
      * program declares never gets, because nobody runs its install line.
      * <p>
      * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-edge} on, every private
-     * name — {@code registry.qits.<domain>} first — resolves to the private edge, 100.96.0.1, which
-     * exists only inside its WireGuard interface. The host's dockerd pulls every deployment, every
+     * name — {@code registry.qits.<domain>} first — is answered by qits-dns inside the tunnel, with
+     * an address reached only through it (100.96.0.1 while the private edge serves the name, the
+     * service's own once it is direct). The host's dockerd pulls every deployment, every
      * runner rollover and a warm rerun's runner by that name, so until the host has a {@code qits0}
      * tunnel each of those pulls times out. So: after {@code edge-ready}, once
      * {@code target-localhost} has settled the target's id, and before {@code target-runner} and
@@ -3760,14 +3761,15 @@ public class PipelinePhases {
      * {@code qits-private}, the helper fetched through it with this run's own bearer
      * ({@code qits:system}, which the join and download doors admit without a registration check),
      * {@code qits-node-tunnel join} in the host's namespaces, the forward removed in a
-     * {@code finally}. The bearer goes by environment NAME, masked. A refusal — 409 while no private
-     * edge has announced itself, no {@code /dev/net/tun}, no systemd — fails the phase with the
-     * helper's own words.
+     * {@code finally}. The bearer goes by environment NAME, masked. A refusal — 409 while no tunnel
+     * holder has reported itself (qits-gateway, seed-deployed before the edge, reports its key on a
+     * cold boot), no {@code /dev/net/tun}, no systemd — fails the phase with the helper's own words.
      * <p>
      * <b>The join does not wait for the tunnel, so this does</b>, bounded by
      * {@code QITS_EDGE_READY_TIMEOUT}: the unit active and a TCP connect from the host's namespace
-     * to 100.96.0.1:443. Then the purpose is proved: {@code https://registry.qits.<domain>/v2/},
-     * resolved to the private edge, answers 401 from the host's namespace.
+     * to the tunnel's resolver, 100.96.0.1:53. Then the purpose is proved:
+     * {@code https://registry.qits.<domain>/v2/}, resolved there, answers 401. Neither dials the
+     * private edge, so both hold once qits-3261 retires it.
      * <p>
      * <b>A rerun on a joined host joins nothing</b>: with the unit active and
      * {@link HostJoin#TARGET_FILE} naming this target, there is no forward and no join — only the
@@ -3816,9 +3818,9 @@ public class PipelinePhases {
                     "fetching qits-node-tunnel from " + HostJoin.helperUrl() + " failed");
             ctx.status("joining as target " + id + " under the name " + name);
             Boot.must(boot.docker.run(withToken(HostJoin.join(id, name), token), ctx::log),
-                    "qits-node-tunnel join did not join this host — a 409 is a private edge that "
-                            + "has not announced itself yet, and the helper names a missing "
-                            + "/dev/net/tun or systemd itself");
+                    "qits-node-tunnel join did not join this host — a 409 is no tunnel holder "
+                            + "(qits-gateway) reported to qits-network-access yet, and the helper "
+                            + "names a missing /dev/net/tun or systemd itself");
             Boot.must(boot.docker.run(Cmd.of(HostJoin.recordTarget(id)), ctx::log),
                     "recording the joined target in " + HostJoin.TARGET_FILE + " failed");
             ctx.log("  joined the private network as target " + id + " (" + name + ")");
@@ -3833,10 +3835,10 @@ public class PipelinePhases {
                 .timeout(Duration.ofMinutes(5));
     }
 
-    /** The unit active and the private edge reachable from the host's namespace — bounded. */
+    /** The unit active and the tunnel's resolver reachable from the host's namespace — bounded. */
     private void awaitTunnel(PhaseContext ctx) throws Exception {
         try {
-            Waiter.await(ctx, "this host's qits0 tunnel to " + HostJoin.PRIVATE_EDGE,
+            Waiter.await(ctx, "this host's qits0 tunnel to " + HostJoin.TUNNEL_RESOLVER,
                     boot.config.edgeReadyTimeout(), boot.config.pollInterval(), () -> {
                 ProcessResult reach = boot.docker.run(Cmd.of(HostJoin.reachCheck())
                         .timeout(Duration.ofMinutes(1)), null);
@@ -3860,14 +3862,15 @@ public class PipelinePhases {
                 .timeout(Duration.ofMinutes(1)), null);
         String status = probe.trimmed();
         if (!"401".equals(status)) {
-            throw new IllegalStateException("https://" + registryHost + "/v2/ through "
-                    + HostJoin.PRIVATE_EDGE + " answered "
+            throw new IllegalStateException("https://" + registryHost + "/v2/, resolved by "
+                    + HostJoin.TUNNEL_RESOLVER + ", answered "
                     + (status.isBlank() || status.equals("000")
                             ? "nothing (curl exit " + probe.exitCode() + ")" : status)
                     + " from this host — the tunnel is up and the registry is not reached through "
                     + "it, so every pull of a private image would fail");
         }
-        ctx.log("  https://" + registryHost + "/v2/ answers 401 through " + HostJoin.PRIVATE_EDGE);
+        ctx.log("  https://" + registryHost + "/v2/, resolved by " + HostJoin.TUNNEL_RESOLVER
+                + ", answers 401");
     }
 
     /**

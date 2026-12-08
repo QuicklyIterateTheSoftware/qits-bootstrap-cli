@@ -568,14 +568,15 @@ forced. Add to that list rather than deviating quietly.
   platform's protection.
 - **The platform host joins its own private network, between the target's declaration and its
   runner** (qits-2830). From `seed-deploy-edge` on, `registry.qits.<domain>` and every other private
-  name answer only at the private edge, 100.96.0.1, inside WireGuard — so every host-dockerd pull
+  name answer only inside WireGuard (qits-dns through the gateway's 100.96.0.1) — so every host-dockerd pull
   after it (a warm rerun's runner image, every train deploy, rollbacks, runner rollovers) needs the
   host's `qits0` node tunnel. `host-join` gets it the way an install line's `join_network` does:
   a temporary `alpine/socat` forward on `qits-private` to `<env>-qits-network-access:8080`, the
   helper fetched through it with the bootstrap's `qits:system` bearer, `qits-node-tunnel join` in
   the host's namespaces, the forward removed in a `finally`; the bearer only ever an environment
-  NAME on a command line (`HostJoin`). Then a bounded wait for the unit and a TCP connect to
-  100.96.0.1:443, and a 401 from `https://registry.qits.<domain>/v2/` through the tunnel. That is
+  NAME on a command line (`HostJoin`). Then a bounded wait for the unit and a TCP connect to the
+  tunnel's resolver, 100.96.0.1:53, and a 401 from `https://registry.qits.<domain>/v2/` resolved by
+  it — neither dials the private edge, which qits-3261 retires (qits-3284). That is
   why qits-network-access is seed-deployed directly before the edge, and why `target-localhost`
   only declares and checks the runner image while `target-runner` pulls and starts it. No Java call
   to qits-network-access: the helper is fetched by a host-side container, so there is no pact row.

@@ -3171,7 +3171,7 @@ class PipelinePhasesTest {
             if (line.contains(" join --url ")) {
                 return join;
             }
-            if (line.contains("nc -z -w 3 100.96.0.1 443")) {
+            if (line.contains("nc -z -w 3 100.96.0.1 53")) {
                 return reach;
             }
             if (line.contains("curlimages/curl")) {
@@ -3188,7 +3188,7 @@ class PipelinePhasesTest {
         return boot;
     }
 
-    private static final ProcessResult REACHED = ScriptedRunner.ok("reached 100.96.0.1:443");
+    private static final ProcessResult REACHED = ScriptedRunner.ok("reached 100.96.0.1:53");
 
     /**
      * <b>A HOST WITH NO TUNNEL IS JOINED</b>: the forward on qits-private to network-access's alias,
@@ -3234,7 +3234,7 @@ class PipelinePhasesTest {
                 "docker rm -f qits-bootstrap-host-join");
         int removed = lines.lastIndexOf("docker rm -f qits-bootstrap-host-join");
         assertThat(lines.subList(removed, lines.size()))
-                .anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 443"))
+                .anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 53"))
                 .anyMatch(line -> line.contains("curlimages/curl"));
         // The bearer: a value only in the environment of the two commands that need it.
         assertThat(lines).noneMatch(line -> line.contains(BEARER));
@@ -3254,17 +3254,19 @@ class PipelinePhasesTest {
      * edge</b>, and prints the status alone.
      */
     @Test
-    void theRegistryIsProvedThroughThePrivateEdgeFromTheHost() throws Exception {
+    void theRegistryIsProvedThroughTheTunnelsResolverFromTheHost() throws Exception {
         ScriptedRunner runner = hostDocker(true, ScriptedRunner.ok(), REACHED, "401");
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
         new PipelinePhases(joinBoot(runner)).hostJoin().action().run(ctx);
 
-        assertThat(runner.lines()).contains("docker run --rm --network host curlimages/curl -s -o "
-                + "/dev/null -w %{http_code} --connect-timeout 5 --max-time 20 --resolve "
-                + "registry.qits.qits-dev.eu:443:100.96.0.1 https://registry.qits.qits-dev.eu/v2/");
-        assertThat(ctx.logs).contains("  https://registry.qits.qits-dev.eu/v2/ answers 401 through "
-                + "100.96.0.1");
+        // Resolved by the tunnel's resolver, never pinned to the private edge (qits-3261).
+        assertThat(runner.lines()).contains("docker run --rm --dns 100.96.0.1 curlimages/curl -s -o "
+                + "/dev/null -w %{http_code} --connect-timeout 5 --max-time 20 "
+                + "https://registry.qits.qits-dev.eu/v2/");
+        assertThat(runner.lines()).noneMatch(line -> line.contains("--resolve"));
+        assertThat(ctx.logs).contains("  https://registry.qits.qits-dev.eu/v2/, resolved by "
+                + "100.96.0.1, answers 401");
     }
 
     /**
@@ -3286,7 +3288,7 @@ class PipelinePhasesTest {
                 .contains("systemctl is-active --quiet qits-node-tunnel && [ \"$(cat "
                         + "/etc/qits/node-tunnel/bootstrap-target 2>/dev/null)\" = \"$1\" ] sh "
                         + RUNNER_ID);
-        assertThat(runner.lines()).anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 443"))
+        assertThat(runner.lines()).anyMatch(line -> line.contains("nc -z -w 3 100.96.0.1 53"))
                 .anyMatch(line -> line.contains("curlimages/curl"));
         assertThat(runner.cmds).noneMatch(cmd -> cmd.environment().containsKey(HostJoin.TOKEN_ENV));
         assertThat(ctx.logs).anyMatch(line -> line.contains("joined as target " + RUNNER_ID
@@ -3361,9 +3363,9 @@ class PipelinePhasesTest {
         java.util.concurrent.atomic.AtomicInteger polls = new java.util.concurrent.atomic.AtomicInteger();
         ScriptedRunner base = hostDocker(true, ScriptedRunner.ok(), REACHED, "401");
         ScriptedRunner runner = new ScriptedRunner(command ->
-                String.join(" ", command).contains("nc -z -w 3 100.96.0.1 443")
+                String.join(" ", command).contains("nc -z -w 3 100.96.0.1 53")
                         && polls.incrementAndGet() < 3
-                        ? ScriptedRunner.failed("no TCP connect to 100.96.0.1:443")
+                        ? ScriptedRunner.failed("no TCP connect to 100.96.0.1:53")
                         : base.run(Cmd.of(command), null));
 
         new PipelinePhases(joinBoot(runner)).hostJoin().action().run(new CiLogStreamTest.Recorder());
@@ -3384,8 +3386,8 @@ class PipelinePhasesTest {
             assertThatThrownBy(() -> new PipelinePhases(joinBoot(runner)).hostJoin().action()
                     .run(new CiLogStreamTest.Recorder()))
                     .isInstanceOf(IllegalStateException.class)
-                    .hasMessageContaining("https://registry.qits.qits-dev.eu/v2/ through 100.96.0.1 "
-                            + "answered " + (probe.equals("000") ? "nothing" : probe));
+                    .hasMessageContaining("https://registry.qits.qits-dev.eu/v2/, resolved by 100.96.0.1,"
+                            + " answered " + (probe.equals("000") ? "nothing" : probe));
         }
     }
 
