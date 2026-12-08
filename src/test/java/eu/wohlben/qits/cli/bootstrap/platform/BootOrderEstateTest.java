@@ -80,7 +80,9 @@ class BootOrderEstateTest {
                 "egress", "toggles", "agents",
                 // The MCP service, by the repository that releases it (qits-3494): no longer
                 // read-only, so the train deploys it.
-                "platform-access-monorepo");
+                "platform-access-monorepo",
+                // As release, the application qits-release, not as release-service (qits-3493).
+                "release");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
                 .doesNotContain("oci-postgresql");

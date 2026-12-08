@@ -310,3 +310,9 @@
 	branch = main
 	ignore = all
 	update = merge
+[submodule "qits-release-service"]
+	path = components/qits-release/qits-release-service
+	url = ../qits-release-service.git
+	branch = main
+	ignore = all
+	update = merge
