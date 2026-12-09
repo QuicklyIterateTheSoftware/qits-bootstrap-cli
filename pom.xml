@@ -59,7 +59,7 @@
              bumps them, and a changed answer the bootstrap cannot read goes red here before it
              ships. Do not hand-edit them to chase a release. -->
         <qits.projects-golden-masters.version>2026.1208.165518</qits.projects-golden-masters.version>
-        <qits.events-golden-masters.version>2026.1201.102620</qits.events-golden-masters.version>
+        <qits.events-golden-masters.version>2026.1209.64517</qits.events-golden-masters.version>
         <qits.ci-golden-masters.version>2026.1207.230502</qits.ci-golden-masters.version>
         <qits.deployments-golden-masters.version>2026.1208.124713</qits.deployments-golden-masters.version>
         <qits.idp-golden-masters.version>2026.1208.153828</qits.idp-golden-masters.version>
