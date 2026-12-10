@@ -93,8 +93,8 @@ public final class BootstrapPlan {
             phases.add(seed.seedImage(PlatformModel.GITHOST));
             // Upstream postgres, built from one FROM line, so it costs seconds.
             phases.add(seed.seedImage("oci-postgresql"));
-            // The bus resolves against Maven Central alone.
-            phases.add(seed.seedImage("events"));
+            // The Go event bus (qits-3707): its platform modules come from the seed volume.
+            phases.add(seed.seedImage(PlatformModel.EVENTS));
             // Before the idp, the first container that refuses to boot without its database.
             phases.add(seed.seedPostgres());
             // THE RUNNER LIBRARY into the file repository (qits-1547): qits-runner-javalib is no

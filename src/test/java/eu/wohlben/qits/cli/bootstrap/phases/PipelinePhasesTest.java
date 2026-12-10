@@ -367,7 +367,7 @@ class PipelinePhasesTest {
                 List.of("qits-pd-prod-qits-ci-a1b2c3d4"), List.of(), ENV);
 
         assertThat(plan.managed()).containsExactly(alias("ci"));
-        assertThat(plan.deploy()).doesNotContain(alias("ci")).contains(alias("events"));
+        assertThat(plan.deploy()).doesNotContain(alias("ci")).contains(alias(PlatformModel.EVENTS));
     }
 
     /**
@@ -1277,12 +1277,12 @@ class PipelinePhasesTest {
     void anUnrecordedRepositoryIsMintedOnceAndRemembered(@TempDir Path temp) {
         Boot boot = boot(Map.of("QITS_ENV_NAME", "dev"), temp);
 
-        String minted = boot.storageId("events");
+        String minted = boot.storageId(PlatformModel.EVENTS);
 
-        assertThat(minted).matches("[0-9a-f-]{36}").isNotEqualTo("qits-events-service");
-        assertThat(boot.storageId("events")).isEqualTo(minted);
+        assertThat(minted).matches("[0-9a-f-]{36}").isNotEqualTo("qits-events-goservice");
+        assertThat(boot.storageId(PlatformModel.EVENTS)).isEqualTo(minted);
         assertThat(boot.state.repositoryIds)
-                .containsEntry("qits-events-service", minted);
+                .containsEntry("qits-events-goservice", minted);
         // And two repositories never share one, which a name-shaped id could not have got wrong.
         assertThat(boot.storageId("ci")).isNotEqualTo(minted);
     }
@@ -2039,7 +2039,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-certificates:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-projects:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-workspaces-goservice:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-events:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-events-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-dns:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-mirror:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-githost-goservice:" + RELEASE,

@@ -326,7 +326,7 @@ public class PipelinePhases {
             //
             // No auth-plane probe below for it: it enforces no machine gate, so there is no tenant
             // to warm.
-            boot.awaitHealth(ctx, PlatformModel.wireAlias("events", env) + " (the bus, on qits-net)",
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.EVENTS, env) + " (the bus, on qits-net)",
                     () -> boot.http.get(boot.config.eventsUrl() + "/q/health/ready", Map.of()));
             // THE CONTAINER ORCHESTRATOR, and it is waited for BEFORE the first pipeline of this
             // boot rather than trusted to arrive: qits-ci runs every step as a container it asks

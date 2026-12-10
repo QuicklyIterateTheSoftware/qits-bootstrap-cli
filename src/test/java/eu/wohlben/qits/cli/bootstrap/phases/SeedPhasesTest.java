@@ -1256,6 +1256,7 @@ class SeedPhasesTest {
                         .filter(name -> !name.equals(PlatformModel.GITHOST))
                         .filter(name -> !name.equals(PlatformModel.WORKSPACES))
                         .filter(name -> !name.equals(PlatformModel.ARTIFACTS))
+                        .filter(name -> !name.equals(PlatformModel.EVENTS))
                         .filter(name -> !name.equals("gateway"))
                         .filter(name -> !name.equals("dns")).toList());
     }
@@ -1945,7 +1946,7 @@ class SeedPhasesTest {
      */
     @Test
     void aBootstrapFromNothingPlacesPrivateApplicationsOnThePrivateServer() {
-        for (String app : List.of("deployments", "idp", "ci", "events", PlatformModel.ARTIFACTS, "mirror",
+        for (String app : List.of("deployments", "idp", "ci", PlatformModel.EVENTS, PlatformModel.ARTIFACTS, "mirror",
                 PlatformModel.GITHOST, "projects", "containers", "system",
                 PlatformModel.WORKSPACES)) {
             assertThat(SeedPhases.pgPlacement(app, false, false)).as(app)

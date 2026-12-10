@@ -123,9 +123,10 @@ class PlatformModelTest {
 
         // The deployer and the bus say no plane at all on the application side and never will —
         // The application name is the authority, and the repository name now agrees with it.
-        assertThat(PlatformModel.repo("events")).isEqualTo("qits-events-service");
-        assertThat(PlatformModel.application("events")).isEqualTo("qits-events");
-        assertThat(PlatformModel.wireAlias("events", "dev")).isEqualTo("dev-qits-events");
+        assertThat(PlatformModel.repo(PlatformModel.EVENTS)).isEqualTo("qits-events-goservice");
+        assertThat(PlatformModel.application(PlatformModel.EVENTS)).isEqualTo("qits-events-goservice");
+        assertThat(PlatformModel.wireAlias(PlatformModel.EVENTS, "dev"))
+                .isEqualTo("dev-qits-events-goservice");
         assertThat(PlatformModel.repo("deployments"))
                 .isEqualTo("qits-deployments-service");
         assertThat(PlatformModel.application("deployments")).isEqualTo("qits-deployments");
@@ -193,7 +194,7 @@ class PlatformModelTest {
         // that reintroducing an alias for either fails here.
         assertThat(PlatformModel.seedNetworks("idp", "dev", "    "))
                 .isEqualTo("networks: [qits-net, qits-private]");
-        assertThat(PlatformModel.seedNetworks("events", "dev", "    "))
+        assertThat(PlatformModel.seedNetworks(PlatformModel.EVENTS, "dev", "    "))
                 .isEqualTo("networks: [qits-net, qits-private]");
     }
 
@@ -324,7 +325,8 @@ class PlatformModelTest {
         expected.put("workspaces-goservice", "qits-workspaces-goservice");
         // The platform tier's, plane as a modifier before the role.
         expected.put("deployments", "qits-deployments-service");
-        expected.put("events", "qits-events-service");
+        // The Go service since qits-3707; the Java one is retired and no part of the model.
+        expected.put("events-goservice", "qits-events-goservice");
         expected.put("edge", "qits-edge-service");
         expected.put("idp", "qits-idp-service");
         expected.put("maintenance", "qits-maintenance-service");
@@ -498,7 +500,7 @@ class PlatformModelTest {
     void everyDeployableIsAnOrdinaryServiceOfTheOneEnvironment() {
         assertThat(ESTATE.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects",
-                "workspaces-goservice", "events", "mirror", "artifacts", "artifacts-goservice",
+                "workspaces-goservice", "events-goservice", "mirror", "artifacts", "artifacts-goservice",
                 "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "deployments", "certificates", "network-access",
@@ -532,6 +534,7 @@ class PlatformModelTest {
     void aContractNamedAfterAHostIsPublishedByTheServiceThatServesIt() {
         assertThat(PlatformModel.contractProvider("workspaces")).isEqualTo(PlatformModel.WORKSPACES);
         assertThat(PlatformModel.contractProvider("registry")).isEqualTo(PlatformModel.ARTIFACTS);
+        assertThat(PlatformModel.contractProvider("events")).isEqualTo(PlatformModel.EVENTS);
         assertThat(PlatformModel.contractProvider("ci")).isEqualTo("ci");
     }
 
@@ -573,7 +576,7 @@ class PlatformModelTest {
         // train deploys it.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
                 "mirror", "artifacts-goservice", "githost-goservice", "projects", "ci",
-                "containers", "deployments", "idp", "certificates", "events", "system",
+                "containers", "deployments", "idp", "certificates", "events-goservice", "system",
                 "workspaces-goservice", "network-access", "gateway", "dns", "oci-postgresql");
         assertThat(PlatformModel.SEED_DEPLOY_ONLY)
                 .containsExactlyInAnyOrder("network-access", "gateway", "dns");
@@ -601,7 +604,7 @@ class PlatformModelTest {
     @Test
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
-                "idp", "certificates", "projects", "workspaces-goservice", "events", "dns", "mirror",
+                "idp", "certificates", "projects", "workspaces-goservice", "events-goservice", "dns", "mirror",
                 "githost-goservice", "containers", "ci", "system", "network-access",
                 "gateway", "artifacts-goservice");
         // The registry's seed deploy waits for host-join (qits-3273), and it is the last.
@@ -1099,21 +1102,22 @@ class PlatformModelTest {
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
                         "prod-qits-deployments", "prod-qits-certificates", "prod-qits-system",
                         "prod-qits-workspaces-goservice", "prod-qits-githost-goservice",
-                        "prod-qits-artifacts-goservice");
+                        "prod-qits-artifacts-goservice", "prod-qits-events-goservice");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
                         "preprod-qits-certificates", "preprod-qits-system",
                         "preprod-qits-workspaces-goservice", "preprod-qits-githost-goservice",
-                        "preprod-qits-artifacts-goservice");
+                        "preprod-qits-artifacts-goservice", "preprod-qits-events-goservice");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
         // placeholder cannot be spelled with an environment name the template does not know yet.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
                         "qits-certificates", "qits-system", "qits-workspaces-goservice",
-                        "qits-githost-goservice", "qits-artifacts-goservice");
+                        "qits-githost-goservice", "qits-artifacts-goservice",
+                        "qits-events-goservice");
         // The mirror holds no client at all: it has no auth surface. The git host does since the
         // Go service (qits-3155), which mints the bearer for its events from it.
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).doesNotContain("mirror");
@@ -1136,7 +1140,7 @@ class PlatformModelTest {
         // An environment service carries the tier; a platform one has no tier to carry.
         assertThat(tokens).containsEntry("ALIAS_CI", "prod-qits-ci")
                 .containsEntry("ALIAS_DEPLOYMENTS", "prod-qits-deployments")
-                .containsEntry("ALIAS_EVENTS", "prod-qits-events")
+                .containsEntry("ALIAS_EVENTS_GOSERVICE", "prod-qits-events-goservice")
                 .containsEntry("ALIAS_IDP", "prod-qits-idp");
         // And not one key of the retired per-client family, which no generated file reads.
         assertThat(tokens.keySet()).noneMatch(key -> key.startsWith("CLIENT_KEY_"));
@@ -1149,7 +1153,7 @@ class PlatformModelTest {
                 .containsEntry("ALIAS_CI", "preprod-qits-ci")
                 // Every alias follows the environment now. The bus was the example of one that did
                 // NOT — it was the bare qits-events on any tier, because it was on the plane.
-                .containsEntry("ALIAS_EVENTS", "preprod-qits-events");
+                .containsEntry("ALIAS_EVENTS_GOSERVICE", "preprod-qits-events-goservice");
     }
 
     /**
@@ -1246,7 +1250,7 @@ class PlatformModelTest {
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
                 + "access-mcp-service,agents,artifacts,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,"
-                + "events,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
+                + "events,events-goservice,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,registry-java,release,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");
     }

@@ -70,7 +70,7 @@ class BootOrderEstateTest {
     @Test
     void theDeploysAreTheRepositoriesThatDeclareADeployment() {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
-                "observability", "idp", "stt", "projects", "workspaces-goservice", "events", "mirror",
+                "observability", "idp", "stt", "projects", "workspaces-goservice", "events-goservice", "mirror",
                 "artifacts", "artifacts-goservice", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
                 "system", "deployments", "certificates", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
@@ -150,7 +150,7 @@ class BootOrderEstateTest {
             pair("maintenance", "deployments"), pair("system", "deployments"),
             // idp second: every later application's tokens are minted by it (the RUNTIME edges)
             pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces-goservice"),
-            pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts-goservice"),
+            pair("idp", "events-goservice"), pair("idp", "mirror"), pair("idp", "artifacts-goservice"),
             pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
             pair("idp", "system"), pair("idp", "deployments"),

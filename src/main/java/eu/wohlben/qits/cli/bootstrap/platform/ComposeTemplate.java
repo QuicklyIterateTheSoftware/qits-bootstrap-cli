@@ -345,7 +345,7 @@ public final class ComposeTemplate {
                   QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_CERTIFICATES}
                   QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_CERTIFICATES}"
                   QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080${TIER_ENV_CERTIFICATES}
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080${TIER_ENV_CERTIFICATES}
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${CERTIFICATES_ACME}
                 ${SEED_NETWORKS_CERTIFICATES}
                 deploy:
@@ -510,7 +510,7 @@ public final class ComposeTemplate {
                   # moves both sides at once. The deployer SUBSCRIBES durably here — a BuildSuccessful it
                   # never receives is a deployment that never happens — so a wrong value costs more than
                   # a lost publish.
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080${TIER_ENV_DEPLOYMENTS}
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080${TIER_ENV_DEPLOYMENTS}
                   # WHERE IT READS A DEPLOYMENT SPEC. It was a plain property in the extras file this
                   # service read at boot from its config volume; what the deployer configures ITSELF
                   # with is env. The spec read is how a green build becomes a deployment, so a
@@ -624,7 +624,7 @@ public final class ComposeTemplate {
                   # hands its deployments the same value (DeploymentSettings).
                   QITS_ARTIFACTS_JAVA_ORIGIN: "off"
                   # The bus, by its alias: its public name is not served yet.
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_ARTIFACTS_GOSERVICE}${REGISTRY_TLS}
                 # THE SAME VOLUME THE DEPLOYED CONTAINER GETS: <application>-data from its
                 # `volumes: private:data:/data`. Every artifact this boot publishes is a file on
@@ -735,7 +735,7 @@ public final class ComposeTemplate {
                   # the eventstream outbox to the bus, where qits-ci's durable listener turns a commit
                   # into a run and qits-projects' turns it into a backup. Stated rather than derived
                   # from the domain, because the bus's public name is not served yet.
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   # WHAT TURNS /git/:projectId/:repoName INTO A REPOSITORY, AND NO VARIABLE SPELLS IT.
                   # The git host keeps (projectId, repoName) -> repository in its own database;
                   # qits-projects states it there with PUT /git/{repoId}/names after every name change
@@ -863,7 +863,7 @@ public final class ComposeTemplate {
                   QITS_REPOSITORIES_GIT_PUSH_TOKEN: "${PUSH_TOKEN}"
                   QITS_PROJECTS_OWN_HOST: ${ENV_NAME}-qits-projects
                   QITS_CONTAINERS_URL: http://${ENV_NAME}-qits-containers:8080
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   # Inbound: the bootstrap's own calls carry a bearer addressed to this service.
                   # Outbound: ONE CREDENTIAL AND NO NAMED CLIENTS. Every git-host call this service
                   # makes refuses to open a socket without a bearer, and what it mints them from is
@@ -957,7 +957,7 @@ public final class ComposeTemplate {
                   # so it reaches the private edge (qits-2811) — see the QITS_DOMAIN note below.
                   # NO QITS_PLATFORM_DEPLOYMENTS_INTAKE_URL. ci's direct POST to the deployer was retired
                   # on 2026-08-10: a green build is announced on the BUS now, ci -> outbox ->
-                  # ${ALIAS_EVENTS} -> the deployer's durable subscriber. qits-ci reads no such key
+                  # ${ALIAS_EVENTS_GOSERVICE} -> the deployer's durable subscriber. qits-ci reads no such key
                   # any more, and a value nothing reads is a lie waiting to age. The deployer's HTTP intake
                   # stays as the manual door — this bootstrap's own build-event replay uses it.
                   # NO registry-host key any more: a publish step's registry is the PUBLIC name
@@ -983,7 +983,7 @@ public final class ComposeTemplate {
                   # ConnectException, and gave up after its five attempts. The bus is a platform
                   # service since 2026-08-17 and the name resolves; the line stays, valued from the
                   # wire alias, like every other address in this block.
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   # The binary every step container downloads and execs — uploaded by this bootstrap, digest
                   # pinned. Blank would mean every run fails as never-registered.
                   #
@@ -1081,7 +1081,7 @@ public final class ComposeTemplate {
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_CONTAINERS_EVENTSTREAM_PASSWORD}"
                   # The bus the outbox drains to, at its wire alias — bare since the bus moved to the
                   # platform plane, and stated rather than inherited from the jar's own default.
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   # Machine auth, INBOUND ONLY, and EVERY route of this service is behind it —
                   # reads included, which is what makes it stricter than the rest of the platform: a
                   # row says which containers another module has running, and the owner in the path is
@@ -1145,7 +1145,7 @@ public final class ComposeTemplate {
                   QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_SYSTEM}:5432/qits_system_eventstream
                   QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_system_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_SYSTEM_EVENTSTREAM_PASSWORD}"
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   QITS_AUTH_MACHINE_REQUIRED: "${MACHINE_REQUIRED}"
                   QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
                   # ITS OWN IDP CLIENT, as the resource triple. The targets module commissions every
@@ -1205,7 +1205,7 @@ public final class ComposeTemplate {
                   QITS_PROJECTS_URL: http://${DIAL_PROJECTS}:8080
                   QITS_GITHOST_URL: http://${DIAL_GITHOST_GOSERVICE}:8080
                   QITS_CI_URL: http://${DIAL_CI}:8080
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080
                   # QITS_WORKSPACES_DAEMON_HOST keeps its default, `workspaces`: it is the host a
                   # workspace daemon dials home to under qits.<domain>, never a wire alias. The image
                   # sets QITS_WORKSPACES_DATA_DIR to /data/workspaces, on the volume below.
@@ -1235,35 +1235,29 @@ public final class ComposeTemplate {
               # deployer on a per-tier bus could announce DeploymentActive to one tier only. The name below
               # is what the blocks above dial as QITS_EVENTS_URL and what the deployer searches for when
               # it adopts this container's successor at cutover.
-              ${ALIAS_EVENTS}:
-                image: qits/events:latest
+              ${ALIAS_EVENTS_GOSERVICE}:
+                image: qits/events-goservice:latest
                 environment:
                   # SPELLED HERE, AND ONLY HERE, exactly as ci's and the idp's are:
                   # the seed stack starts this container before any deployer exists, so the bootstrap created
                   # the role and the database over JDBC and hands the credential over itself. Every
                   # deployment after this one is handed the same three by qits-platform-deployments, from
-                  # `resources: postgresql:db` in this repository's deployments.yml — which is why the
-                  # deployer's settings carry no datasource env either.
+                  # `resources: postgresql:db, idp:client` in this repository's deployments.yml.
                   #
-                  # The database name is the deployer's own default derivation, not a choice made here:
-                  # the application name with `qits-` dropped, dashes underscored, under `qits_`. So the
-                  # row the deployer registers on the first pipeline deployment is the row this creates.
-                  #
-                  # It REFUSES TO BOOT without them — the events jar's datasource is an expression over
-                  # these three with no fallback URL — and for the bus that is the failure worth having:
-                  # a bus that came up storing nothing would swallow every announcement silently.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_EVENTS}:5432/qits_events
-                  QITS_RESOURCE_DB_USERNAME: qits_events
+                  # The Go service (qits-3707) refuses to start without its database URL, its idp
+                  # client triple and QITS_DOMAIN. Nothing of the retired Java qits_events database
+                  # is reused.
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_EVENTS_GOSERVICE}:5432/qits_events_goservice
+                  QITS_RESOURCE_DB_USERNAME: qits_events_goservice
                   QITS_RESOURCE_DB_PASSWORD: "${PG_EVENTS_PASSWORD}"
-                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}
-                # No volume: the store is the postgres above, /data held the H2 and nothing else, and the
-                # image has no mount point left for it.
-                #
-                # No machine auth: this service enforces none, so the deployed one is told none
-                # either. Publishing to the bus is an ordinary PUT from qits-net.
+                  QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_EVENTS_GOSERVICE}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_EVENTS_GOSERVICE}"
+                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_EVENTS_GOSERVICE}
+                # No volume: the store is the postgres above.
                 #
                 # Private, so on qits-private as well — see qits-idp's block above.
-                ${SEED_NETWORKS_EVENTS}
+                ${SEED_NETWORKS_EVENTS_GOSERVICE}
                 deploy:
                   replicas: 1
                   restart_policy:

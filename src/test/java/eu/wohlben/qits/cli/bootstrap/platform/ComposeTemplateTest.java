@@ -268,6 +268,8 @@ class ComposeTemplateTest {
         byService.put(ENV + "-qits-githost-goservice", ENV + "-qits-githost-goservice");
         // The Go registry joined with qits-3560: it refuses to start without it.
         byService.put(ENV + "-qits-artifacts-goservice", ENV + "-qits-artifacts-goservice");
+        // The Go event bus joined with qits-3707: it refuses to start without it.
+        byService.put(ENV + "-qits-events-goservice", ENV + "-qits-events-goservice");
         byService.forEach((service, client) -> assertThat(serviceBlock(compose, service))
                 .as("the idp client of %s", service)
                 .contains("QITS_RESOURCE_IDP_URL: " + issuer)
@@ -333,7 +335,7 @@ class ComposeTemplateTest {
     void everyPlatformServiceIsDialledAtItsQualifiedAddress() {
         String compose = ComposeTemplate.compose(tokens());
 
-        assertThat(compose).contains("QITS_EVENTS_URL: http://" + ENV + "-qits-events:8080");
+        assertThat(compose).contains("QITS_EVENTS_URL: http://" + ENV + "-qits-events-goservice:8080");
         // The edge derives its own upstream host patterns in code now; this program states none of
         // them any more, in either generated file.
         assertThat(compose).doesNotContain("QITS_EDGE_APPS_");
@@ -620,14 +622,15 @@ class ComposeTemplateTest {
 
         // The seed service key IS the qualified address, and it is also the client id.
         assertThat(compose).contains("\n  " + ENV + "-qits-deployments:\n")
-                .contains("\n  " + ENV + "-qits-events:\n");
+                .contains("\n  " + ENV + "-qits-events-goservice:\n");
         assertThat(compose).doesNotContain("\n  qits-deployments:\n")
-                .doesNotContain("\n  qits-events:\n");
+                .doesNotContain("\n  qits-events:\n")
+                .doesNotContain("\n  " + ENV + "-qits-events:\n");
         // So neither declares an alias beside it. The long networks: form existed to make the
         // qualified name resolve during the seed window, before any deployer could grant it.
         assertThat(serviceBlock(compose, ENV + "-qits-deployments"))
                 .contains("networks: [qits-net, qits-private]");
-        assertThat(serviceBlock(compose, ENV + "-qits-events"))
+        assertThat(serviceBlock(compose, ENV + "-qits-events-goservice"))
                 .contains("networks: [qits-net, qits-private]");
         // And its idp client id is the same alias, on the seed stack where the credential is
         // spelled at all. The deployer's settings spell no identity for anybody.
@@ -689,7 +692,7 @@ class ComposeTemplateTest {
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"1111222233334444\"");
         // The bus, at its wire alias — bare since the bus moved plane, and stated anyway because
         // this service SUBSCRIBES: a BuildSuccessful never received deploys nothing.
-        assertThat(block).contains("QITS_EVENTS_URL: http://prod-qits-events:8080");
+        assertThat(block).contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080");
         // AND ITS TIER, which this block deliberately withheld while the deployer was on the
         // platform plane: its resource rows were keyed by the absence of it. See
         // theDeployerIsToldWhichTierItBelongsTo for why the absence stopped being a guard.
@@ -783,7 +786,7 @@ class ComposeTemplateTest {
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"efacefacefacefac\"")
                 // Nothing to copy from on a fresh platform.
                 .contains("QITS_ARTIFACTS_JAVA_ORIGIN: \"off\"")
-                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
+                .contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080")
                 .contains("QITS_ENVIRONMENT: prod")
                 .doesNotContain("QUARKUS_DATASOURCE_ARTIFACTS_JDBC_URL")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
@@ -817,7 +820,7 @@ class ComposeTemplateTest {
                 .contains("QITS_GITHOST_DATA_DIR: /data")
                 .contains("- qits-githost-goservice-data:/data")
                 // A push is a durable event now, not an HTTP call to two consumers.
-                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
+                .contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080")
                 .doesNotContain("QITS_CI_INTAKE_URL")
                 // The git host keeps the name table itself now; no variable spells a resolver.
                 .doesNotContain("QITS_PROJECTS_")
@@ -1120,7 +1123,7 @@ class ComposeTemplateTest {
         assertThat(compose).doesNotContain("QITS_PLATFORM_DEPLOYMENTS_INTAKE_URL:");
 
         assertThat(serviceBlock(compose, ENV + "-qits-ci"))
-                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080");
+                .contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080");
     }
 
     /**
@@ -1132,17 +1135,18 @@ class ComposeTemplateTest {
     @Test
     void theBusIsInTheSeedAndIsHandedItsDatabase() {
         String compose = ComposeTemplate.compose(tokens());
-        String block = serviceBlock(compose, ENV + "-qits-events");
+        String block = serviceBlock(compose, ENV + "-qits-events-goservice");
 
-        assertThat(compose).contains("image: qits/events:latest");
+        assertThat(compose).contains("image: qits/events-goservice:latest")
+                .doesNotContain("image: qits/events:latest");
         // The deployer's own default derivation of the database name, so the row it registers on the
         // first pipeline deployment is the row the bootstrap created.
         assertThat(block).contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_events")
-                .contains("QITS_RESOURCE_DB_USERNAME: qits_events")
-                .contains("QITS_RESOURCE_DB_PASSWORD: \"bbbbccccddddeeee\"");
-        // No volume and no machine auth: the store is the postgres beside it, and this service
-        // enforces no gate.
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_events_goservice")
+                .contains("QITS_RESOURCE_DB_USERNAME: qits_events_goservice")
+                .contains("QITS_RESOURCE_DB_PASSWORD: \"bbbbccccddddeeee\"")
+                .contains("QITS_RESOURCE_IDP_CLIENT_ID: prod-qits-events-goservice")
+                .contains("QITS_ENVIRONMENT: prod");
         assertThat(block).doesNotContain("volumes:")
                 .doesNotContain("QITS_AUTH_MACHINE_")
                 .doesNotContain("QUARKUS_OIDC_");
@@ -1173,7 +1177,7 @@ class ComposeTemplateTest {
                         + "prod-qits-oci-postgresql-private:5432/qits_containers_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_containers_eventstream")
                 .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"0f0f0f0f0f0f0f0f\"");
-        assertThat(block).contains("QITS_EVENTS_URL: http://prod-qits-events:8080");
+        assertThat(block).contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080");
         // Every route of this service is guarded, and the gate is what the seed states: the
         // audience is qits-platform, the one name every minted token carries, which no file has
         // to say. No oidc-client either — it validates and mints nothing — but it HOLDS a
@@ -1705,7 +1709,7 @@ class ComposeTemplateTest {
                 .contains("QITS_PROJECTS_URL: http://prod-qits-projects:8080")
                 .contains("QITS_GITHOST_URL: http://prod-qits-githost-goservice:8080")
                 .contains("QITS_CI_URL: http://prod-qits-ci:8080")
-                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
+                .contains("QITS_EVENTS_URL: http://prod-qits-events-goservice:8080")
                 .contains("QITS_ENVIRONMENT: prod")
                 .contains("- qits-workspaces-goservice-data:/data")
                 .contains("networks: [qits-net, qits-private]")

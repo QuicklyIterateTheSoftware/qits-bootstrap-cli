@@ -591,7 +591,7 @@ public interface BootstrapConfig {
      * Derived for the same reason the deployer's url is: the bus moved plane on the same day.
      */
     default String eventsUrl() {
-        return "http://" + PlatformModel.wireAlias("events", envName()) + ":8080/events";
+        return "http://" + PlatformModel.wireAlias(PlatformModel.EVENTS, envName()) + ":8080/events";
     }
 
     /**

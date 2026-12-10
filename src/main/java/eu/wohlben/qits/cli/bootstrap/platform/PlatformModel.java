@@ -67,6 +67,15 @@ public final class PlatformModel {
     public static final String ARTIFACTS = "artifacts-goservice";
 
     /**
+     * <b>The event bus's model name: {@code events-goservice}</b> (qits-3707). It is
+     * qits-events-goservice, the Go service that replaced the retired Java qits-events-service; it
+     * deploys as the application its repository derives ({@code qits-events-goservice}, wire alias
+     * {@code <env>-qits-events-goservice}) and serves the host {@code events}. Named the way
+     * {@link #GITHOST} and {@link #WORKSPACES} are.
+     */
+    public static final String EVENTS = "events-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -183,7 +192,7 @@ public final class PlatformModel {
      */
     public static final List<String> CORE = List.of(
             "mirror", ARTIFACTS, GITHOST, "projects", "ci",
-            "containers", "deployments", "idp", "certificates", "events", "system",
+            "containers", "deployments", "idp", "certificates", EVENTS, "system",
             WORKSPACES, "network-access", "gateway", "dns", "oci-postgresql");
 
     /**
@@ -315,7 +324,7 @@ public final class PlatformModel {
      * before it resolve sooner.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
-            "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror",
+            "idp", "certificates", "projects", WORKSPACES, EVENTS, "dns", "mirror",
             GITHOST, "containers", "ci", "system", "network-access", "gateway", ARTIFACTS);
 
     /**
@@ -471,7 +480,7 @@ public final class PlatformModel {
      * Maven file repository, and no pom of theirs is read.
      */
     public static final java.util.Set<String> GO_SEED_IMAGES =
-            java.util.Set.of(GITHOST, WORKSPACES, ARTIFACTS, "gateway", "dns");
+            java.util.Set.of(GITHOST, WORKSPACES, ARTIFACTS, EVENTS, "gateway", "dns");
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -633,7 +642,9 @@ public final class PlatformModel {
             Map.entry("orchestrator", "qits-orchestrator-service"),
             Map.entry("system", "qits-system-service"),
             Map.entry("deployments", "qits-deployments-service"),
-            Map.entry("events", "qits-events-service"),
+            // THE EVENT BUS IS THE GO SERVICE (qits-3707): qits-events-goservice, model EVENTS by
+            // the plain derivation. The Java qits-events-service is retired and no part of the
+            // boot's model any more.
 
             // The frontends. Both old spellings collapse into one: a client's repository takes its
             // SERVICE's component and plane, whether the model spelled it spa-<x> or
@@ -805,7 +816,7 @@ public final class PlatformModel {
      * edge latch may move onto a public name ({@link #publicLabel}).
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
-            "idp", "certificates", "projects", WORKSPACES, "events", "mirror", ARTIFACTS,
+            "idp", "certificates", "projects", WORKSPACES, EVENTS, "mirror", ARTIFACTS,
             GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway",
             "dns");
 
@@ -1001,6 +1012,7 @@ public final class PlatformModel {
      */
     static final Map<String, String> DECLARED_HOSTS =
             Map.of(GITHOST, "githost", WORKSPACES, "workspaces", ARTIFACTS, "registry",
+                    EVENTS, "events",
                     // The Java registry, which the train still deploys, at its own host (qits-3560).
                     "artifacts", "registry-java",
                     // The MCP service (qits-3494), served at mcp.<env>.<domain>.
@@ -1200,7 +1212,7 @@ public final class PlatformModel {
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
             List.of("projects", "ci", "containers", "deployments", "certificates", "system",
-                    WORKSPACES, GITHOST, ARTIFACTS);
+                    WORKSPACES, GITHOST, ARTIFACTS, EVENTS);
 
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is

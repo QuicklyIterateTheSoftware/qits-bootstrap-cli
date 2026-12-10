@@ -457,7 +457,7 @@ class BootstrapPlanTest {
             List<String> seedDeploys = ids.stream().filter(id -> id.startsWith("seed-deploy-"))
                     .toList();
             assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
-                    "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events",
+                    "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events-goservice",
                     "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-githost-goservice",
                     "seed-deploy-containers", "seed-deploy-ci", "seed-deploy-system",
                     "seed-deploy-network-access", "seed-deploy-gateway", "seed-deploy-artifacts-goservice");
@@ -497,7 +497,7 @@ class BootstrapPlanTest {
         // after it — in the order the libraries' consumers force, not one a store would.
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-mirror",
                 "seed-image-artifacts-goservice", "seed-image-githost-goservice", "seed-image-oci-postgresql",
-                "seed-image-events", "seed-postgres", "seed-qits-runner",
+                "seed-image-events-goservice", "seed-postgres", "seed-qits-runner",
                 "seed-qits-platform-access-cli-binary", "seed-qits-ci-daemon-protocol",
                 "seed-image-ci", "seed-image-deployments", "seed-image-idp",
                 "seed-image-containers", "seed-qits-projects-daemon-protocol",
@@ -586,7 +586,7 @@ class BootstrapPlanTest {
         // train deploy only: no service the boot brings up claims a path on it.
         assertThat(ids).containsSubsequence("seed-deploy-gateway", "host-join", "deploy-idp",
                 "deploy-gateway");
-        assertThat(ids).containsSubsequence("seed-image-dns", "seed-deploy-events",
+        assertThat(ids).containsSubsequence("seed-image-dns", "seed-deploy-events-goservice",
                 "seed-deploy-dns", "deploy-idp", "deploy-dns");
         assertThat(ids).contains("deploy-public")
                 .doesNotContain("seed-deploy-public", "seed-image-public");

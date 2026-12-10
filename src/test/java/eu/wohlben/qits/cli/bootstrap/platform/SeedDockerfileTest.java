@@ -271,6 +271,34 @@ class SeedDockerfileTest {
     }
 
     /**
+     * <b>The Go event bus's real Dockerfile and go.mod</b> (qits-3707): every platform module it
+     * pins points at the volume, in the download and in the build, and nothing a build runs names
+     * a platform host.
+     */
+    @Test
+    void theGoEventsServiceResolvesThePlatformsModulesFromTheVolume() throws IOException {
+        List<GoSeed.Module> modules = GoSeed.modules(java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/test/resources/estate/qits-events-goservice/files/"
+                        + "go.mod.fixture")));
+        String seed = SeedDockerfile.localGo(SeedDockerfile.rewrite(
+                        fixture("qits-events-goservice.Dockerfile")),
+                "qits-events-goservice/docker/Dockerfile", modules);
+
+        assertThat(modules).extracting(GoSeed.Module::repository).containsExactlyInAnyOrder(
+                "qits-certificates-golden-masters", "qits-idp-golden-masters",
+                "qits-integrations-golib");
+        assertThat(buildLines(seed)).noneMatch(line -> line.contains("registry.qits.")
+                || line.contains("mirror.qits."));
+        assertThat(count(seed, "--mount=type=bind,from=qits-m2,target=/qits-m2")).isEqualTo(2);
+        for (GoSeed.Module module : modules) {
+            assertThat(count(seed, "-replace=" + module.path() + "=" + module.seen("/qits-m2")))
+                    .as(module.path()).isEqualTo(2);
+        }
+        assertThat(seed).contains("GOPROXY=https://proxy.golang.org,off go mod download")
+                .contains("GOPROXY=off go build").doesNotContain("qits-netrc");
+    }
+
+    /**
      * <b>qits-gateway's Dockerfile (qits-3284): a Go build that pins no platform module.</b> Its
      * download RUN asks proxy.golang.org alone, with no edit and no volume, and nothing a build
      * executes names a platform host.

@@ -2122,6 +2122,9 @@ public class SeedPhases {
             }
             // A party or provider the boot does not clone has no tag to pack from: warned below.
             String candidate = pacts ? PlatformModel.sourceNameOf(parties[0]) : app;
+            if (!pacts && candidate != null && !boot.estate().sourceRepos().contains(candidate)) {
+                candidate = PlatformModel.contractProvider(candidate);
+            }
             String source = candidate != null && boot.estate().sourceRepos().contains(candidate)
                     ? candidate : null;
             if (source == null) {
@@ -3422,6 +3425,12 @@ public class SeedPhases {
     public static final String ARTIFACTS_VOLUME = "qits-artifacts-goservice-data";
 
     /**
+     * <b>The Go event bus's database</b> (qits-3707): the deployer's derivation from its
+     * application, qits-events-goservice. Nothing of the retired Java service's database is reused.
+     */
+    static final String EVENTS_DATABASE = "qits_events_goservice";
+
+    /**
      * Every database {@link #seedPostgres} creates, in the order it creates them.
      * <p>
      * <b>It is here so a test can hold it against the generated seed stack.</b> A seed container is
@@ -3433,7 +3442,7 @@ public class SeedPhases {
     public static final List<String> SEED_DATABASES = List.of(
             "qits_deployments", "qits_deployments_eventstream",
             "qits_ci", "qits_ci_eventstream",
-            "qits_platform_idp", "qits_idp_eventstream", "qits_events",
+            "qits_platform_idp", "qits_idp_eventstream", EVENTS_DATABASE,
             // The Go registry's two (qits-3560), as its deployments.yml names them.
             ARTIFACTS_DATABASE, ARTIFACTS_EVENTSTREAM_DATABASE, "qits_platform_mirror",
             // The Go git host's two, as its deployments.yml names them today; the seed reads the
@@ -3674,7 +3683,7 @@ public class SeedPhases {
             platformIdp = registry.getOrDefault("qits_platform_idp", platformIdp);
             platformIdpEventstream =
                     registry.getOrDefault("qits_idp_eventstream", platformIdpEventstream);
-            events = registry.getOrDefault("qits_events", events);
+            events = registry.getOrDefault(EVENTS_DATABASE, events);
             artifacts = registry.getOrDefault(ARTIFACTS_DATABASE, artifacts);
             artifactsEventstream = registry.getOrDefault(ARTIFACTS_EVENTSTREAM_DATABASE,
                     artifactsEventstream);
@@ -3796,7 +3805,7 @@ public class SeedPhases {
                 // value. Every redeploy after that finds a row and touches nothing. This is
                 // exactly what ci and the idp already go through; the CLI only
                 // opens the door and never alters the role again.
-                provision(ctx, on.apply("events"), "qits_events", events, false);
+                provision(ctx, on.apply(PlatformModel.EVENTS), EVENTS_DATABASE, events, false);
                 // THE BYTE PLANE'S THREE SERVICES, FOUR DATABASES, on the same terms as everything
                 // above: every one of these containers boots before any deployer exists, and each
                 // dies at Flyway's first connect without its database.
@@ -3937,7 +3946,7 @@ public class SeedPhases {
         byApp.put("deployments", List.of("qits_deployments", "qits_deployments_eventstream"));
         byApp.put("ci", List.of("qits_ci", "qits_ci_eventstream"));
         byApp.put("idp", List.of("qits_platform_idp", "qits_idp_eventstream"));
-        byApp.put("events", List.of("qits_events"));
+        byApp.put(PlatformModel.EVENTS, List.of(EVENTS_DATABASE));
         byApp.put(PlatformModel.ARTIFACTS,
                 List.of(ARTIFACTS_DATABASE, ARTIFACTS_EVENTSTREAM_DATABASE));
         byApp.put("mirror", List.of("qits_platform_mirror"));
