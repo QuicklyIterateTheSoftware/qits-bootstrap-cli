@@ -106,7 +106,7 @@ class BootstrapPlanTest {
         // deploy and the two proofs follow the join (qits-3273).
         assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
                 "seed-deploy-network-access", "target-localhost", "host-join",
-                "seed-deploy-artifacts", "registry-tunnel", "edge-ready", "target-runner",
+                "seed-deploy-artifacts", "registry-tunnel", "names-ready", "target-runner",
                 "target-connected");
         // qits-gateway is built after qits-network-access and seed-deployed right after it, so
         // host-join finds the tunnel's holder up whichever of the two holds it (qits-3284).
@@ -292,11 +292,11 @@ class BootstrapPlanTest {
             assertThat(ids).containsSubsequence("seed-tls", "registry-tls-handoff", "seed-stack",
                     "seed-health", "docker-anchor", "registry-ready", "images-publish",
                     "seed-images-publish", "seed-deploy-idp", "seed-deploy-artifacts",
-                    "registry-tunnel", "edge-ready");
+                    "registry-tunnel", "names-ready");
             assertThat(ids.get(ids.indexOf("seed-stack") - 1)).isEqualTo("registry-tls-handoff");
-            // The registry's proof is edge-ready's, narrowed: it comes before every push, and the
+            // The registry's proof is names-ready's, narrowed: it comes before every push, and the
             // full gate stays where the target needs it.
-            assertThat(proven).isLessThan(ids.indexOf("edge-ready"));
+            assertThat(proven).isLessThan(ids.indexOf("names-ready"));
         }
     }
 
@@ -317,7 +317,7 @@ class BootstrapPlanTest {
             assertThat(ids.subList(ids.indexOf("dns-records"), ids.indexOf("dns-records") + 3))
                     .containsExactly("dns-records", "docker-anchor", "registry-ready");
             assertThat(ids).containsSubsequence("seed-stack", "seed-health", "dns-records",
-                    "registry-ready", "images-publish", "edge-ready");
+                    "registry-ready", "images-publish", "names-ready");
         }
     }
 
@@ -375,7 +375,7 @@ class BootstrapPlanTest {
             assertThat(ids).containsSubsequence("seed-health", "images-publish",
                     "publish-credential-release", "qits-project", "git-repos",
                     "seed-deploy-system", "target-localhost", "host-join", "seed-deploy-artifacts",
-                    "registry-tunnel", "edge-ready", "target-runner", "target-connected",
+                    "registry-tunnel", "names-ready", "target-runner", "target-connected",
                     "plan-train");
             // The host joins the private network between the declaration and the runner's start
             // (qits-2830); the registry's seed deploy frees 443 and the platform's names are
@@ -383,7 +383,7 @@ class BootstrapPlanTest {
             int target = ids.indexOf("target-localhost");
             assertThat(ids.subList(target - 1, target + 8)).containsExactly(
                     "seed-deploy-gateway", "target-localhost", "host-join", "seed-deploy-artifacts",
-                    "registry-tunnel", "edge-ready", "target-runner", "target-connected",
+                    "registry-tunnel", "names-ready", "target-runner", "target-connected",
                     "plan-train");
             assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(3);
             assertThat(ids).doesNotContain("runner-localhost", "runner-connected",
@@ -419,7 +419,7 @@ class BootstrapPlanTest {
             assertThat(join).isGreaterThan(ids.indexOf("target-localhost"))
                     .isLessThan(ids.indexOf("seed-deploy-artifacts"))
                     .isLessThan(ids.indexOf("registry-tunnel"))
-                    .isLessThan(ids.indexOf("edge-ready"))
+                    .isLessThan(ids.indexOf("names-ready"))
                     .isLessThan(ids.indexOf("target-runner"))
                     .isLessThan(ids.indexOf("target-connected"))
                     .isLessThan(ids.indexOf("plan-train"));
@@ -478,7 +478,7 @@ class BootstrapPlanTest {
             assertThat(ids.get(first - 2)).isEqualTo("environment");
             assertThat(ids.stream().filter("deployment-settings"::equals)).hasSize(1);
             assertThat(ids).containsSubsequence("target-localhost", "seed-deploy-artifacts",
-                    "edge-ready", "target-connected", "plan-train", "push-spa-ui-components",
+                    "names-ready", "target-connected", "plan-train", "push-spa-ui-components",
                     "release-spa-ui-components", "deploy-idp", "deploy-certificates",
                     "deploy-deployments", "summary");
             assertThat(ids).doesNotContain("deploy-edge");

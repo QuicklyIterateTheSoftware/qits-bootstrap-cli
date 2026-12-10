@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * {@code exposure: private} (qits-2811): the deployer puts it on {@code qits-private} and nowhere
  * else, and the {@code network} phase joins this run to that network, so the alias keeps
  * answering. Its public name resolves to the PRIVATE edge, which this run's container does not
- * resolve through — {@code edge-ready} proves that name for the runner, from a helper on the
+ * resolve through — {@code names-ready} proves that name for the runner, from a helper on the
  * resolver edge, and the latch never moves this client onto it.
  * <p>
  * <b>The shapes are qits-system's own.</b> The listing is a bare JSON array of targets. A create

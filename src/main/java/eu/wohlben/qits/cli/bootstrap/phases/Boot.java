@@ -79,7 +79,7 @@ public class Boot {
     public final Http http;
     /**
      * <b>Where every platform API call below is dialled</b>: the service's alias until
-     * {@code edge-ready} has proved its public name, {@code https://<label>.qits.<domain>} from then
+     * {@code names-ready} has proved its public name, {@code https://<label>.qits.<domain>} from then
      * on, latched for the rest of the run — but only for a PUBLIC application
      * ({@link PlatformModel#publicLabel}). A private one stays on its alias for the whole run,
      * resolved over {@link #PRIVATE_NETWORK}. One resolver, so no phase decides it for itself.
@@ -107,7 +107,7 @@ public class Boot {
      */
     Supplier<String> resolvConf = PrivateEdgeResolvers::ownResolvConf;
     /**
-     * The image {@code edge-ready}'s private probes run in (qits-2811): the payload image this run
+     * The image {@code names-ready}'s private probes run in (qits-2811): the payload image this run
      * is executing from, the one image the boot holds for certain — see
      * {@link eu.wohlben.qits.cli.bootstrap.api.HttpProbe}. Null outside a container. A test hands in
      * a name.
@@ -333,7 +333,7 @@ public class Boot {
     }
 
     /**
-     * <b>Has {@code registry-ready} (or {@code edge-ready}) proved {@code registry.qits.<domain>}
+     * <b>Has {@code registry-ready} (or {@code names-ready}) proved {@code registry.qits.<domain>}
      * over a trusted certificate?</b> The one condition every image push of this run is gated on:
      * a placeholder or staging certificate is a failed handshake, which proves nothing, so the
      * latch is not set and every push is held.

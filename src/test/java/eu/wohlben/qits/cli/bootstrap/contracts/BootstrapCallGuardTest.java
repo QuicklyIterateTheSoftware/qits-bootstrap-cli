@@ -82,7 +82,7 @@ class BootstrapCallGuardTest {
             Map.entry("/containers/api/containers/",
                     "row: qits-containers-service listOwnerContainers 401"),
             Map.entry("http.get(probe.what()",
-                    "excluded: edge-ready asks whether a public name answers over TLS at all —"
+                    "excluded: names-ready asks whether a public name answers over TLS at all —"
                             + " any status is an answer, so no service's API is read. Its private"
                             + " hosts are asked the same way by api/HttpProbe, in a helper"),
             Map.entry("http.get(anchorsUrl",

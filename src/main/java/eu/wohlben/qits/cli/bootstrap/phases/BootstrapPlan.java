@@ -238,7 +238,7 @@ public final class BootstrapPlan {
         // and healthy by now, which is the one thing a commission needs.
         phases.add(seed.storeSeed());
         // THE PUBLIC REGISTRY NAME HAS ITS REAL CERTIFICATE BEFORE THE FIRST PUSH, and every push
-        // below is held until it does (owner ruling 2026-11-05): edge-ready's proof, for the
+        // below is held until it does (owner ruling 2026-11-05): names-ready's proof, for the
         // registry label alone — https://registry.qits.<domain>/v2/ answered over the JVM's trust
         // store, so a placeholder or staging certificate is a failed handshake and no pass. There
         // is no loopback vhost to push through instead. Nothing before this needs a pushed image:
@@ -325,12 +325,12 @@ public final class BootstrapPlan {
         // workspaces runner after the train.
         //
         // THE HOST JOINS ITS OWN PRIVATE NETWORK BETWEEN THE DECLARATION AND THE RUNNER
-        // (qits-2830). From seed-deploy-edge on, registry.qits.<domain> answers only at the
-        // private edge inside WireGuard, so every host pull from here on — a warm rerun's runner
+        // (qits-2830). From seed-deploy-artifacts on, registry.qits.<domain> answers only at the
+        // deployed registry inside WireGuard, so every host pull from here on — a warm rerun's runner
         // image, every deploy of the train, every rollback and runner rollover — needs this host's
         // qits0 tunnel. The join needs the target's id, which target-localhost settles; the runner
-        // pull is target-runner's, after it. qits-network-access, whose door the join calls, was
-        // seed-deployed just before the edge.
+        // pull is target-runner's, after it. qits-network-access, whose API the join calls, was
+        // seed-deployed before it.
         //
         // AFTER THE GATEWAY CUTOVER THE SAME JOIN GOES THROUGH qits-gateway (qits-3284). It holds
         // UDP 47812 and reports itself to qits-network-access, which then hands out its key and
@@ -347,7 +347,7 @@ public final class BootstrapPlan {
         // reaches qits-system, the idp and the registry by their names, resolved by qits-dns to
         // the services themselves, over a certificate it trusts — public, or the platform CA's.
         // After the registry's seed deploy, because that name is one of them.
-        phases.add(pipeline.edgeReady());
+        phases.add(pipeline.namesReady());
         phases.add(pipeline.localhostRunner());
         phases.add(pipeline.localhostTargetConnected());
         // STEP FOUR: THE FIRST BUILD, and the one part of the plan that is not known up front.

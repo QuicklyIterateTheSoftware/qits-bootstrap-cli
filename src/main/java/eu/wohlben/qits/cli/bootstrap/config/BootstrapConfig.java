@@ -275,7 +275,7 @@ public interface BootstrapConfig {
     Duration releaseTimeout();
 
     /**
-     * How long the {@code edge-ready} gate waits for the platform's own edge to serve the names this
+     * How long the {@code names-ready} gate waits for the platform's own edge to serve the names this
      * host's runner dials — over a TRUSTED certificate, which the edge orders itself
      * and which Let's Encrypt usually issues within minutes of the records resolving.
      */

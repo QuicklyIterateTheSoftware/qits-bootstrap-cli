@@ -87,7 +87,7 @@ public final class Acme {
      * {@code https://ci.qits.<domain>}, mints at {@code https://idp.qits.<domain>} and pulls from
      * {@code registry.qits.<domain>}, and every step it starts does the same — through the
      * platform's own edge, which the boot waits for before the runner is started
-     * ({@code edge-ready}). The runner has no insecure mode and neither has docker for a TLS
+     * ({@code names-ready}). The runner has no insecure mode and neither has docker for a TLS
      * registry, so the certificate there has to be one they trust: a STAGING certificate is issued
      * from an untrusted root and OFF keeps the self-signed placeholder. Either would pass the whole
      * local build and then wait out the gate, hours in — so the refusal is up front. A missing

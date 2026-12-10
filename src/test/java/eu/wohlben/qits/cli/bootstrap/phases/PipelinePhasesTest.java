@@ -1782,14 +1782,14 @@ class PipelinePhasesTest {
         // credential with it, gate on or off.
         boot.state.bootstrapClientId = "prod-qits-bootstrap";
         boot.state.bootstrapSecret = "boot";
-        // The resolver edge's upstreams come from this text, never the test host's own file, and
+        // qits-dns's upstreams come from this text, never the test host's own file, and
         // the private probes' helper is named rather than read off /etc/hostname.
         boot.resolvConf = () -> RESOLV_CONF;
         boot.probeImage = () -> PAYLOAD_IMAGE;
         return boot;
     }
 
-    // --- the resolver edge, as docker answers its lookup (qits-2811) -----------------------------
+    // --- qits-dns, as docker answers its lookup (qits-2811) -----------------------------
 
     /** docker on a user-defined network: the embedded resolver, and the host's upstreams. */
     private static final String RESOLV_CONF = """
@@ -1809,8 +1809,8 @@ class PipelinePhasesTest {
     private static final String CREATED_ID = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
 
     /**
-     * The resolver edge's lookup, answered: qits-private and its subnet, one qits-edge-overlay
-     * service and its VIP on the overlay. Null for any other command.
+     * The resolver lookup, answered: qits-private and its subnet, one qits-dns service and its VIP
+     * on the overlay. Null for any other command.
      */
     private static ProcessResult resolverEdge(String line) {
         if (line.startsWith("docker network inspect --format {{.Id}} qits-private")) {
@@ -1820,8 +1820,8 @@ class PipelinePhasesTest {
             return ScriptedRunner.ok("10.231.0.0/20 ");
         }
         if (line.startsWith("docker service ls -q --filter label="
-                + "qits.platform.deployments.app-name=qits-edge-overlay")) {
-            return ScriptedRunner.ok("svcoverlay01");
+                + "qits.platform.deployments.app-name=qits-dns")) {
+            return ScriptedRunner.ok("svcdns01");
         }
         if (line.startsWith("docker service inspect")) {
             return ScriptedRunner.ok("ovl0123456789 " + EDGE_VIP + "/20");
@@ -2372,7 +2372,7 @@ class PipelinePhasesTest {
     }
 
     /**
-     * The edge-ready boot: the resolver edge deployed or not, and the private probes' helper
+     * The names-ready boot: qits-dns deployed or not, and the private probes' helper
      * answered by asking each of its URLs of the canned http — so a test names the answer a private
      * host gives exactly as it names a public one, and {@code http.calls} lists both.
      */
@@ -2383,7 +2383,7 @@ class PipelinePhasesTest {
         config.putIfAbsent("QITS_EDGE_READY_TIMEOUT", "PT0.3S");
         return runnerBoot(new ScriptedRunner(command -> {
             String line = String.join(" ", command);
-            // Without the resolver edge, qits-private is there and no edge service is.
+            // Without qits-dns, qits-private is there and no qits-dns service is.
             ProcessResult edge = resolverEdge(line);
             if (edge != null && (resolverEdgeUp || line.startsWith("docker network"))) {
                 return edge;
@@ -2416,7 +2416,7 @@ class PipelinePhasesTest {
         http.answer(PUBLIC_NAMES.get(4), 200, "");
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
-        new PipelinePhases(edgeBoot(http, DOMAIN)).edgeReady().action().run(ctx);
+        new PipelinePhases(edgeBoot(http, DOMAIN)).namesReady().action().run(ctx);
 
         assertThat(asked[0]).isEqualTo(3);
         assertThat(http.calls).containsAll(PUBLIC_NAMES);
@@ -2432,7 +2432,7 @@ class PipelinePhasesTest {
                 .answer(PUBLIC_NAMES.get(3), 404, "")
                 .answer(PUBLIC_NAMES.get(4), 200, "");
 
-        assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, DOMAIN)).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, DOMAIN)).namesReady().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("https://system.qits.qits-dev.eu/system/api/targets/install.sh: "
@@ -2450,7 +2450,7 @@ class PipelinePhasesTest {
             env.put("QITS_ACME_MODE", mode);
             CannedHttp http = new CannedHttp();
 
-            assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, env)).edgeReady().action()
+            assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, env)).namesReady().action()
                     .run(new CiLogStreamTest.Recorder()))
                     .isInstanceOf(IllegalStateException.class)
                     .hasMessageContaining("'" + mode + "'")
@@ -2467,7 +2467,7 @@ class PipelinePhasesTest {
     void withoutADomainTheGateIsRefusedBeforeAnythingIsAsked() throws Exception {
         CannedHttp http = new CannedHttp();
 
-        assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, Map.of())).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(edgeBoot(http, Map.of())).namesReady().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage(eu.wohlben.qits.cli.bootstrap.config.DomainName.missingRefusal(false));
@@ -2475,7 +2475,7 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>A pass is the run's edge-ready signal, and it is a latch</b> (qits-1430) — <b>but only a
+     * <b>A pass is the run's names-ready signal, and it is a latch</b> (qits-1430) — <b>but only a
      * PUBLIC application moves</b> (qits-2811). Before it, every bearer call goes to its alias and
      * no push is allowed. After it, the registry's name is PROVEN, so the host daemon's pushes are
      * allowed; and qits-ci, qits-projects, the idp and the store, every one of them
@@ -2509,7 +2509,7 @@ class PipelinePhasesTest {
         assertThat(boot.storeReadAuthorization()).isNull();
 
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
-        new PipelinePhases(boot).edgeReady().action().run(ctx);
+        new PipelinePhases(boot).namesReady().action().run(ctx);
 
         http.calls.clear();
         boot.ci.health();
@@ -2529,7 +2529,7 @@ class PipelinePhasesTest {
 
         // The proof holds through a later pass that fails.
         PUBLIC_NAMES.forEach(name -> http.answer(name, 503, ""));
-        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(boot).namesReady().action()
                 .run(new CiLogStreamTest.Recorder())).isInstanceOf(IllegalStateException.class);
         assertThat(boot.projects.base()).isEqualTo(boot.config.projectsUrl());
         assertThat(boot.addresses.proven(Boot.CI_LABEL)).isTrue();
@@ -2543,7 +2543,7 @@ class PipelinePhasesTest {
         PUBLIC_NAMES.forEach(name -> http.answer(name, 503, ""));
         Boot boot = edgeBoot(http, DOMAIN);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(boot).namesReady().action()
                 .run(new CiLogStreamTest.Recorder())).isInstanceOf(IllegalStateException.class);
 
         assertThat(boot.addresses.edgeReady()).isFalse();
@@ -2555,7 +2555,7 @@ class PipelinePhasesTest {
     /**
      * <b>A private host is asked where its real dialler stands</b> (qits-2811): every one of the
      * five names is a private application's, so none is asked from this process. One helper per
-     * poll asks them all, on qits-private, resolving through the resolver edge's VIP and then the
+     * poll asks them all, on qits-private, resolving through qits-dns's VIP and then the
      * upstreams — the runner's own {@code --dns} list — in the payload image, whose JVM and trust
      * store answered these probes before. The lookup comes first.
      */
@@ -2566,7 +2566,7 @@ class PipelinePhasesTest {
         Boot boot = edgeBoot(http, DOMAIN);
         CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
 
-        new PipelinePhases(boot).edgeReady().action().run(ctx);
+        new PipelinePhases(boot).namesReady().action().run(ctx);
 
         ScriptedRunner runner = (ScriptedRunner) boot.runner;
         List<String> helper = new ArrayList<>(List.of("docker", "run", "--rm",
@@ -2581,15 +2581,15 @@ class PipelinePhasesTest {
                 .isEqualTo("docker network inspect --format {{.Id}} qits-private");
         assertThat(http.calls).containsExactlyElementsOf(PUBLIC_NAMES);
         assertThat(ctx.logs).anyMatch(line -> line.contains(
-                "resolver edge: VIP 10.231.0.5 on qits-private, then 1.1.1.1, 9.9.9.9"));
+                "resolver: qits-dns VIP 10.231.0.5 on qits-private, then 1.1.1.1, 9.9.9.9"));
         assertThat(ctx.logs).anyMatch(line -> line.contains(
-                "https://system.qits.qits-dev.eu/system/api/targets/install.sh  (through the"
-                        + " resolver edge)"));
+                "https://system.qits.qits-dev.eu/system/api/targets/install.sh  (through"
+                        + " qits-dns)"));
     }
 
     /**
-     * <b>A 421 is never served</b> (qits-2811): it is the public edge naming a host it withdrew to
-     * the private edge, which proves nothing a dialler can use.
+     * <b>A 421 is never served</b> (qits-2811): it is a service refusing a host it does not serve,
+     * which proves nothing a dialler can use.
      */
     @Test
     void a421IsNeverServed() throws Exception {
@@ -2601,7 +2601,7 @@ class PipelinePhasesTest {
         http.answer(PUBLIC_NAMES.get(0), 421, "Misdirected Request");
         Boot boot = edgeBoot(http, DOMAIN);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(boot).namesReady().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("https://system.qits.qits-dev.eu/system/api/targets/install.sh"
@@ -2610,23 +2610,23 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>No resolver edge, no probe</b> (qits-2811): the wait for it is bounded by the same
+     * <b>No qits-dns, no probe</b> (qits-2811): the wait for it is bounded by the same
      * timeout, and its end names the lookup's last miss — no private host is asked, and no address
      * is latched.
      */
     @Test
-    void withoutAResolverEdgeEdgeReadyFailsNamingTheMiss() throws Exception {
+    void withoutQitsDnsNamesReadyFailsNamingTheMiss() throws Exception {
         CannedHttp http = new CannedHttp();
         PUBLIC_NAMES.forEach(name -> http.answer(name, 401, ""));
         Boot boot = edgeBoot(http, DOMAIN, false);
 
-        assertThatThrownBy(() -> new PipelinePhases(boot).edgeReady().action()
+        assertThatThrownBy(() -> new PipelinePhases(boot).namesReady().action()
                 .run(new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no resolver edge is deployed yet")
-                .hasMessageContaining("qits-edge-overlay")
+                .hasMessageContaining("no resolver is deployed yet")
+                .hasMessageContaining("qits-dns")
                 .hasMessageContaining("seed-deploy-dns")
-                .hasMessageContaining("The private hosts' probes need the resolver edge");
+                .hasMessageContaining("The private hosts' probes need qits-dns");
         assertThat(http.calls).isEmpty();
         assertThat(((ScriptedRunner) boot.runner).lines())
                 .noneMatch(line -> line.startsWith("docker run"));
@@ -2783,7 +2783,7 @@ class PipelinePhasesTest {
      * latches that label alone.</b> A failed handshake — the placeholder — is no answer and the wait
      * goes on; the 401 of the token dance is the door. Only the registry is asked, and only the
      * registry is proven. Its reads stay on the alias all the same — it is private (qits-2811) — and
-     * ci, projects and the idp wait for edge-ready.
+     * ci, projects and the idp wait for names-ready.
      */
     @Test
     void registryReadyWaitsForATrustedCertificateAndLatchesTheRegistryAlone() throws Exception {
@@ -2857,7 +2857,7 @@ class PipelinePhasesTest {
         }
     }
 
-    /** A registry edge-ready already proved is not asked again. */
+    /** A registry names-ready already proved is not asked again. */
     @Test
     void registryReadyIsSkippedOnceTheRegistryIsProven() throws Exception {
         CannedHttp http = new CannedHttp();
@@ -3077,7 +3077,7 @@ class PipelinePhasesTest {
      * <b>THE CONTAINER IS THE INSTALL LINE'S, element for element</b> — the toolkit template's
      * {@code docker run} as qits-system renders it: the three values in the template's order, the
      * token by NAME, then the Targets page's three shared volumes. <b>Made a {@code create} with
-     * the resolver edge's {@code --dns} list</b>, the VIP first (qits-2811) — qits-2775's successor
+     * qits-dns's {@code --dns} list</b>, the VIP first (qits-2811) — qits-2775's successor
      * shape. No {@code --network}: the primary network stays the default bridge, and qits-private
      * is joined after the create. No builder: nothing else the line does not set.
      */
@@ -3836,7 +3836,7 @@ class PipelinePhasesTest {
     }
 
     /**
-     * <b>No resolver edge, no runner — and nothing declared for one</b> (qits-2811): the lookup is
+     * <b>No qits-dns, no runner — and nothing declared for one</b> (qits-2811): the lookup is
      * awaited, bounded, before the target is declared, and its miss is the phase's failure. Never
      * a bridge-only runner that could not reach qits-system.
      */
@@ -3857,10 +3857,9 @@ class PipelinePhasesTest {
 
         assertThatThrownBy(() -> startTarget(boot, new CiLogStreamTest.Recorder()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no resolver edge is deployed yet")
-                .hasMessageContaining("qits-edge-overlay").hasMessageContaining("qits-edge-private")
-                .hasMessageContaining("This host's target runner and its leases need the resolver"
-                        + " edge");
+                .hasMessageContaining("no resolver is deployed yet")
+                .hasMessageContaining("qits-dns")
+                .hasMessageContaining("This host's target runner and its leases need qits-dns");
         assertThat(tgCalls(http)).containsExactly("GET " + TARGETS);
         assertThat(runOf(runner)).isNull();
         assertThat(runner.lines()).noneMatch(line -> line.startsWith("docker run -d")

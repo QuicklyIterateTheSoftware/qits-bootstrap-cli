@@ -139,9 +139,10 @@ public final class PlatformModel {
      * <p>
      * <b>qits-network-access joined on 2026-12-06 (qits-2830), and it is in the seed so that the
      * platform host can join its own private network before anything pulls from a private
-     * name.</b> From {@code seed-deploy-edge} on, {@code registry.qits.<domain>} answers only at the
-     * private edge, 100.96.0.1, which the host's dockerd reaches only through a {@code qits0} node
-     * tunnel — and that tunnel is handed out by qits-network-access's join door. Deployed in the
+     * name.</b> From {@code seed-deploy-artifacts} on, {@code registry.qits.<domain>} answers only at
+     * the deployed registry's VIP on {@code qits-private}, which the host's dockerd reaches only
+     * through a {@code qits0} node tunnel — and that tunnel is handed out by qits-network-access's
+     * join door. Deployed in the
      * train, it would come too late: its own first deploy is a host pull of the private registry.
      * It takes qits-certificates' exception and for the same reason: <b>no block in the seed
      * STACK</b>, because nothing in the compose window dials it. The deployer creates it fresh at
@@ -149,18 +150,14 @@ public final class PlatformModel {
      * idp client, the ordinary way {@code resources:} are provisioned.
      * <p>
      * <b>qits-gateway joined on 2026-12-07 (qits-3284, task T7.1 of qits-3259), and it is in the
-     * seed so that the tunnel has a holder on the day the private edge gives it up.</b> Its own
-     * release decides what it does, not this program: the standby release declares no publish and
-     * no mount of the edge's key volume, and runs beside the edge doing nothing a peer sees; the
-     * cutover release publishes UDP 47812 with {@code takes_over_publishes_from: qits-edge-private}.
-     * Seed-deployed in standby it changes nothing; seed-deployed after the cutover it is the
-     * tunnel {@code host-join} joins. Like qits-network-access it has <b>no block in the seed
+     * seed so that it holds the tunnel {@code host-join} joins (UDP 47812).</b> Its own release
+     * decides what it does, not this program. The private edge that held the tunnel before it is
+     * retired (qits-3261). Like qits-network-access it has <b>no block in the seed
      * STACK</b>: nothing in the compose window dials it.
      * <p>
-     * <b>qits-dns joined on 2026-12-07 (qits-3256, task D6), and it is in the seed because both
-     * edge resolvers forward to it.</b> The edges' forward rows name {@code <env>-qits-dns:53} and
-     * {@code :5300} from their first deployment, so qits-dns has to answer before
-     * {@code seed-deploy-edge}. It is also the zone's record writer
+     * <b>qits-dns joined on 2026-12-07 (qits-3256, task D6), and it is in the seed because it is
+     * the platform's resolver.</b> Every private service the deployer creates after it resolves
+     * through its VIP, and the WireGuard peers through its tunnel view on 5300. It is also the zone's record writer
      * ({@code QITS_DNS_ZONE_MODE=write}) and no edge writes any. It too has <b>no block in the seed
      * STACK</b>: in the compose window the bootstrap itself creates the two records
      * {@code dns-records} waits for (qits-3273), and the deployed qits-dns adopts them. It writes
@@ -218,9 +215,10 @@ public final class PlatformModel {
             // The boot-order library (qits-3): its jar reaches the store by its release replay.
             "bootstrap-javalib",
             "the boot-order library — only qits-maintenance (itself deferred) and this CLI link it",
-            // The outbound gateway (qits-3320): the train deploys it, and until then the seed edge
-            // writes DNS and orders certificates at Hetzner directly.
-            "egress", "the outbound gateway — the train deploys it; the seed edge calls Hetzner directly",
+            // The outbound gateway (qits-3320): the train deploys it. Until then the bootstrap
+            // writes the two records it needs (dns-records) and the seed qits-certificates orders
+            // at Hetzner directly.
+            "egress", "the outbound gateway — the train deploys it; until then the seed calls Hetzner directly",
             // Feature toggles (qits-3320): its callers, qits-orchestrator and qits-landing-app, are
             // deferred themselves.
             "toggles", "feature toggles — its callers qits-orchestrator and qits-landing-app are deferred",
@@ -266,9 +264,8 @@ public final class PlatformModel {
      * than read off the derivation because the seed deploys run before the train is planned.
      * qits-oci-postgresql is never deployed at all (see {@link BootOrder#SEED_HELD_RESOURCES}).
      * qits-deployments stays where it is, LAST of the
-     * train: its own deployment is the self-update handoff, and nothing may follow it. The edge is
-     * last of these for the train's own reason: its cutover takes the bootstrap ingress's
-     * door away, so everything that still needs that door is done by then.
+     * train: its own deployment is the self-update handoff, and nothing may follow it. No edge is
+     * among them: the edges are retired (qits-3261), and each service serves its own name.
      * <p>
      * Each of them is deployed a SECOND time in the train, from the image its release run builds:
      * a seed image is the release's code built by this run rather than by the release's own run,
@@ -282,23 +279,18 @@ public final class PlatformModel {
      * creates it fresh here, the same way it would for any ordinary application with nothing
      * running yet.
      * <p>
-     * <b>qits-network-access sits directly before the edge</b> (qits-2830), for three reasons
-     * that all point the same way. Its image is pulled while the seed edge still serves the
-     * registry publicly. It reads qits-edge-private's {@code PrivateEdgeAnnounced} off qits-events,
-     * so it has to be running when the edge's deployment brings the private edge up — its join
-     * door answers 409 until it has seen one. And {@code host-join}, after {@code edge-ready},
-     * calls that door to give this host its {@code qits0} tunnel. Like qits-certificates it has no
+     * <b>qits-network-access sits before qits-gateway</b> (qits-2830): its image is pulled while the
+     * seed registry still serves on this host's 443, and {@code host-join}, after
+     * {@code names-ready}, calls its join API to give this host its {@code qits0} tunnel. Like qits-certificates it has no
      * hand-started container to adopt: the deployer creates it fresh.
      * <p>
-     * <b>qits-gateway sits between qits-network-access and the edge</b> (qits-3284). It takes its
-     * peers from qits-network-access, so it comes after it. It comes before the edge because after
-     * the gateway cutover it holds UDP 47812 and the private edge no longer does: {@code host-join}
-     * then joins through the gateway, and an edge deployed first would leave the tunnel without a
-     * holder. In standby it holds nothing, and the order costs nothing.
+     * <b>qits-gateway sits after qits-network-access</b> (qits-3284): it takes its peers from it,
+     * and it holds UDP 47812, the tunnel {@code host-join} joins.
      * <p>
      * <b>qits-dns sits directly after qits-events</b> (qits-3256, D6): it reads its routes and
-     * projects off the bus and holds an idp client, and both edge resolvers forward to it, so it
-     * answers before the edge's deployment.
+     * projects off the bus and holds an idp client. Until it has read the log to the head once, it
+     * answers every name in the zone SERVFAIL; so moving it earlier would not let the services
+     * before it resolve sooner.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
             "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror",
@@ -844,7 +836,7 @@ public final class PlatformModel {
      * <b>Whether the edge latch may move this label onto its public name</b>: the label's
      * application is known and is not {@link #privateExposure private}. A private application's
      * public name resolves to the private edge, whose address exists only inside the WireGuard
-     * tunnel and behind the resolver edge's VIP — neither of which this run's own container
+     * tunnel and behind qits-dns's VIP — neither of which this run's own container
      * resolves through — while its wire alias answers on {@link #PRIVATE_NETWORK}, which the
      * {@code network} phase joins. So a private label stays on its alias for the whole run.
      * <p>

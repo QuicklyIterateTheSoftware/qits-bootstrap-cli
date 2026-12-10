@@ -174,7 +174,7 @@ public class BootstrapCommand implements Callable<Integer> {
             // name fails the WHOLE order, taking the names that would have worked with it.
             ExtraSans.of(effective, effective.requiredDomain());
             // And the certificate has to be one this host's runner can trust — which the boot
-            // only finds out at the edge-ready gate, after the whole local build.
+            // only finds out at the names-ready gate, after the whole local build.
             String refusal = Acme.edgeRunnerRefusal(Acme.mode(effective));
             if (refusal != null) {
                 throw new IllegalArgumentException(refusal);

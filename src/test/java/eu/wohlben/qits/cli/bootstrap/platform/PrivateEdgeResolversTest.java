@@ -16,15 +16,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The resolver edge's VIP and the upstreams after it (qits-2811) — the lookup qits-2775 starts the
+ * qits-dns's VIP and the upstreams after it (qits-2811) — the lookup qits-2775 starts the
  * platform host's runner successor with, restated for the containers the boot starts. All or
  * nothing: anything missing is a miss with a reason, never a half answer and never a throw.
  */
 class PrivateEdgeResolversTest {
 
     private static final String OVERLAY_ID = "ovl0123456789";
-    private static final String OVERLAY_SVC = "svcoverlay01";
-    private static final String PRIVATE_SVC = "svcprivate01";
+    private static final String DNS_SVC = "svcdns01";
     private static final String VIP = "10.231.0.5";
 
     /** docker on a user-defined network: the embedded resolver, and the host's upstreams in the comment. */
@@ -53,7 +52,7 @@ class PrivateEdgeResolversTest {
                     ScriptedRunner.ok(OVERLAY_ID));
             answers.put("docker network inspect --format {{range .IPAM.Config}}",
                     ScriptedRunner.ok("10.231.0.0/20 "));
-            // No qits-dns unless a test deploys one: the edge tests below are its absent case.
+            // No qits-dns unless a test deploys one.
             services("qits-dns");
             return this;
         }
@@ -75,14 +74,12 @@ class PrivateEdgeResolversTest {
         }
     }
 
-    /** The preferred edge is there: its VIP on the overlay, then the host's upstreams. */
+    /** qits-dns is there: its VIP on the overlay, then the host's upstreams. */
     @Test
-    void theEdgeOverlayIsPreferredAndItsVipComesFirst() {
+    void qitsDnsIsTheResolverAndItsVipComesFirst() {
         Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay", OVERLAY_SVC)
-                .vips(OVERLAY_SVC, "ingressid 10.0.0.9/24", OVERLAY_ID + " " + VIP + "/20")
-                .services("qits-edge-private", PRIVATE_SVC)
-                .vips(PRIVATE_SVC, OVERLAY_ID + " 10.231.0.77/20");
+                .services("qits-dns", DNS_SVC)
+                .vips(DNS_SVC, "ingressid 10.0.0.9/24", OVERLAY_ID + " " + VIP + "/20");
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
 
@@ -90,67 +87,31 @@ class PrivateEdgeResolversTest {
         assertThat(lookup.resolvers()).isEqualTo(new PrivateEdgeResolvers.Resolvers(
                 VIP, List.of("1.1.1.1", "9.9.9.9"), "qits-private"));
         assertThat(lookup.resolvers().dns()).containsExactly(VIP, "1.1.1.1", "9.9.9.9");
-        // The fallback edge is never asked once the preferred one answered.
-        assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("=qits-edge-private"));
     }
 
-    /**
-     * <b>qits-dns comes first</b> (qits-3256, qits-3270), as in the deployer's resolver list, and
-     * neither edge is asked once it answered.
-     */
+    /** The retired edges are never asked (qits-3261): qits-dns is the deployer's only resolver. */
     @Test
-    void qitsDnsIsPreferredOverBothEdges() {
+    void onlyQitsDnsIsAsked() {
+        assertThat(PrivateEdgeResolvers.APPLICATIONS).containsExactly("qits-dns");
         Daemon daemon = new Daemon().overlay()
-                .services("qits-dns", "svcdns01")
-                .vips("svcdns01", OVERLAY_ID + " 10.231.0.3/20")
-                .services("qits-edge-overlay", OVERLAY_SVC)
-                .vips(OVERLAY_SVC, OVERLAY_ID + " " + VIP + "/20");
+                .services("qits-dns", DNS_SVC)
+                .vips(DNS_SVC, OVERLAY_ID + " " + VIP + "/20");
 
-        PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
+        daemon.lookup().lookup(RESOLV_CONF);
 
-        assertThat(lookup.resolvers().dns()).containsExactly("10.231.0.3", "1.1.1.1", "9.9.9.9");
         assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("=qits-edge-"));
     }
 
-    /** <b>After qits-3261 retires both edges</b>, qits-dns alone is the resolver. */
+    /** Before seed-deploy-dns: no resolver at all, and the miss says which phase brings one. */
     @Test
-    void withNoEdgeLeftQitsDnsIsTheResolver() {
-        Daemon daemon = new Daemon().overlay()
-                .services("qits-dns", "svcdns01")
-                .vips("svcdns01", OVERLAY_ID + " 10.231.0.3/20")
-                .services("qits-edge-overlay").services("qits-edge-private");
-
-        PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
-
-        assertThat(lookup.found()).as(lookup.why()).isTrue();
-        assertThat(lookup.resolvers().vip()).isEqualTo("10.231.0.3");
-    }
-
-    /** No edge-overlay deployed at all: the WireGuard edge is the resolver. */
-    @Test
-    void onlyTheEdgePrivateIsThereAndItIsTheResolver() {
-        Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay")
-                .services("qits-edge-private", PRIVATE_SVC)
-                .vips(PRIVATE_SVC, OVERLAY_ID + " 10.231.0.77/20");
-
-        PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
-
-        assertThat(lookup.resolvers().dns()).containsExactly("10.231.0.77", "1.1.1.1", "9.9.9.9");
-    }
-
-    /** Before seed-deploy-edge: no resolver edge at all, and the miss says which phase brings one. */
-    @Test
-    void noResolverEdgeIsAMissNamingBoth() {
-        Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay").services("qits-edge-private");
+    void noQitsDnsIsAMissNamingThePhase() {
+        Daemon daemon = new Daemon().overlay();
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
 
         assertThat(lookup.found()).isFalse();
         assertThat(lookup.value()).isEmpty();
-        assertThat(lookup.why()).contains("qits-dns").contains("qits-edge-overlay")
-                .contains("qits-edge-private").contains("seed-deploy-dns");
+        assertThat(lookup.why()).contains("qits-dns").contains("seed-deploy-dns");
     }
 
     /** No qits-private on the daemon is a miss too, naming the network. */
@@ -167,30 +128,24 @@ class PrivateEdgeResolversTest {
         assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("service ls"));
     }
 
-    /**
-     * Two services for one application is no answer, and the walk STOPS rather than falling to the
-     * next edge: a docker hiccup must not flip a container onto the fallback edge.
-     */
+    /** Two qits-dns services is no answer: the resolver must be one. */
     @Test
-    void twoServicesForOneApplicationIsAMissAndStopsTheWalk() {
+    void twoServicesForQitsDnsIsAMiss() {
         Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay", OVERLAY_SVC, "svcoverlay02")
-                .services("qits-edge-private", PRIVATE_SVC)
-                .vips(PRIVATE_SVC, OVERLAY_ID + " 10.231.0.77/20");
+                .services("qits-dns", DNS_SVC, "svcdns02");
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
 
         assertThat(lookup.found()).isFalse();
         assertThat(lookup.why()).contains("exactly one").contains("found 2");
-        assertThat(daemon.runner.lines()).noneMatch(line -> line.contains("=qits-edge-private"));
     }
 
-    /** An edge service with no virtual IP on the overlay is no resolver on it. */
+    /** A qits-dns service with no virtual IP on the overlay is no resolver on it. */
     @Test
     void aVipThatIsNotOnTheOverlayIsAMiss() {
         Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay", OVERLAY_SVC)
-                .vips(OVERLAY_SVC, "someothernet 10.0.9.4/24");
+                .services("qits-dns", DNS_SVC)
+                .vips(DNS_SVC, "someothernet 10.0.9.4/24");
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(RESOLV_CONF);
 
@@ -205,8 +160,8 @@ class PrivateEdgeResolversTest {
     @Test
     void aStaleVipOnTheSubnetAndTheVipItselfAreDroppedFromTheUpstreams() {
         Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay", OVERLAY_SVC)
-                .vips(OVERLAY_SVC, OVERLAY_ID + " " + VIP + "/20");
+                .services("qits-dns", DNS_SVC)
+                .vips(DNS_SVC, OVERLAY_ID + " " + VIP + "/20");
         String conf = "nameserver 127.0.0.11\n# ExtServers: [10.231.0.9 " + VIP
                 + " 1.1.1.1 10.232.0.1]\n";
 
@@ -232,8 +187,8 @@ class PrivateEdgeResolversTest {
     @Test
     void noUpstreamLeftIsAMiss() {
         Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay", OVERLAY_SVC)
-                .vips(OVERLAY_SVC, OVERLAY_ID + " " + VIP + "/20");
+                .services("qits-dns", DNS_SVC)
+                .vips(DNS_SVC, OVERLAY_ID + " " + VIP + "/20");
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(
                 "nameserver 127.0.0.11\n# ExtServers: [host(127.0.0.53) 10.231.0.9]\n");
@@ -258,7 +213,8 @@ class PrivateEdgeResolversTest {
     @Test
     void aRefusedListingIsAMissAndNothingThrows() {
         Daemon daemon = new Daemon().overlay();
-        daemon.answers.put("docker service ls", ScriptedRunner.failed("This node is not a swarm manager"));
+        daemon.answers.put("docker service ls -q --filter label=" + PrivateEdgeResolvers.APP_NAME_LABEL
+                + "=qits-dns", ScriptedRunner.failed("This node is not a swarm manager"));
 
         PrivateEdgeResolvers.Lookup lookup = daemon.lookup().lookup(null);
 
@@ -266,11 +222,10 @@ class PrivateEdgeResolversTest {
         assertThat(lookup.why()).contains("not a swarm manager");
     }
 
-    /** The wait polls until the resolver edge answers, through Waiter, and hands back the resolvers. */
+    /** The wait polls until qits-dns answers, through Waiter, and hands back the resolvers. */
     @Test
-    void theWaitPollsUntilTheResolverEdgeAnswers() throws Exception {
-        Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay").services("qits-edge-private");
+    void theWaitPollsUntilQitsDnsAnswers() throws Exception {
+        Daemon daemon = new Daemon().overlay();
         PrivateEdgeResolvers resolvers = daemon.lookup();
         long[] now = {0};
         int[] polls = {0};
@@ -278,8 +233,8 @@ class PrivateEdgeResolversTest {
         PrivateEdgeResolvers.Resolvers found = resolvers.await(new Silent(), Duration.ofMinutes(5),
                 Duration.ofSeconds(5), () -> {
                     if (++polls[0] == 3) {
-                        daemon.services("qits-edge-private", PRIVATE_SVC)
-                                .vips(PRIVATE_SVC, OVERLAY_ID + " 10.231.0.77/20");
+                        daemon.services("qits-dns", DNS_SVC)
+                                .vips(DNS_SVC, OVERLAY_ID + " 10.231.0.77/20");
                     }
                     return RESOLV_CONF;
                 }, () -> now[0], millis -> now[0] += millis);
@@ -288,17 +243,16 @@ class PrivateEdgeResolversTest {
         assertThat(found.dns()).containsExactly("10.231.0.77", "1.1.1.1", "9.9.9.9");
     }
 
-    /** A wait that never sees the edge gives up naming the last reason. */
+    /** A wait that never sees qits-dns gives up naming the last reason. */
     @Test
     void theWaitGivesUpNamingWhatWasMissing() {
-        Daemon daemon = new Daemon().overlay()
-                .services("qits-edge-overlay").services("qits-edge-private");
+        Daemon daemon = new Daemon().overlay();
         long[] now = {0};
 
         assertThatThrownBy(() -> daemon.lookup().await(new Silent(), Duration.ofSeconds(30),
                 Duration.ofSeconds(5), () -> RESOLV_CONF, () -> now[0], millis -> now[0] += millis))
                 .isInstanceOf(TimeoutException.class)
-                .hasMessageContaining("the resolver edge on qits-private")
+                .hasMessageContaining("the resolver on qits-private")
                 .hasMessageContaining("seed-deploy-dns");
     }
 

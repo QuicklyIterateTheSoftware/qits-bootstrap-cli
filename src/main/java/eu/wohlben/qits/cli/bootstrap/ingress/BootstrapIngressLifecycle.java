@@ -29,7 +29,11 @@ public final class BootstrapIngressLifecycle {
     public static final String CONTAINER = "qits-bootstrap-edge";
     private static final String LABEL = "qits.bootstrap.ingress";
     private static final String STATE_FILE = ".qits-bootstrap-edge.env";
-    /** The edge's certificate volume: what public mode serves, and what decides whether it can. */
+    /**
+     * What public mode serves, and what decides whether it can: the retired edges' certificate
+     * volume. Nothing writes it any more (qits-3257, qits-3261), so the pair on it ages out; a host
+     * where it is empty or absent gets the port-80 mode.
+     */
     static final String CERTIFICATE_VOLUME = "qits-edge-letsencrypt";
     /** The two files the ingress is configured with. Their presence IS the mode decision. */
     static final String CERTIFICATE = "/cert/lets-encrypt.crt";

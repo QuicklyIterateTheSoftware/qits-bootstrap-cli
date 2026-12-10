@@ -2720,10 +2720,9 @@ public class PipelinePhases {
      * trust store, so an answer at all is a certificate a machine trusts; a placeholder or a staging
      * certificate is a failed handshake, which is no answer.
      * <p>
-     * <b>A PRIVATE application's name is asked through the resolver edge</b> (qits-2811) — today
-     * that is every one of the five. Its public name resolves to the private edge, which a container
-     * on this host reaches only by resolving through the resolver edge's VIP on
-     * {@code qits-private}; that is how the runner and every lease it starts reach it, so that is
+     * <b>A PRIVATE application's name is asked through qits-dns</b> (qits-2811) — today
+     * that is every one of the five. A container on this host resolves its name to the service's
+     * VIP only through qits-dns's VIP on {@code qits-private}; that is how the runner and every lease it starts reach it, so that is
      * how it is proved ({@link #askThroughResolverEdge}). Only a PUBLIC application's name
      * ({@link PlatformModel#publicLabel}) is asked of the public edge, from this process.
      */
@@ -2737,12 +2736,11 @@ public class PipelinePhases {
     }
 
     /**
-     * Did the edge ROUTE this? Any answer of the service's own is: a 401 from a guarded door is the
-     * door. No answer is not (with a domain that includes a certificate nobody trusts), a 5xx is a
-     * service not up or an edge still projecting, and a 404 is a name the edge does not route yet.
-     * <b>A 421 is not either</b> (qits-2811): it is the PUBLIC edge saying the host was withdrawn to
-     * the private edge (qits-edge-service's {@code EdgeRouter.withdrawnToPrivateEdge}) — the name
-     * is routed, just not on the path that was asked, so it proves nothing a dialler can use.
+     * Does the name SERVE this? Any answer of the service's own does: a 401 from a guarded API is
+     * the API. No answer does not (with a domain that includes a certificate nobody trusts), a 5xx
+     * is a service not up, and a 404 is a path nothing serves yet. <b>A 421 does not either</b>
+     * (qits-2811, qits-3260): the service's direct ingress refuses a host it does not serve, so it
+     * proves nothing a dialler can use.
      */
     static boolean edgeServes(Http.Response answer) {
         return answer.reached() && answer.status() < 500 && answer.status() != 404
@@ -2772,15 +2770,15 @@ public class PipelinePhases {
      * <b>No domain, or ACME off or on staging, is refused</b>, here and before the boot started
      * ({@link BootstrapConfig#requiredDomain}, {@link Acme#edgeRunnerRefusal}): none can ever pass.
      * <p>
-     * <b>A pass is THE edge-ready signal of the run</b>: it latches {@link Boot#addresses} for the
+     * <b>A pass is THE names-ready signal of the run</b>: it latches {@link Boot#addresses} for the
      * labels it proved. Only a PUBLIC application's label then moves this run's calls onto its
      * public name; a private one — today every one — stays on its alias over {@code qits-private}
      * for the whole run (see {@link EdgeAddresses}). The deployer is not among them — it is not
      * seed-deployed, so its name is projected only by its own self-update at the end of the train —
      * and stays on its alias.
      */
-    public Phase edgeReady() {
-        return new Phase("edge-ready", "wait for the platform's names to serve what the target dials",
+    public Phase namesReady() {
+        return new Phase("names-ready", "wait for the platform's names to serve what the target dials",
                 ctx -> {
             String domain = boot.config.requiredDomain();
             String refusal = Acme.edgeRunnerRefusal(Acme.mode(boot.config));
@@ -2796,13 +2794,13 @@ public class PipelinePhases {
                 image = boot.probeImage.get();
                 if (image == null || image.isBlank()) {
                     throw new IllegalStateException("cannot identify this bootstrap payload image,"
-                            + " which the probes of the private hosts run in — edge-ready asks"
+                            + " which the probes of the private hosts run in — names-ready asks"
                             + " them from a helper container on " + Boot.PRIVATE_NETWORK);
                 }
                 resolvers = awaitResolverEdge(ctx, budget, "The private hosts' probes");
             }
             Duration left = budget.minusMillis(System.currentTimeMillis() - started);
-            awaitServed(ctx, "the platform's edge", probes, resolvers, image,
+            awaitServed(ctx, "the platform's names", probes, resolvers, image,
                     left.isNegative() ? Duration.ZERO : left);
             List<String> labels = probes.stream().map(EdgeProbe::label).toList();
             boot.addresses.ready(labels);
@@ -2817,17 +2815,17 @@ public class PipelinePhases {
                     : "  from here on this run dials " + moved.stream()
                             .map(label -> EdgeAddresses.host(label, domain))
                             .collect(java.util.stream.Collectors.joining(", "))
-                            + " through the edge — never their aliases again");
+                            + " at their public names — never their aliases again");
             ctx.note(probes.size() + " names served");
         });
     }
 
     /**
-     * <b>Waits, bounded, for the resolver edge to answer the lookup</b> — the VIP and upstreams a
+     * <b>Waits, bounded, for qits-dns to answer the lookup</b> — the VIP and upstreams a
      * container on this host needs to reach a private application by its public name. The one
-     * wait {@code edge-ready} and {@code target-localhost} share, so both start what they start
+     * wait {@code names-ready} and {@code target-localhost} share, so both start what they start
      * with the same resolvers. A timeout fails the phase naming the lookup's last miss, and never
-     * falls back to a container off the private edge.
+     * falls back to a container without qits-dns.
      *
      * @param forWhat what the resolvers are for, in the failure's words
      */
@@ -2836,32 +2834,32 @@ public class PipelinePhases {
         try {
             PrivateEdgeResolvers.Resolvers resolvers = new PrivateEdgeResolvers(boot.docker)
                     .await(ctx, timeout, boot.config.pollInterval(), boot.resolvConf);
-            ctx.log("  resolver edge: VIP " + resolvers.vip() + " on " + resolvers.network()
+            ctx.log("  resolver: qits-dns VIP " + resolvers.vip() + " on " + resolvers.network()
                     + ", then " + String.join(", ", resolvers.upstreams()));
             return resolvers;
         } catch (TimeoutException gaveUp) {
-            throw new IllegalStateException(gaveUp.getMessage() + "\n" + forWhat + " need the "
-                    + "resolver edge: a container on this host reaches a private application's "
+            throw new IllegalStateException(gaveUp.getMessage() + "\n" + forWhat + " need "
+                    + "qits-dns: a container on this host reaches a private application's "
                     + "public name only by resolving through its VIP on " + Boot.PRIVATE_NETWORK
-                    + ", and nothing is started without it. qits-dns, the first of them, comes "
-                    + "up at seed-deploy-dns — rerun once it is deployed.");
+                    + ", and nothing is started without it. qits-dns comes up at seed-deploy-dns"
+                    + " — rerun once it is deployed.");
         }
     }
 
     /**
-     * Waits, bounded, until the edge serves every probe over a certificate the JVM trusts — the
-     * one wait {@code registry-ready} and {@code edge-ready} share, so "served" means the same
+     * Waits, bounded, until every probe is served over a certificate the JVM trusts — the
+     * one wait {@code registry-ready} and {@code names-ready} share, so "served" means the same
      * thing in both. Each poll asks the public probes from this process and every private probe
      * in ONE helper container ({@link #askThroughResolverEdge}).
      *
-     * @param resolvers the resolver edge's, or null when no probe goes through it
+     * @param resolvers qits-dns's, or null when no probe goes through it
      * @param image     the helper's image, or null when no probe goes through it
      */
     private void awaitServed(PhaseContext ctx, String what, List<EdgeProbe> probes,
                              PrivateEdgeResolvers.Resolvers resolvers, String image,
                              Duration timeout) throws Exception {
         probes.forEach(probe -> ctx.log("  " + probe.what()
-                + (probe.viaResolverEdge() ? "  (through the resolver edge)" : "")));
+                + (probe.viaResolverEdge() ? "  (through qits-dns)" : "")));
         List<String> privateUrls = probes.stream().filter(EdgeProbe::viaResolverEdge)
                 .map(EdgeProbe::what).toList();
         if (!privateUrls.isEmpty()) {
@@ -2884,13 +2882,13 @@ public class PipelinePhases {
             });
         } catch (TimeoutException gaveUp) {
             throw new IllegalStateException(gaveUp.getMessage() + "\nA failed handshake is a "
-                    + "certificate this host does not trust yet: the edge orders it over "
-                    + "DNS-01, so the records have to resolve — rerun once they do. A 421 is the "
-                    + "public edge naming a host it withdrew to the private edge.");
+                    + "certificate this host does not trust yet: qits-certificates orders it "
+                    + "over DNS-01, so the records have to resolve — rerun once they do. A 421 is "
+                    + "a service refusing a host it does not serve.");
         }
     }
 
-    /** {@code edge-ready}'s registry probe only, for registry-ready's wait. */
+    /** {@code names-ready}'s registry probe only, for registry-ready's wait. */
     private void awaitServed(PhaseContext ctx, String what, List<EdgeProbe> probes)
             throws Exception {
         awaitServed(ctx, what, probes, null, null, boot.config.edgeReadyTimeout());
@@ -2906,8 +2904,8 @@ public class PipelinePhases {
      * <b>The helper that asks the private hosts where the runner stands</b> (qits-2811):
      * {@code docker run --rm --network qits-private --dns <vip> --dns <upstream>… --entrypoint java
      * <payload image> -Xmx96m -cp /opt/qits/app/* …HttpProbe <url>…}. On {@code qits-private}, so
-     * the VIP is reachable; with the resolver edge first, so the private names resolve to the
-     * private edge's overlay address; and in the payload image, whose JVM and trust store answered
+     * the VIP is reachable; with qits-dns first, so the private names resolve to their services'
+     * VIPs; and in the payload image, whose JVM and trust store answered
      * every probe before — see {@link HttpProbe}.
      */
     static List<String> resolverEdgeProbe(PrivateEdgeResolvers.Resolvers resolvers, String image,
@@ -2950,12 +2948,13 @@ public class PipelinePhases {
     }
 
     /**
-     * The registry's own probe: {@code https://registry.qits.<domain>/v2/}, edge-ready's entry —
-     * but asked from THIS process through the public edge, never through the resolver edge.
+     * The registry's own probe: {@code https://registry.qits.<domain>/v2/}, names-ready's entry —
+     * but asked from THIS process through the host's own resolvers, never through qits-dns.
      * {@code registry-ready} runs before the seed images are pushed, long before
-     * {@code seed-deploy-edge} brings the resolver edge up, and what it proves is the name the
-     * HOST's daemon pushes to. Once the private edge has taken that name, the host's daemon reaches
-     * it through its {@code qits0} node tunnel, which {@code host-join} sets up and proves.
+     * {@code seed-deploy-dns} brings qits-dns up, and what it proves is the name the
+     * HOST's daemon pushes to: the seed registry on this host's 443 ({@code dns-records}). After
+     * {@code host-join}, the host's daemon reaches the deployed registry through its {@code qits0}
+     * node tunnel.
      */
     List<EdgeProbe> registryProbes(String domain) {
         return edgeProbes(domain).stream()
@@ -3207,7 +3206,7 @@ public class PipelinePhases {
 
     /**
      * The container's whole {@code docker create}, as that runner's install line starts it plus one
-     * {@code --dns} per entry of {@code dns} — the resolver edge first (qits-2811).
+     * {@code --dns} per entry of {@code dns} — qits-dns first (qits-2811).
      */
     @FunctionalInterface
     interface RunCommand {
@@ -3259,11 +3258,11 @@ public class PipelinePhases {
      *       gone for good, which no rerun can mend; it stops the boot and names the row.
      * </ul>
      * Every container this starts is started the way qits-2775 starts the runner's own successor
-     * ({@link #createJoinStart}): created with the resolver edge's {@code --dns} list, joined to
+     * ({@link #createJoinStart}): created with qits-dns's {@code --dns} list, joined to
      * {@code qits-private}, then started.
      *
      * @param issued    what the create answered, or nothing when the row was found rather than made
-     * @param resolvers the resolver edge's, from {@code target-localhost}'s own lookup
+     * @param resolvers qits-dns's, from {@code target-localhost}'s own lookup
      * @return the container the runner runs as
      */
     private String startOrResume(PhaseContext ctx, RunnerKind kind, String id, boolean registered,
@@ -3502,8 +3501,8 @@ public class PipelinePhases {
     /**
      * Where the runner dials qits-system when no answer has just said so — composed as qits-system
      * composes it ({@code TargetAddresses.serviceBase}): {@code https://system.qits.<domain>}, the
-     * only address a runner has. qits-system is private, so that name resolves to the private edge
-     * — through the resolver edge's VIP the runner is started with, never through the public edge.
+     * only address a runner has. qits-system is private, so that name resolves to its VIP on
+     * {@code qits-private} — through qits-dns's VIP the runner is started with.
      */
     static String targetUrl(String domain) {
         return "https://system." + PlatformModel.PROJECT + "." + domain;
@@ -3525,7 +3524,7 @@ public class PipelinePhases {
         return EdgeAddresses.host(Boot.REGISTRY_LABEL, domain);
     }
 
-    /** {@code mirror.qits.<domain>}: the pull-through caches, at their name on the private edge. */
+    /** {@code mirror.qits.<domain>}: the pull-through caches, a private name. */
     static String publicMirrorHost(String domain) {
         return EdgeAddresses.host("mirror", domain);
     }
@@ -3539,14 +3538,13 @@ public class PipelinePhases {
      * predecessor by. The three values go in the template's order and the token after them, by
      * NAME; then the page's tuning in the page's order — the three shared volumes of this host.
      * <p>
-     * <b>A {@code docker create}, with the resolver edge's {@code --dns} list</b> (qits-2811) —
+     * <b>A {@code docker create}, with qits-dns's {@code --dns} list</b> (qits-2811) —
      * qits-2775's successor shape, which {@link #createJoinStart} joins to {@code qits-private} and
      * then starts. No {@code --network}: the primary network stays docker's default bridge, as the
      * install line's. qits-system, the idp and the registry are all {@code exposure: private}, so
-     * {@code https://system.qits.<d>} answers {@code 100.96.0.1}, inside the private edge's
-     * WireGuard interface; the runner reaches it only because its first resolver is the resolver
-     * edge's VIP on {@code qits-private}, which answers those names with the private edge's overlay
-     * address. The upstreams after the VIP answer every other name.
+     * {@code https://system.qits.<d>} answers only through qits-dns, whose VIP on
+     * {@code qits-private} is the runner's first resolver and answers each name with the service's
+     * VIP. The upstreams after it answer every other name.
      * <p>
      * The registration token is an environment NAME here and a value only in the process's own
      * environment, masked: never on the command line, never in a log. A registered runner is
@@ -3554,7 +3552,7 @@ public class PipelinePhases {
      *
      * @param token the registration token, or null for a runner that needs none
      * @param url   where the runner dials qits-system — see {@link #targetUrl}
-     * @param dns   the resolver edge's VIP, then the upstreams — {@link PrivateEdgeResolvers.Resolvers#dns()}
+     * @param dns   qits-dns's VIP, then the upstreams — {@link PrivateEdgeResolvers.Resolvers#dns()}
      */
     Cmd targetRunCommand(String targetId, String version, String image, int slots, String token,
                          String url, List<String> dns) {
@@ -3629,9 +3627,9 @@ public class PipelinePhases {
      * <p>
      * <b>After the seed deploys</b>, which is where qits-system comes up — with its database, its
      * outbox and its idp client, all three provisioned by this boot because no deployer exists yet
-     * to do it — and after {@code edge-ready}, because the runner dials
+     * to do it — and after {@code names-ready}, because the runner dials
      * {@code https://system.qits.<domain>} and the idp through the platform's own PRIVATE edge,
-     * which it reaches through the resolver edge (qits-2811): the runner is created with that
+     * which it reaches through qits-dns (qits-2811): the runner is created with that
      * resolver edge's VIP and upstreams as its {@code --dns}, joined to {@code qits-private} and
      * only then started ({@link #createJoinStart}). <b>No resolver edge, no runner</b>: the lookup
      * is awaited (bounded by {@code QITS_EDGE_READY_TIMEOUT}) before anything is declared, and a
@@ -3767,12 +3765,11 @@ public class PipelinePhases {
      * the install line's {@code join_network} takes on every other node, which a target this
      * program declares never gets, because nobody runs its install line.
      * <p>
-     * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-edge} on, every private
-     * name — {@code registry.qits.<domain>} first — is answered by qits-dns inside the tunnel, with
-     * an address reached only through it (100.96.0.1 while the private edge serves the name, the
-     * service's own once it is direct). The host's dockerd pulls every deployment, every
+     * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-artifacts} on, every
+     * private name — {@code registry.qits.<domain>} first — is answered by qits-dns inside the
+     * tunnel, with the service's own VIP, reached only through it. The host's dockerd pulls every deployment, every
      * runner rollover and a warm rerun's runner by that name, so until the host has a {@code qits0}
-     * tunnel each of those pulls times out. So: after {@code edge-ready}, once
+     * tunnel each of those pulls times out. So: after {@code names-ready}, once
      * {@code target-localhost} has settled the target's id, and before {@code target-runner} and
      * the train pull anything.
      * <p>
@@ -3781,14 +3778,14 @@ public class PipelinePhases {
      * ({@code qits:system}, which the join and download doors admit without a registration check),
      * {@code qits-node-tunnel join} in the host's namespaces, the forward removed in a
      * {@code finally}. The bearer goes by environment NAME, masked. A refusal — 409 while no tunnel
-     * holder has reported itself (qits-gateway, seed-deployed before the edge, reports its key on a
-     * cold boot), no {@code /dev/net/tun}, no systemd — fails the phase with the helper's own words.
+     * holder has reported itself (qits-gateway, seed-deployed before it, reports its key on a cold
+     * boot), no {@code /dev/net/tun}, no systemd — fails the phase with the helper's own words.
      * <p>
      * <b>The join does not wait for the tunnel, so this does</b>, bounded by
      * {@code QITS_EDGE_READY_TIMEOUT}: the unit active and a TCP connect from the host's namespace
      * to the tunnel's resolver, 100.96.0.1:53. Then the purpose is proved:
-     * {@code https://registry.qits.<domain>/v2/}, resolved there, answers 401. Neither dials the
-     * private edge, so both hold once qits-3261 retires it.
+     * {@code https://registry.qits.<domain>/v2/}, resolved there, answers 401. Neither dials an
+     * edge.
      * <p>
      * <b>A rerun on a joined host joins nothing</b>: with the unit active and
      * {@link HostJoin#TARGET_FILE} naming this target, there is no forward and no join — only the
@@ -4264,15 +4261,15 @@ public class PipelinePhases {
                     + "its own below.");
             report.add("           The registry, the mirror and the git host publish no port of "
                     + "their own: each is");
-            report.add("           reached at its public name below, through the edge over TLS. "
+            report.add("           reached at its public name below, over TLS. "
                     + "EVERY method on");
             report.add("           those three names needs a bearer, reads included. All three "
                     + "are private: their");
-            report.add("           names resolve to the private edge, 100.96.0.1, which this "
+            report.add("           names resolve to their VIPs on qits-private, which this "
                     + "host reaches through");
             report.add("           its qits0 node tunnel — joined by the host-join phase as the "
                     + "localhost target's");
-            report.add("           node. Containers resolve them through the resolver edge.");
+            report.add("           node. Containers resolve them through qits-dns.");
             report.add("apps:      EVERY SERVICE HAS A HOST OF ITS OWN: " + appHost + "/ serves");
             report.add("           that service's UI at / and its wire routes beside it — idp, "
                     + "ci, projects,");

@@ -6,18 +6,16 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * <b>{@code edge-ready}'s probe of a PRIVATE host, run where the host's real dialler stands</b>
+ * <b>{@code names-ready}'s probe of a PRIVATE host, run where the host's real dialler stands</b>
  * (qits-2811): a plain {@code main} the phase starts in a short-lived helper container on
- * {@code qits-private}, created with {@code --dns <resolver edge VIP> --dns <upstream>…} — the
+ * {@code qits-private}, created with {@code --dns <qits-dns VIP> --dns <upstream>…} — the
  * resolvers this host's runner and every lease it starts are created with.
  * <p>
  * <b>Why a helper at all.</b> {@code system.qits.<domain>} and every other private application's
- * public name answers {@code 100.96.0.1} once the edge has written its record, an address that
- * exists only inside qits-edge-private's WireGuard interface. The one way a container on this host
- * reaches it is to resolve through the resolver edge, whose VIP answers those names with the
- * private edge's overlay address. The payload container's own resolv.conf was fixed when it was
- * created, before the resolver edge existed, so asking from this process would prove a path
- * nothing else on the host takes.
+ * name is answered by qits-dns's overlay view with the service's VIP on {@code qits-private}
+ * (qits-3256). The payload container's own resolv.conf was fixed when it was created, before
+ * qits-dns existed, so asking from this process would prove a path nothing else on the host
+ * takes.
  * <p>
  * <b>Why this class, in the payload image, and not curl.</b> The payload image is the one image
  * the boot holds for certain — it is running in it — and it carries no curl. It carries this jar
@@ -43,7 +41,7 @@ public final class HttpProbe {
 
     /**
      * Each URL's own budget. Shorter than a phase call's 30 s, because one helper asks every private
-     * host in turn and the whole round is one poll of the edge-ready wait.
+     * host in turn and the whole round is one poll of the names-ready wait.
      */
     static final Duration TIMEOUT = Duration.ofSeconds(10);
 

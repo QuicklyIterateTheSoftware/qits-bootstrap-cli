@@ -109,7 +109,7 @@ public final class ComposeTemplate {
             # edge (qits-1434). All three are exposure: private, so their names resolve to the
             # PRIVATE edge (qits-2811): a container reaches them by alias on qits-private, or by
             # name only through the resolver edge's VIP; the host's daemon through the host's qits0
-            # node tunnel, which the host-join phase joins after edge-ready.
+            # node tunnel, which the host-join phase joins after names-ready.
             #
             # TLS, so the daemon needs no `insecure-registries` entry, and no `registry-mirrors`
             # entry either: dockerd sends no credential to a mirror, so mirror.qits.<domain> would

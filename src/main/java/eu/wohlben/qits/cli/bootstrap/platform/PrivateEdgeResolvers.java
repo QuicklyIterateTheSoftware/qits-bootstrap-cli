@@ -24,36 +24,30 @@ import java.util.regex.Pattern;
 
 /**
  * <b>The resolvers a container needs to reach a PRIVATE application by its public name</b>
- * (qits-2811): the resolver edge's VIP on {@code qits-private} first, then the upstreams that answer
+ * (qits-2811): qits-dns's VIP on {@code qits-private} first, then the upstreams that answer
  * every other name. It is the fourth copy of one lookup, and it is a copy on purpose: there is no
  * shared code to call. qits-system-runner-daemon's {@code PrivateEdge.lookup()} (which qits-2775
  * starts the platform host's runner successor with), qits-containers' {@code PrivateEdgeResolver}
  * and qits-deployments' {@code SwarmDeploymentDriver.resolverVip()} each restate it, and none of
  * their jars is on this classpath. Walk the same order as they do, or a container started here
- * resolves through a different edge than its successor will.
+ * resolves through a different resolver than its successor will.
  * <p>
  * <b>Why the boot needs it at all.</b> Nearly every application the seed deploys is
- * {@code exposure: private}, so once the edge writes their records, {@code system.qits.<domain>}
- * and its siblings answer {@code 100.96.0.1} — an address that exists only inside
- * qits-edge-private's WireGuard interface. The one way a container on this host reaches it is to
- * resolve through the resolver edge, whose VIP answers those names with the private edge's overlay
- * address. The payload container's own resolv.conf was fixed when it was created, before the
- * resolver edge existed, so what needs this is everything the boot STARTS after the resolver edge
- * is up: this host's runner ({@code target-localhost}) and the helper {@code edge-ready} probes
+ * {@code exposure: private}. qits-dns's overlay view answers {@code system.qits.<domain>} and its
+ * siblings with each service's VIP on {@code qits-private} (qits-3256). The payload container's own
+ * resolv.conf was fixed when it was created, before qits-dns existed, so what needs this is
+ * everything the boot STARTS after qits-dns is up: this host's runner ({@code target-localhost})
+ * and the helper {@code names-ready} probes
  * through, each created with {@code --dns <vip> --dns <upstream>…} and connected to
  * {@code qits-private}.
  * <p>
  * The steps, read-only:
  * <ol>
  *   <li>{@code docker network inspect --format {{.Id}} qits-private} — the overlay's id;
- *   <li>{@link #APPLICATIONS} in order — {@code qits-dns}, {@code qits-edge-overlay}, then
- *       {@code qits-edge-private}:
- *       {@code docker service ls -q --filter label=qits.platform.deployments.app-name=<app>}. An
- *       application with NO service is skipped for the next (the ordinary state of
- *       {@code qits-edge-overlay} before anything deploys it); any other answer — two services, a
- *       refused listing, no VIP on the overlay — stops the walk with a miss, exactly as
- *       {@code PrivateEdge} does, so a passing docker hiccup never flips a container onto the
- *       fallback edge;
+ *   <li>{@link #APPLICATIONS} — {@code qits-dns} alone since qits-3261 retired the edges:
+ *       {@code docker service ls -q --filter label=qits.platform.deployments.app-name=<app>}. No
+ *       service is a miss that names the phase that brings one; two services, a refused listing or
+ *       no VIP on the overlay is a miss with its reason;
  *   <li>{@code docker service inspect --format} over {@code .Endpoint.VirtualIPs}: the one entry on
  *       the overlay's id is the VIP, its {@code /prefix} stripped;
  *   <li>the upstreams, from the resolv.conf text the caller hands in ({@link #upstreams}): the
@@ -66,22 +60,18 @@ import java.util.regex.Pattern;
  * <p>
  * <b>All or nothing, and it never throws.</b> Only the overlay, exactly one VIP and at least one
  * upstream make an answer: {@code --dns} REPLACES the resolvers rather than prepending, so a
- * VIP-only list would answer every public name with the edge's REFUSED. Anything else is a
+ * VIP-only list would answer every public name with qits-dns's REFUSED. Anything else is a
  * {@link Lookup#miss} carrying the reason in words a person can act on — the caller fails its phase
- * with it; it never falls back to a container off the private edge.
+ * with it; it never falls back to a container without qits-dns.
  */
 public final class PrivateEdgeResolvers {
 
     /**
-     * The resolver preference, in order: {@code qits-dns} first (qits-3256, qits-3270), the
-     * platform's DNS, which answers every name; then the two edges it replaces (qits-2304) —
-     * {@code qits-edge-overlay}, the start-first resolver on {@code qits-private}, ahead of
-     * {@code qits-edge-private}. The same order as the deployer's
-     * {@code qits.deployments.swarm.private-edge.resolver-applications}. An application with no
-     * service is skipped, so the walk keeps working once qits-3261 retires both edges.
+     * The resolvers, in order of preference: {@code qits-dns} alone (qits-3256, qits-3270). The
+     * two edges that used to follow it are retired (qits-3261). The same list as the deployer's
+     * {@code qits.deployments.swarm.private-edge.resolver-applications}.
      */
-    public static final List<String> APPLICATIONS =
-            List.of("qits-dns", "qits-edge-overlay", "qits-edge-private");
+    public static final List<String> APPLICATIONS = List.of("qits-dns");
 
     /** qits-deployments' {@code DeploymentDriver.APP_NAME_LABEL}: every swarm service it deploys carries it. */
     public static final String APP_NAME_LABEL = "qits.platform.deployments.app-name";
@@ -109,10 +99,10 @@ public final class PrivateEdgeResolvers {
     private static final Pattern HOST_FORM = Pattern.compile("host\\((.*)\\)");
 
     /**
-     * <b>What a container on the private edge is started with</b>: {@link #dns()} as its
+     * <b>What a container on qits-private is started with</b>: {@link #dns()} as its
      * {@code --dns} list, in order, and {@link #network} as the network it is connected to.
      *
-     * @param vip       the resolver edge's virtual IP on {@code qits-private}
+     * @param vip       qits-dns's virtual IP on {@code qits-private}
      * @param upstreams the resolvers for every other name, never empty
      * @param network   {@code qits-private}
      */
@@ -195,7 +185,7 @@ public final class PrivateEdgeResolvers {
 
     private static String unreadable(RuntimeException e) {
         return RESOLV_CONF + " could not be read (" + e.getMessage()
-                + "), so there is no upstream resolver to follow the edge's VIP";
+                + "), so there is no upstream resolver to follow qits-dns's VIP";
     }
 
     /** The class javadoc's steps, with the upstreams read from {@code resolvConf}. Never throws. */
@@ -203,14 +193,13 @@ public final class PrivateEdgeResolvers {
         try {
             return resolve(resolvConf == null ? "" : resolvConf);
         } catch (RuntimeException e) {
-            return Lookup.miss("the resolver edge lookup failed: " + e.getMessage());
+            return Lookup.miss("the resolver lookup failed: " + e.getMessage());
         }
     }
 
     /**
-     * <b>Waits, bounded, until the resolver edge answers the lookup</b> — it comes up at
-     * {@code seed-deploy-edge}, the last seed deploy, as a variant of qits-edge, so the first
-     * phase after it may be early. Through {@link Waiter#await}, so the wait shows what it polls
+     * <b>Waits, bounded, until qits-dns answers the lookup</b> — it comes up at
+     * {@code seed-deploy-dns}, and a phase after it may still be early. Through {@link Waiter#await}, so the wait shows what it polls
      * and the last reason it missed; a timeout throws {@link java.util.concurrent.TimeoutException}
      * naming that reason. Part of the {@code QITS_EDGE_READY_TIMEOUT} budget, by the caller's choice.
      *
@@ -225,7 +214,7 @@ public final class PrivateEdgeResolvers {
     public Resolvers await(PhaseContext ctx, Duration timeout, Duration interval,
                            Supplier<String> resolvConf, Waiter.Clock clock,
                            Waiter.Sleeper sleeper) throws Exception {
-        return Waiter.await(ctx, "the resolver edge on " + network, timeout, interval, () -> {
+        return Waiter.await(ctx, "the resolver on " + network, timeout, interval, () -> {
             String text;
             try {
                 text = resolvConf.get();
@@ -256,7 +245,7 @@ public final class PrivateEdgeResolvers {
                 List<String> upstreams = upstreams(resolvConf, found.vip(), subnets());
                 if (upstreams.isEmpty()) {
                     return Lookup.miss("the resolv.conf names no upstream resolver besides the"
-                            + " edge's VIP " + found.vip() + ", loopback and " + network
+                            + " resolver's VIP " + found.vip() + ", loopback and " + network
                             + "'s own subnet — and a resolver list holding only the VIP would"
                             + " answer every public name REFUSED");
                 }
@@ -267,7 +256,7 @@ public final class PrivateEdgeResolvers {
             }
             absentFrom.add(application);
         }
-        return Lookup.miss("no resolver edge is deployed yet: no swarm service labelled "
+        return Lookup.miss("no resolver is deployed yet: no swarm service labelled "
                 + APP_NAME_LABEL + "=<application> for any of " + absentFrom
                 + " — qits-dns comes up at seed-deploy-dns");
     }

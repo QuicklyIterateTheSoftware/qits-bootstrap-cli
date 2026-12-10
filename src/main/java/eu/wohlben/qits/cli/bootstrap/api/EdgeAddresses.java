@@ -16,12 +16,12 @@ import java.util.function.Supplier;
  * name {@code https://<label>.qits.<domain>} once the edge serves it, and this class is where that
  * is decided. Early in a bootstrap there is no edge to go through yet: the seed edge starts with a
  * placeholder certificate and the deployed one comes last of the seed deploys. From the moment
- * {@code edge-ready} has proved the edge serves a public application's name, every call to that
+ * {@code names-ready} has proved the edge serves a public application's name, every call to that
  * service goes to the name instead, with the bootstrap's own bearer, and stays there for the rest
  * of the run: the switch is a LATCH. Nothing here can flip a service back, because nothing here is
  * allowed to. A private application never moves — see the last paragraph.
  * <p>
- * <b>The signal is the {@code edge-ready} phase passing</b>, and only for the names it proved.
+ * <b>The signal is the {@code names-ready} phase passing</b>, and only for the names it proved.
  * That phase asks the edge over HTTPS with the JVM's own trust store, at each public name, for a
  * path the service answers — a private one from a helper resolving through the resolver edge, as
  * the runner does; a pass is a certificate this program trusts and a route the edge
@@ -37,9 +37,9 @@ import java.util.function.Supplier;
  * <b>Proven is not routed: only a PUBLIC application moves</b> (qits-2811). A private
  * application's public name resolves to the private edge, at an address that exists only inside
  * the WireGuard tunnel and behind the resolver edge's VIP — neither of which this run's container
- * resolves through ({@code edge-ready} proves it from a helper that does) — while its wire alias
+ * resolves through ({@code names-ready} proves it from a helper that does) — while its wire alias
  * keeps answering on {@code qits-private}, which the
- * {@code network} phase joins. So the latch records every name {@code edge-ready} proved
+ * {@code network} phase joins. So the latch records every name {@code names-ready} proved
  * ({@link #proven}, which is what gates the host daemon's registry pushes), but {@link #base}
  * moves a label onto its public name only when the predicate it was built with says its
  * application is public ({@code PlatformModel.publicLabel}). Every latched label — ci, projects,
@@ -78,7 +78,7 @@ public final class EdgeAddresses {
     }
 
     /**
-     * <b>The edge is ready for these labels.</b> Called by {@code edge-ready} once it has proved
+     * <b>The edge is ready for these labels.</b> Called by {@code names-ready} once it has proved
      * each name. Idempotent and only ever widening: a label already served stays served.
      *
      * @throws IllegalStateException when no domain is configured
@@ -99,7 +99,7 @@ public final class EdgeAddresses {
     }
 
     /**
-     * Whether {@code edge-ready} (or {@code registry-ready}) proved the edge serves this label over
+     * Whether {@code names-ready} (or {@code registry-ready}) proved the edge serves this label over
      * a trusted certificate — whatever the application's exposure, so the answer to "may the host
      * daemon push to {@code registry.qits.<domain>}" rather than "where does this run dial it".
      */

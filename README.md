@@ -160,37 +160,38 @@ first seed deploy on, a private application's alias answers only on `qits-privat
 - **A private host's PUBLIC name is not reachable from this container.** `system.qits.<domain>`
   and its siblings resolve to addresses on the private network. A container on this host reaches
   them only by resolving through **qits-dns's VIP** on `qits-private` (`PrivateEdgeResolvers`; the
-  old resolver edges are only fallbacks now, and a cold boot deploys none, qits-3273). The payload's
+  resolver edges are retired, qits-3261). The payload's
   own resolv.conf was fixed before qits-dns existed, so the boot never dials those names itself.
   What dials them is what the boot STARTS after `seed-deploy-dns`, each created with
   `--dns <vip> --dns <upstream>…` (the upstreams from the payload's `# ExtServers:` line, less
   loopback, the VIP and every `qits-private` address):
-  - **`edge-ready` probes every private host from a short-lived helper** —
+  - **`names-ready` probes every private host from a short-lived helper** —
     `docker run --rm --network qits-private --dns <vip> --dns <upstream>… --entrypoint java
     <payload image> -cp /opt/qits/app/* …HttpProbe <url>…`, the payload image's own JVM and trust
     store, so "served" means what it always meant. It first waits, from the same
-    `QITS_EDGE_READY_TIMEOUT` budget, for the resolver edge to answer the lookup. A **421** — the
-    public edge naming a host it withdrew to the private edge — is never served.
+    `QITS_EDGE_READY_TIMEOUT` budget, for qits-dns to answer the lookup. A **421** — a service
+    refusing a host it does not serve — is never served.
   - **`target-runner` starts this host's runner the way qits-2775 starts its successor**:
     `docker create` with the install line's contract plus the `--dns` list, then
-    `docker network connect qits-private <id>`, then `docker start <id>`. No resolver edge, no
+    `docker network connect qits-private <id>`, then `docker start <id>`. No qits-dns, no
     runner: the phase fails naming what is missing, and never starts a bridge-only runner.
 - **The host's dockerd** pulls and pushes `registry.qits.<domain>` and `mirror.qits.<domain>` by
-  name. Both are private, so once the edge has withdrawn them the daemon reaches them only through
-  this host's `qits0` node tunnel to the private edge. **`host-join` joins it** (qits-2830), right
+  name. Until `seed-deploy-artifacts`, the registry's name is the seed registry on this host's 443
+  (`dns-records` writes it). After that both names are private, and the daemon reaches them only
+  through this host's `qits0` node tunnel, held by qits-gateway. **`host-join` joins it** (qits-2830), right
   after `target-localhost` has settled the target's id and before `target-runner` or the train
   pulls anything — see phase 80 in "What it does, in order".
 
 **The latch is kept, and today it moves nothing.** Every platform call to a PUBLIC application may
-go through the public edge, `https://<label>.qits.<domain>`, once `edge-ready` has proved that
+go through the public edge, `https://<label>.qits.<domain>`, once `names-ready` has proved that
 name; until then, and for a private application always, the run dials the alias:
 
 | phase | until | qits-ci, qits-projects, the idp, qits-artifacts | how it authenticates |
 |---|---|---|---|
-| before the edge is ready | `edge-ready` passes | their wire aliases (`<env>-qits-<app>:8080`), over `qits-private` once each is deployed — the store's PUSHES go to `https://registry.qits.<domain>` as soon as `registry-ready` proves that name's certificate, before the first image push | the bootstrap's own bearer |
+| before the edge is ready | `names-ready` passes | their wire aliases (`<env>-qits-<app>:8080`), over `qits-private` once each is deployed — the store's PUSHES go to `https://registry.qits.<domain>` as soon as `registry-ready` proves that name's certificate, before the first image push | the bootstrap's own bearer |
 | after the edge is ready | the end of the run | the same aliases: all four are private, so the latch records their names as proven and moves none of them. A public application's label would move to `https://<label>.qits.<domain>` | the bootstrap's own bearer |
 
-**The signal is the `edge-ready` phase passing**, and nothing weaker: it asks each name over HTTPS
+**The signal is the `names-ready` phase passing**, and nothing weaker: it asks each name over HTTPS
 with the JVM's own trust store — a private one from the helper above — so a pass is a certificate
 this program trusts AND a route the edge serves; the edge's own health on its alias would prove
 neither. A pass latches `Boot.addresses` (`EdgeAddresses`) for the labels it proved, and only a
@@ -324,7 +325,7 @@ the same names `qits-local-up.sh` read:
 | `QITS_DEPLOY_TIMEOUT` | `3600` | seconds to wait per application deployment |
 | `QITS_RELEASE_TIMEOUT` | `3600` | seconds to wait per replayed release run |
 | `QITS_HEALTH_TIMEOUT` | `120` | seconds to wait per seed service |
-| `QITS_EDGE_READY_TIMEOUT` | `1800` | seconds the `edge-ready` gate waits for the resolver edge and then for the platform's edge to serve what this host's runner dials — over the certificate the edge orders itself; `target-localhost` waits for the resolver edge with the same bound, and `host-join` for this host's `qits0` tunnel to reach the tunnel's resolver |
+| `QITS_EDGE_READY_TIMEOUT` | `1800` | seconds the `names-ready` gate waits for qits-dns and then for the platform's names to serve what this host's runner dials — over the certificate qits-certificates orders; `target-localhost` waits for qits-dns with the same bound, and `host-join` for this host's `qits0` tunnel to reach the tunnel's resolver |
 | `QITS_POLL_INTERVAL` | `10` | seconds between polls |
 | `QITS_ENV_NAME` | `prod` | the environment. It is the **platform environment** — the one tier every release enters at, and the one the platform plane is deployed into — and it is inside every wire alias, every deployed container name and every idp client id. There is no deploy ref beside it. `--platform-env` is the same knob for one run |
 | `QITS_IDP_CLIENT_<ID>_SECRET` | generated | pin the BOOTSTRAP's own idp client secret instead of generating it — `<ID>` is `<env>-qits-bootstrap`, the one credential this program still holds. Every other client is created against the running idp and its secret is kept in qits-deployments' registry, so there is nothing here to pin |
@@ -863,12 +864,12 @@ container. A platform whose targets are somebody else's is left alone — see ph
 
 **So a fresh estate ends with ONE runner on its own host, a plain container**:
 `qits-system-runner-<id8>-<version>`, created with the install line's container contract on
-docker's default bridge plus `--dns <resolver edge VIP> --dns <upstream>…`, joined to
+docker's default bridge plus `--dns <qits-dns VIP> --dns <upstream>…`, joined to
 `qits-private`, and only then started — the shape qits-2775 gives the runner's own successor.
 qits-system, the idp and the registry are all private, so their names
 (`https://system.qits.<domain>`, `https://idp.qits.<domain>`, `https://registry.qits.<domain>`)
-resolve through that VIP to the private edge; the public edge answers them 421. With no resolver
-edge the phase fails naming what is missing. The closing report names the container. The target replaced the
+resolve through that VIP to each service's own VIP. With no qits-dns the phase fails naming what
+is missing. The closing report names the container. The target replaced the
 workspaces runner (qits-1535) and the CI runner (qits-1547) this boot used to start: CI runs,
 workspaces and, after the desk cutover, the desks of this host are all leases on it.
 
@@ -911,7 +912,7 @@ workspaces and, after the desk cutover, the desks of this host are all leases on
 | 65 | reconcile the `prod` environment in qits-deployments by PATCH — never delete, which would tear down the platform. Before the first deployment: without a designated platform environment the manual door answers 202 and deploys nothing |
 | 66 | **write this installation's settings into the deployer's settings store** (`deployment-settings`, qits-765): one `PUT /deployments/api/settings/{application}/{environment}/{key}` per row of `DeploymentSettings`, under the bootstrap's own `qits:system` bearer. The deployer takes every deployment's environment from those rows and nothing else, so they are written here — after the environment reconcile proves it answers writes, before the first deployment it makes: qits-githost and qits-projects get the push token, qits-oci-postgresql its password (for a redeploy; nothing in the boot deploys it), the edge its ACME account rows before its own seed deploy — TLS wiring and the ACME on/production defaults are the edge image's own now (qits-2009), so only a row where this installation differs from them is stated: `QITS_EDGE_ACME_ENABLED` only to turn ACME off, `QITS_EDGE_ACME_MODE` only for a mode other than production — qits-ci the daemon override, and the deployer itself its domain, admin password, registry auth (and `QITS_PORT` plus the registry host names when the port is not 8080), read at its self-update last of the train. A PUT is an upsert, so a rerun writes the same rows again; no value is printed |
 | 67–78 (*) | **step two: the seed images, put live by the deployer before anything is built** — qits-platform-idp, **qits-certificates** (qits-2524, qits-2645: the platform's own certificate authority, directly after the idp whose client it holds — see `PlatformModel.SEED_DEPLOYED`), qits-projects, qits-workspaces, qits-events, qits-platform-mirror, qits-artifacts, qits-githost, qits-containers, qits-ci, qits-system, **qits-network-access** (qits-2830: directly before the edge, so its image is pulled while the seed edge still serves the registry publicly and it is running when the edge's deployment brings the private edge up — it reads `PrivateEdgeAnnounced`, and its join door answers 409 until it has; like qits-certificates it has no block in the seed stack, and the deployer creates it fresh with its two databases on the private postgres and its idp client), **qits-gateway** (qits-3284: after qits-network-access and before the edge; it starts in standby while the edge holds the tunnel and takes it over only by its own cutover spec; a seed-deploy-only service with no release tag is passed by, image and deploy both), qits-platform-edge, in the train's order. **qits-dns** (qits-3256, D6) is seeded directly after qits-events, because both edge resolvers forward to it from their first deployment; it has no block in the seed stack either. qits-public is not seeded: the train deploys it. Each pushes `main` and its newest release tag quietly, then hands the deployer that version at its manual door, `POST /deployments/api/events/software-released` (`qits:system`, which the bootstrap's own idp client holds), and waits for the row. **It is recorded as `SEED_DEPLOYED_<APP>=<version>` in `.qits-bootstrap.env` BEFORE the door is posted**: from then on the deployer holds a request for that version, so the release run's own `SoftwareRelease` of it is not newer and deploys nothing — the train has to know to hand it over again. An application already live at that version is neither deployed nor recorded. The deployer itself is not among them: its self-update stays last of the train,. **The edge's phase retires the bootstrap ingress**, after its source is on the git host and before its service is created. (*) qits-certificates and qits-network-access added one phase each here, and `seed-image-network-access` one in step one; every phase number below this row in this walkthrough predates them and is not renumbered |
-| 78 | **the platform's edge serves what the target is about to dial**: `https://system.qits.<domain>/system/api/targets/install.sh`, `https://ci.qits.<domain>/ci/q/health/ready`, `https://idp.qits.<domain>/idp/token`, `https://registry.qits.<domain>/v2/` and `https://projects.qits.<domain>/projects/q/health/ready` — the names the target's runner and the ci-daemon in each CI slot dial — each answering with its own status over a certificate the JVM trusts; a failed handshake, a 5xx, a 404 or a 421 keeps it waiting, for at most `QITS_EDGE_READY_TIMEOUT`. All five are private hosts, so the phase first waits, from the same budget, for the resolver edge's VIP on `qits-private` and then asks them from one short-lived helper per poll on `qits-private`, created with `--dns <vip> --dns <upstream>…` in the payload image (qits-2811); no resolver edge fails the phase naming the miss. No domain, or `QITS_ACME_MODE` staging or off, can never pass, so each is refused before the boot starts, and again here. It probed qits-ci's runner install script until that door went (qits-1547). **A pass is the run's edge-ready signal**: it latches the names it proved, and a PUBLIC application's would move off its alias for good — all five are private, so this run stays on their aliases over `qits-private` — see [Running it](#running-it) |
+| 78 | **the platform's edge serves what the target is about to dial**: `https://system.qits.<domain>/system/api/targets/install.sh`, `https://ci.qits.<domain>/ci/q/health/ready`, `https://idp.qits.<domain>/idp/token`, `https://registry.qits.<domain>/v2/` and `https://projects.qits.<domain>/projects/q/health/ready` — the names the target's runner and the ci-daemon in each CI slot dial — each answering with its own status over a certificate the JVM trusts; a failed handshake, a 5xx, a 404 or a 421 keeps it waiting, for at most `QITS_EDGE_READY_TIMEOUT`. All five are private hosts, so the phase first waits, from the same budget, for the resolver edge's VIP on `qits-private` and then asks them from one short-lived helper per poll on `qits-private`, created with `--dns <vip> --dns <upstream>…` in the payload image (qits-2811); no resolver edge fails the phase naming the miss. No domain, or `QITS_ACME_MODE` staging or off, can never pass, so each is refused before the boot starts, and again here. It probed qits-ci's runner install script until that door went (qits-1547). **A pass is the run's names-ready signal**: it latches the names it proved, and a PUBLIC application's would move off its alias for good — all five are private, so this run stays on their aliases over `qits-private` — see [Running it](#running-it) |
 | 79 | **declare this host's target** (`target-localhost`) — but only when qits-system lists NO target, or when its `localhost` target carries the id this installation recorded (`LOCALHOST_TARGET_ID` in `.qits-bootstrap.env`). A lone `localhost` that never registered and was never seen is the crash window between the create and the record, and counts as ours. **Any other listing is a skip, and phase 70 skips with it**: the live estate's targets are machines a person installed, and a re-bootstrap there starts nothing. For a target of ours: declare it (`POST /system/api/targets`, `{name: localhost, description, reservations{ci: QITS_CI_CONCURRENT_BUILDS, workspace: 1, desk: 1}}`) and record its id at once. A runner image neither on this host nor in the store stops the phase here, before anything is declared; pulling one the store holds waits for `target-runner` |
 | 80 | **join this host to the private network as that target's node** (`host-join`, qits-2830) — README "Joining by hand" of qits-network-access-service, automated. A temporary `alpine/socat` on `qits-private` publishes `127.0.0.1:18090` → `<env>-qits-network-access:8080`; a privileged `alpine:3` with the host's network fetches `GET /network-access/api/nodes/qits-node-tunnel` through it with the bootstrap's own `qits:system` bearer and installs it at `/usr/local/bin/qits-node-tunnel` (0755); `qits-node-tunnel join --url http://127.0.0.1:18090/network-access --target <id> --name <the host's short name>` runs in the host's mount and network namespaces (`nsenter -t 1 -m -n`); the target is recorded in `/etc/qits/node-tunnel/bootstrap-target`; the forward is removed in a `finally`. The bearer is the environment NAME `QITS_SYSTEM_RUNNER_REGISTRATION_TOKEN` on both command lines, its value only in the docker client's environment, masked. A refusal — 409 while no tunnel holder (qits-gateway) has reported itself, no `/dev/net/tun`, no systemd — fails the phase with the helper's own words. Then, bounded by `QITS_EDGE_READY_TIMEOUT`, it waits until `systemctl is-active qits-node-tunnel` and a TCP connect from the host's namespace to the tunnel's resolver, `100.96.0.1:53`, both succeed, and proves the purpose: `docker run --dns 100.96.0.1 curlimages/curl https://registry.qits.<domain>/v2/` answers 401, or the phase fails. Neither dials the private edge (qits-3284). **A rerun on a joined host joins nothing**: with the unit active and the record naming this target there is no forward and no join, only the wait and the proof. A host joined by hand has no record and is joined once more; the helper keeps its key, so the door answers the same peer |
 | 81 | **start this host's target runner** (`target-runner`): pull the runner image by its registry name when this host does not hold it — a host pull of the private registry, through the tunnel phase 80 proved; make sure `qits_shared_dot_claude`, `qits_shared_m2` and `qits_shared_pnpm` exist; then start the container labelled with that id if one exists (one created and never started is removed first), or create it with the install line's container contract — `--restart unless-stopped`, the two `qits.system.runner.*` labels, the socket, `qits-system-runner-state-<id8>:/var/lib/qits-system-runner`, `QITS_SYSTEM_RUNNER_ID`, `_SLOTS` (`TargetSlots`: the CI share plus `max(2, floor((total GiB - 10 - 6 × CI) / 4))`), `_URL` (what the answer's install line names), the registration token by NAME, then `_CREDENTIAL_VOLUME`, `_M2_VOLUME` and `_PNPM_VOLUME` naming the three shared volumes, plus one `--dns` per resolver: the resolver edge's VIP, then the upstreams. No `--network` — the default bridge — then `docker network connect qits-private <id>`, then `docker start <id>`, qits-2775's successor shape; the resolver edge is awaited before anything is declared, and without one the phase fails naming the miss. A registered target is started with no token, on the client its state volume holds. Refused with `QITS_MACHINE_AUTH=0`: the runner's socket reads its subject off a validated bearer |
@@ -1286,7 +1287,7 @@ whose data a bootstrap replaces.
     QITS_ACME_MODE=production            # required: anything else is refused at preflight
     QITS_ACME_EMAIL=hostmaster@<domain>  # optional, this is the default
     QITS_EDGE_READY_TIMEOUT=1800         # optional; bounds docker-anchor, registry-ready,
-                                         # registry-tunnel and edge-ready
+                                         # registry-tunnel and names-ready
 
 Then `./qits-local-up.sh` from the wrapper, or the `curl … | bash` installer.
 
@@ -1311,7 +1312,7 @@ after the arrow are what to look at if it does not.
 | `host-join` | `qits-node-tunnel` is active and reaches `100.96.0.1:53` | `journalctl -u qits-node-tunnel` |
 | `seed-deploy-artifacts` | the seed registry twin is gone and the deployed qits-artifacts runs | `docker service ls` |
 | `registry-tunnel` | `registry.qits.<domain>/v2/` answers 401 through the tunnel's resolver | the phase log; a 000 means qits-artifacts is not `ingress: direct` yet |
-| `edge-ready` | system, idp, ci and the registry answer through qits-dns's VIP | the phase log names each host's last answer |
+| `names-ready` | system, idp, ci and the registry answer through qits-dns's VIP | the phase log names each host's last answer |
 | `target-*`, `plan-train`, `deploy-*` | the target connects, every train deploy turns green, and no `deploy-edge` phase exists | `qits ci runs` |
 | closing report | `tls: ISSUED … real Let's Encrypt certificate` once the order lands | `openssl s_client -connect registry.qits.<domain>:443` shows a Let's Encrypt issuer |
 
