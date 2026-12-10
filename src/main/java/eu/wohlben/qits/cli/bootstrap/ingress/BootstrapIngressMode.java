@@ -4,10 +4,10 @@ package eu.wohlben.qits.cli.bootstrap.ingress;
  * <b>Where the disposable ingress listens, decided once per run and read everywhere.</b>
  * <p>
  * Three answers, and the third one exists because a cold host has no certificate. Public mode was
- * written for a RE-bootstrap: the machine keeps {@code qits-edge-letsencrypt}, the pair from the
- * last run is on it, and the ingress serves the domain over TLS on the same URL the real edge takes
- * over afterwards. On a machine that has never run this platform that volume is empty, the ingress
- * dies at startup on {@code NoSuchFileException: /cert/lets-encrypt.key}, nothing holds the host's
+ * written for a RE-bootstrap: the machine keeps {@code qits-certificates-seed-tls}, the pair the
+ * last seed qits-certificates exported is on it, and the ingress serves the domain over TLS. On a
+ * machine that has never run this platform that volume is empty, and a TLS listener would die at
+ * startup on {@code NoSuchFileException: /cert/current/tls.key}, nothing holds the host's
  * ports — and every seed image build, which resolves the qits jars through the address below, fails
  * with "Connection refused" seconds later. That is where the 2026-09-05 bootstrap of a fresh Debian
  * host died, at the first seed image.

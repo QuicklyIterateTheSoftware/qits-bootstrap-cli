@@ -3,6 +3,7 @@ package eu.wohlben.qits.cli.bootstrap.ingress;
 import eu.wohlben.qits.cli.bootstrap.config.BootstrapConfig;
 import eu.wohlben.qits.cli.bootstrap.phases.Boot;
 import eu.wohlben.qits.cli.bootstrap.platform.Docker;
+import eu.wohlben.qits.cli.bootstrap.platform.DomainTokens;
 import eu.wohlben.qits.cli.bootstrap.platform.PlatformModel;
 import eu.wohlben.qits.cli.bootstrap.proc.Cmd;
 import eu.wohlben.qits.cli.bootstrap.proc.ProcessResult;
@@ -30,14 +31,20 @@ public final class BootstrapIngressLifecycle {
     private static final String LABEL = "qits.bootstrap.ingress";
     private static final String STATE_FILE = ".qits-bootstrap-edge.env";
     /**
-     * What public mode serves, and what decides whether it can: the retired edges' certificate
-     * volume. Nothing writes it any more (qits-3257, qits-3261), so the pair on it ages out; a host
-     * where it is empty or absent gets the port-80 mode.
+     * What public mode serves, and what decides whether it can (qits-3261): the volume the seed
+     * qits-certificates exports its served certificate to for the seed registry
+     * ({@code DomainTokens.SEED_TLS_VOLUME}). A rerun finds the pair the last seed exported; a cold
+     * host finds it empty and gets the port-80 mode. Never {@code qits-certificates-ca}: that
+     * volume holds the CA key.
      */
-    static final String CERTIFICATE_VOLUME = "qits-edge-letsencrypt";
-    /** The two files the ingress is configured with. Their presence IS the mode decision. */
-    static final String CERTIFICATE = "/cert/lets-encrypt.crt";
-    static final String CERTIFICATE_KEY = "/cert/lets-encrypt.key";
+    static final String CERTIFICATE_VOLUME = DomainTokens.SEED_TLS_VOLUME;
+    /**
+     * The two files the ingress is configured with, in the export's layout ({@code SeedExport} in
+     * qits-certificates-service): {@code current} links the newest version. Their presence IS the
+     * mode decision.
+     */
+    static final String CERTIFICATE = "/cert/current/tls.crt";
+    static final String CERTIFICATE_KEY = "/cert/current/tls.key";
     /** The mode as the state file spells it, so a retry serves what the first attempt started. */
     static final String MODE_KEY = "QITS_BOOTSTRAP_INGRESS_MODE";
     private final Boot boot;

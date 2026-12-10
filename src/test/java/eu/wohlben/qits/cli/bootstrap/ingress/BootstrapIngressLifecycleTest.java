@@ -28,6 +28,21 @@ class BootstrapIngressLifecycleTest {
             "QITS_DOMAIN", "wohlben.eu",
             "QITS_BOOTSTRAP_INGRESS_PUBLIC", "true");
 
+    /**
+     * <b>The pair is the seed qits-certificates' export</b> (qits-3261): the volume it writes for
+     * exactly this, in its {@code current/tls.*} layout — never the retired edges' volume, and never
+     * the CA volume, which holds the CA key.
+     */
+    @Test
+    void theCertificateComesFromTheSeedExport() {
+        assertThat(BootstrapIngressLifecycle.CERTIFICATE_VOLUME)
+                .isEqualTo(eu.wohlben.qits.cli.bootstrap.platform.DomainTokens.SEED_TLS_VOLUME)
+                .isNotEqualTo(eu.wohlben.qits.cli.bootstrap.platform.DomainTokens.CA_VOLUME)
+                .isNotEqualTo("qits-edge-letsencrypt");
+        assertThat(BootstrapIngressLifecycle.CERTIFICATE).isEqualTo("/cert/current/tls.crt");
+        assertThat(BootstrapIngressLifecycle.CERTIFICATE_KEY).isEqualTo("/cert/current/tls.key");
+    }
+
     @Test
     void thePublicTlsModeIsTheDomainOverHttps() {
         assertThat(ingress(DOMAIN, BootstrapIngressMode.PUBLIC_TLS).address())
