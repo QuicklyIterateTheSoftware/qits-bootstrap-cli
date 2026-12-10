@@ -116,6 +116,27 @@ class WrapperDirTest {
     }
 
     /**
+     * <b>The Go registry is the marker once the Java service left the wrapper</b> (qits-3560): a
+     * wrapper that declares only qits-artifacts-goservice is still a wrapper.
+     */
+    @Test
+    void theGoRegistryIsTheMarkerWithoutTheJavaService() throws IOException {
+        Path root = Files.createDirectories(temp.resolve("go-registry"));
+        Files.writeString(root.resolve(".gitmodules"), """
+                [submodule "qits-artifacts-goservice"]
+                	path = components/qits-artifacts/qits-artifacts-goservice
+                	url = ../qits-artifacts-goservice.git
+                """, StandardCharsets.UTF_8);
+
+        assertThat(WrapperDir.isWrapper(root)).isTrue();
+
+        Path onDisk = Files.createDirectories(temp.resolve("go-registry-no-gitmodules"));
+        Files.createDirectories(onDisk.resolve("components/qits-artifacts/qits-artifacts-goservice"));
+
+        assertThat(WrapperDir.isWrapper(onDisk)).isTrue();
+    }
+
+    /**
      * The same wrapper with no readable {@code .gitmodules}: the directory on disk is the second
      * arm, and it has to know both layouts as well as every spelling of the store.
      */

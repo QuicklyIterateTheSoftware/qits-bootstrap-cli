@@ -64,7 +64,7 @@
         <qits.deployments-golden-masters.version>2026.1210.102255</qits.deployments-golden-masters.version>
         <qits.idp-golden-masters.version>2026.1209.123506</qits.idp-golden-masters.version>
         <qits.githost-golden-masters.version>2026.1209.223215</qits.githost-golden-masters.version>
-        <qits.artifacts-golden-masters.version>2026.1210.125834</qits.artifacts-golden-masters.version>
+        <qits.artifacts-goservice-golden-masters.version>2026.1210.113845</qits.artifacts-goservice-golden-masters.version>
         <!-- qits-system's (qits-1535): the targets doors the target-* phases call. The pinned
              release predates the targets module, so every row against it is pending until a
              qits-maintenance bump brings its states. qits-workspaces has no pin any more: the
@@ -272,8 +272,8 @@
         </dependency>
         <dependency>
             <groupId>eu.wohlben.qits</groupId>
-            <artifactId>qits-artifacts-golden-masters</artifactId>
-            <version>${qits.artifacts-golden-masters.version}</version>
+            <artifactId>qits-artifacts-goservice-golden-masters</artifactId>
+            <version>${qits.artifacts-goservice-golden-masters.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

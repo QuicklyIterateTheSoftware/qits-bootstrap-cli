@@ -41,9 +41,10 @@ public final class WrapperDir {
      * The repository is the one the hosted registries live in. <b>EVERY SPELLING IT HAS EVER HAD IS
      * ACCEPTED, and that is the pattern rather than a transition</b>: it was qits-artifacts, became
      * qits-platform-artifacts in the 2026-08-08 rename, went back to qits-artifacts when the
-     * byte-plane split moved the caches out, and became qits-artifacts-service in the phase-2
-     * renames. A checkout made under any of them is a wrapper — an old one on a machine is still
-     * that machine's wrapper, and a marker that stopped recognising it would report "no wrapper
+     * byte-plane split moved the caches out, became qits-artifacts-service in the phase-2
+     * renames, and is qits-artifacts-goservice since the Java service was retired (qits-3560). A
+     * checkout made under any of them is a wrapper — an old one on a machine is still that
+     * machine's wrapper, and a marker that stopped recognising it would report "no wrapper
      * repository at or above …" for a checkout sitting right there.
      * <p>
      * The DIRECTORIES below are the second arm, for a wrapper whose {@code .gitmodules} is missing
@@ -51,7 +52,8 @@ public final class WrapperDir {
      * to know both layouts as well as every name, so it is the cross product of the two.
      */
     private static final List<String> MARKER_REPOS =
-            List.of("qits-artifacts", "qits-platform-artifacts", "qits-artifacts-service");
+            List.of("qits-artifacts", "qits-platform-artifacts", "qits-artifacts-service",
+                    "qits-artifacts-goservice");
     private static final List<String> MARKER_DIRS = MARKER_REPOS.stream()
             .flatMap(repo -> Stream.of("services/" + repo, "components/" + repo + "/" + repo,
                     "components/qits-artifacts/" + repo))

@@ -255,7 +255,7 @@ It also **finds the wrapper by itself**. This CLI is a submodule of it, so runni
 the checkout is enough: the working directory is walked upwards for the first `.gitmodules`
 declaring the qits submodules. The test is which REPOSITORY that file declares, never which
 directory it sits in, so a wrapper grouped by archetype (`services/qits-artifacts`) and one grouped
-by component (`components/qits-artifacts/qits-artifacts-service`) are both found — and the CLI's own
+by component (`components/qits-artifacts/qits-artifacts-goservice`) are both found — and the CLI's own
 checkout is looked for at `components/qits-bootstrap/qits-bootstrap-cli`,
 `components/qits-bootstrap/qits-cli-bootstrap` and `cli/qits-cli-bootstrap` alike, newest first so
 a half-pulled wrapper builds what it just moved to. `QITS_WRAPPER_DIR` (or `--wrapper-dir`) still
