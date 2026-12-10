@@ -261,6 +261,36 @@ public final class PrivateEdgeResolvers {
                 + " — qits-dns comes up at seed-deploy-dns");
     }
 
+    /**
+     * One application's virtual IP on {@code qits-private}: {@code address}, or {@code why} there is
+     * none. Exactly one of the two is set.
+     */
+    public record Vip(String address, String why) {
+    }
+
+    /**
+     * <b>The VIP on {@code qits-private} of the one swarm service labelled
+     * {@code app-name=<application>}</b> (qits-3261): the address qits-dns answers that
+     * application's private name with, read the same way. Never throws.
+     */
+    public Vip vip(String application) {
+        try {
+            ProcessResult inspected = read(SwarmArgv.networkInspect(Docker.BIN, network, "{{.Id}}"));
+            String networkId = inspected.ok() ? lastLine(inspected) : "";
+            if (!DOCKER_ID.matcher(networkId).matches()) {
+                return new Vip(null, "there is no " + network + " network on this host's daemon");
+            }
+            VipLookup found = vipOf(application, networkId);
+            if (found.vip() != null) {
+                return new Vip(found.vip(), null);
+            }
+            return new Vip(null, found.absent() ? "no swarm service labelled " + APP_NAME_LABEL
+                    + "=" + application : found.why());
+        } catch (RuntimeException e) {
+            return new Vip(null, "the VIP lookup of " + application + " failed: " + e.getMessage());
+        }
+    }
+
     /** One preference's VIP, or {@code absent} for no service at all — the one skippable answer. */
     private record VipLookup(String vip, boolean absent, String why) {
 

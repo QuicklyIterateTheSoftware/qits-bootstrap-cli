@@ -27,6 +27,7 @@ import eu.wohlben.qits.cli.bootstrap.platform.CutoverRules;
 import eu.wohlben.qits.cli.bootstrap.platform.Estate;
 import eu.wohlben.qits.cli.bootstrap.platform.PlatformModel;
 import eu.wohlben.qits.cli.bootstrap.platform.PrivateEdgeResolvers;
+import eu.wohlben.qits.cli.bootstrap.platform.SeedRecords;
 import eu.wohlben.qits.cli.bootstrap.platform.TargetSlots;
 import eu.wohlben.qits.cli.bootstrap.proc.Cmd;
 import eu.wohlben.qits.cli.bootstrap.proc.ProcessResult;
@@ -1895,6 +1896,7 @@ public class PipelinePhases {
                     boot.state.wrapperDir.resolve(BootstrapState.FILE_NAME));
             recorded.read();
             if (alreadyLive(ctx, name, application, version)) {
+                seedRecord(ctx, name, application);
                 ctx.note("already live at " + version
                         + (recorded.seedDeployed(application).map(version::equals).orElse(false)
                                 ? ", from its seed image" : ""));
@@ -1913,7 +1915,74 @@ public class PipelinePhases {
                     + "image, until the train replaces it with its release run's");
             awaitDeployment(ctx, name, application, version, null,
                     boot.git.commitOf(src, "main"), baselineRowId, false);
+            seedRecord(ctx, name, application);
         });
+    }
+
+    /**
+     * <b>The private name of a service deployed before qits-dns, written into the public zone</b>
+     * (qits-3261) — {@link SeedRecords}: {@code <host>.qits} A with the VIP the deployer just gave
+     * it, in qits-dns's shape, so qits-dns and the services before it can resolve it, and qits-dns
+     * adopts it unchanged. Asks the zone, never a resolver, for the reason {@link #dnsRecords}
+     * gives. Any other application writes nothing.
+     */
+    void seedRecord(PhaseContext ctx, String name, String application) throws Exception {
+        if (!SeedRecords.wanted(name)) {
+            return;
+        }
+        String domain = boot.config.requiredDomain();
+        String relative = SeedRecords.relativeName(name);
+        String token = boot.config.dnsHetznerToken().map(String::strip).orElse("");
+        if (token.isEmpty()) {
+            throw new IllegalStateException("QITS_DNS_HETZNER_TOKEN is unset, so this run cannot "
+                    + "write " + relative + "." + domain + " into the zone. Set it and rerun.");
+        }
+        PrivateEdgeResolvers.Vip vip = new PrivateEdgeResolvers(boot.docker).vip(application);
+        if (vip.address() == null) {
+            throw new IllegalStateException(application + " has no VIP on "
+                    + Boot.PRIVATE_NETWORK + " (" + vip.why() + "), so " + relative + "."
+                    + domain + " cannot be written. Rerun once it is deployed.");
+        }
+        HetznerZone zone = new HetznerZone(boot.http, token, domain);
+        List<SeedRecords.Owned> owned = new ArrayList<>();
+        for (String exposure : List.of(HetznerZone.PRIVATE, HetznerZone.PUBLIC)) {
+            HetznerZone.Listing listing = zone.labelled(exposure);
+            if (!listing.ok()) {
+                throw new IllegalStateException("the zone was not read: " + listing.failure()
+                        + " — rerun to write " + relative + "." + domain);
+            }
+            listing.rrsets().forEach(rrset -> owned.add(new SeedRecords.Owned(rrset, exposure)));
+        }
+        List<SeedRecords.Step> steps = SeedRecords.plan(owned, relative, vip.address());
+        if (steps.isEmpty()) {
+            ctx.log("  " + relative + " A " + vip.address() + " is in the zone already");
+            return;
+        }
+        for (SeedRecords.Step step : steps) {
+            Http.Response answer = switch (step.action()) {
+                case CREATE -> zone.create(relative, step.type(), step.values(),
+                        HetznerZone.PRIVATE);
+                case SET_RECORDS -> zone.setRecords(relative, step.type(), step.values());
+                case SET_EXPOSURE -> zone.setExposure(relative, step.type(), HetznerZone.PRIVATE);
+                case CHANGE_TTL -> zone.changeTtl(relative, step.type());
+                case DELETE -> zone.delete(relative, step.type());
+            };
+            String what = step.action().name().toLowerCase(java.util.Locale.ROOT) + " "
+                    + relative + " " + step.type()
+                    + (step.values().isEmpty() ? "" : " " + String.join(", ", step.values()));
+            if (step.action() == SeedRecords.Action.CREATE && answer.status() == 409) {
+                // An unlabelled record at the name: a person's, which qits-dns never touches either.
+                ctx.warn(what + " answered 409: the zone holds an unlabelled record at "
+                        + relative + ", which this run leaves alone. qits-dns and the services "
+                        + "before it resolve that record, not " + vip.address() + ".");
+                return;
+            }
+            if (!answer.ok()) {
+                throw new IllegalStateException(what + " answered " + answer.describe()
+                        + " — rerun to write it");
+            }
+            ctx.log("  " + what + " (qits-exposure=private, TTL " + HetznerZone.TTL + ")");
+        }
     }
 
     /**

@@ -50,7 +50,10 @@ public class HetznerZone {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     /** One RRSet: its name relative to the zone ({@code @} for the apex), its type, its values. */
-    public record RrSet(String name, String type, List<String> values) {
+    public record RrSet(String name, String type, List<String> values, int ttl) {
+        public RrSet(String name, String type, List<String> values) {
+            this(name, type, values, TTL);
+        }
     }
 
     /** What one read found, or why it found nothing: {@code failure} is null on a good read. */
@@ -105,7 +108,7 @@ public class HetznerZone {
                 List<String> values = new ArrayList<>();
                 rrset.path("records").forEach(record -> values.add(record.path("value").asText()));
                 found.add(new RrSet(rrset.path("name").asText(), rrset.path("type").asText(),
-                        List.copyOf(values)));
+                        List.copyOf(values), rrset.path("ttl").asInt(TTL)));
             }
             JsonNode next = body.path("meta").path("pagination").path("next_page");
             if (!next.isInt() || next.asInt() <= page) {
@@ -135,6 +138,42 @@ public class HetznerZone {
         }
         return http.postJson(api + "/zones/" + encode(zone) + "/rrsets", body.toString(),
                 Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
+    }
+
+    /** Replaces the values of one RRSet, as qits-dns's {@code Hetzner.SetRecords} does. */
+    public Http.Response setRecords(String name, String type, List<String> values) {
+        ObjectNode body = MAPPER.createObjectNode();
+        ArrayNode records = body.putArray("records");
+        values.forEach(value -> records.addObject().put("value", value));
+        return http.postJson(rrset(name, type) + "/actions/set_records", body.toString(),
+                Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
+    }
+
+    /** Sets one RRSet's ownership label, as qits-dns's {@code Hetzner.SetLabels} does. */
+    public Http.Response setExposure(String name, String type, String exposure) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.putObject("labels").put(OWNER_LABEL, exposure);
+        return http.putJson(rrset(name, type), body.toString(),
+                Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
+    }
+
+    /** Sets one RRSet's TTL to {@link #TTL}, as qits-dns's {@code Hetzner.ChangeTTL} does. */
+    public Http.Response changeTtl(String name, String type) {
+        ObjectNode body = MAPPER.createObjectNode();
+        body.put("ttl", TTL);
+        return http.postJson(rrset(name, type) + "/actions/change_ttl", body.toString(),
+                Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
+    }
+
+    /** Deletes one RRSet, as qits-dns's {@code Hetzner.Delete} does; one already gone is no error. */
+    public Http.Response delete(String name, String type) {
+        Http.Response answer = http.delete(rrset(name, type),
+                Map.of("Authorization", "Bearer " + token, "Accept", "application/json"));
+        return answer.status() == 404 ? new Http.Response(204, "") : answer;
+    }
+
+    String rrset(String name, String type) {
+        return api + "/zones/" + encode(zone) + "/rrsets/" + encode(name) + "/" + encode(type);
     }
 
     private static String encode(String value) {
