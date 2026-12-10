@@ -37,6 +37,22 @@ class SeedRecordsTest {
         assertThat(SeedRecords.wanted("mirror")).isFalse();
     }
 
+    /**
+     * <b>Never the registry</b> (qits-3560): dns-records owns {@code registry.qits}, so even a seed
+     * order that put the registry before qits-dns writes no record for it.
+     */
+    @Test
+    void theRegistryIsNeverWrittenWhateverTheOrder() {
+        List<String> registries = PlatformModel.CORE.stream().filter(SeedRecords::registry).toList();
+        assertThat(registries).isNotEmpty();
+        List<String> reordered = new java.util.ArrayList<>(registries);
+        reordered.addAll(PlatformModel.SEED_DEPLOYED);
+        assertThat(SeedRecords.names(reordered)).doesNotContainAnyElementsOf(registries)
+                .containsExactlyElementsOf(SeedRecords.names());
+        assertThat(SeedRecords.names(reordered)).map(SeedRecords::relativeName)
+                .doesNotContain("registry.qits");
+    }
+
     /** The name relative to the zone is the host the deployer serves, under the project qits. */
     @Test
     void theNameIsTheServedHostUnderQits() {

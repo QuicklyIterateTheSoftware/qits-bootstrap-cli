@@ -39,6 +39,14 @@ public final class SeedRecords {
     /** The application that answers private names once it is up. */
     public static final String RESOLVER = "dns";
 
+    /**
+     * The registry's host, never written here (qits-3560): {@code dns-records} writes
+     * {@code registry.qits} as a CNAME to the node for the seed registry on this host's 443, and
+     * qits-dns takes the name over once the deployed registry runs. Excluded by its host, so no
+     * reorder of {@link PlatformModel#SEED_DEPLOYED} can make a seed deploy write over it.
+     */
+    public static final String REGISTRY_HOST = "registry";
+
     private SeedRecords() {
     }
 
@@ -47,10 +55,21 @@ public final class SeedRecords {
      * private} entry of {@link PlatformModel#SEED_DEPLOYED} before {@link #RESOLVER}.
      */
     public static List<String> names() {
-        List<String> seed = PlatformModel.SEED_DEPLOYED;
+        return names(PlatformModel.SEED_DEPLOYED);
+    }
+
+    /** {@link #names()} for a given seed order, less the registry ({@link #REGISTRY_HOST}). */
+    static List<String> names(List<String> seed) {
         int resolver = seed.indexOf(RESOLVER);
         return (resolver < 0 ? seed : seed.subList(0, resolver)).stream()
-                .filter(PlatformModel::privateExposure).toList();
+                .filter(PlatformModel::privateExposure)
+                .filter(name -> !registry(name)).toList();
+    }
+
+    /** Whether {@code name} serves the registry's host, declared or by its label. */
+    static boolean registry(String name) {
+        return REGISTRY_HOST.equals(hostLabel(name))
+                || name.equals(PlatformModel.nameOfLabel(REGISTRY_HOST));
     }
 
     /** Whether a seed deploy of {@code name} writes its record. */
