@@ -921,8 +921,8 @@ class BootstrapPlanTest {
         assertThat(deferred.values()).allSatisfy(reason -> assertThat(reason).isNotBlank());
         // The unused entry, with its one-line reason, and exactly it: the retired workspaces runner
         // and client left with their submodules, so the boot clones neither and lists neither.
-        // And the retired edge (qits-3273): cloned and pushed, never built or deployed.
-        assertThat(notBuilt).containsOnlyKeys("oci-workspace-editor", "edge");
+        // The retired edge left the estate (qits-3261), so the boot clones it no more.
+        assertThat(notBuilt).containsOnlyKeys("oci-workspace-editor");
         assertThat(notBuilt.keySet()).allSatisfy(name ->
                 assertThat(estate.sourceRepos()).as("%s is a repository the boot clones", name)
                         .contains(name));

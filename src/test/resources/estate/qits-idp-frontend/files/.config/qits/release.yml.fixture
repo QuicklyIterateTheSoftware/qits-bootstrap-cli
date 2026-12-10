@@ -19,8 +19,3 @@
 # synthesises a release step for every composition without one, and its postlude packs and
 # publishes the committed pacts. The step builds nothing, because there is nothing to build.
 archetype: spa-frontend
-
-contracts:
-  application: qits-idp
-  pacts:
-    qits-edge-service: { packages: [maven] }

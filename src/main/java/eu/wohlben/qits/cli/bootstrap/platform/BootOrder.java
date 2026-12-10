@@ -164,14 +164,6 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
      */
     static final Set<String> SEED_HELD_RESOURCES = Set.of("postgresql");
 
-    /**
-     * <b>Applications a boot no longer deploys at all</b> (qits-3273), by application name. Their
-     * repositories are still pushed, as every hosted repository is, but the train makes no
-     * deployment of them. qits-edge and its variants are retired: qits-certificates gives the boot
-     * its certificate and every service takes its requests directly.
-     */
-    static final Set<String> RETIRED_APPLICATIONS = Set.of("qits-edge");
-
     /** The ecosystems a release replay restores: everything but a gitlink. */
     private static final Set<Ecosystem> REPLAYED = EnumSet.of(Ecosystem.MAVEN, Ecosystem.NPM,
             Ecosystem.DOCKER, Ecosystem.GO);
@@ -210,11 +202,6 @@ public record BootOrder(List<String> pushes, List<String> replays, List<String> 
                 source.deployment(node).filter(d -> application.equals(d.application()))
                         .ifPresent(d -> seedHeldProviders.add(node));
             }
-        }
-        for (String node : graph.nodes()) {
-            source.deployment(node).filter(d -> d.application() != null
-                    && RETIRED_APPLICATIONS.contains(d.application()))
-                    .ifPresent(d -> seedHeldProviders.add(node));
         }
 
         Set<String> deploySet = new LinkedHashSet<>();

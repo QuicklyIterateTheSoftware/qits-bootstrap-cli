@@ -118,12 +118,6 @@
 	ignore = all
 	update = merge
 	branch = main
-[submodule "qits-edge-service"]
-	path = components/qits-edge/qits-edge-service
-	url = ../qits-edge-service.git
-	ignore = all
-	update = merge
-	branch = main
 [submodule "qits-workspace-oci"]
 	path = components/qits-workspaces/qits-workspace-oci
 	url = ../qits-workspace-oci.git

@@ -83,9 +83,9 @@ class BootOrderEstateTest {
                 "platform-access-monorepo",
                 // As release, the application qits-release, not as release-service (qits-3493).
                 "release");
-        // The retired edge declares a deployment and is no deploy (qits-3273): it is pushed only.
+        // The retired edge left the estate (qits-3261): nothing deploys or pushes it.
         assertThat(order.deploys()).doesNotContain("edge");
-        assertThat(order.pushes()).contains("edge");
+        assertThat(order.pushes()).doesNotContain("edge");
         assertThat(order.deploys()).as(BootOrder.SEED_HELD_RESOURCES
                 + " is the seed's: its provider declares a deployment and is no deploy")
                 .doesNotContain("oci-postgresql");
