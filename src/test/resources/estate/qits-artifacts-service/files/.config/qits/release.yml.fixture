@@ -7,63 +7,43 @@ artifacts:
 #
 # The pacts: this service's consumer pacts (contracts/consumer/ConsumerContract), flat in `pacts/`
 # as `qits-artifacts-service_<provider-repository>.json` — the five GC pin sources and qits-idp (the
-# docker-login token relay and quarkus-oidc's JWKS read). qits-ci packs each into
+# docker-login token relay and quarkus-oidc's JWKS read) — plus qits-events-service, whose pact is
+# `qits-artifacts-service_qits-eventstream-javalib_qits-events-service.json`: the catch-up reads
+# qits-eventstream makes for the durable SoftwareRelease listener (EventstreamPactTest, from the
+# library's kit, qits-2990). qits-ci packs each into
 # eu.wohlben.qits:qits-artifacts-service-pacts-<provider-repository> and publishes it only when it
 # changed. A provider is listed here only with its file: the platform refuses to pack one without.
 contracts:
   application: qits-artifacts
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
+  # The entity exposure map EntityExposureTest keeps current (qits-1945), bundled as entities.json
+  # in @contracts/qits-artifacts by contract-docs.
+  entities: docs/entities.json
+  # The ER diagrams `qits database diagram` keeps current (qits-2014), bundled under database/
+  # with an index in @contracts/<application> by contract-docs.
+  database: docs/database/
   pacts:
     qits-deployments-service: { packages: [maven] }
     qits-ci-service: { packages: [maven] }
     qits-maintenance-service: { packages: [maven] }
-    qits-workspaces-service: { packages: [maven] }
+    qits-workspaces-goservice: { packages: [maven] }
     qits-projects-service: { packages: [maven] }
     qits-idp-service: { packages: [maven] }
+    qits-events-service: { packages: [maven] }
+    # qits-3258: qits-certificates-client's fetch (contracts/consumer/CertificatesPactTest).
+    qits-certificates-service: { packages: [maven] }
 userflows: qits-artifacts
 
-# THE VERIFY HERE RUNS WITH QUINOA ON, which is the opposite of every sibling and of the recipe.
-# The stories exercise the served SPA, so the client is built inside this step —
-# `package-manager-install` plus a pinned node version, and `quinoa.ci` — and `-Dquarkus.quinoa=false`
-# would take the thing under test away. The step also runs on `userflows-base` as `pwuser` rather
-# than on `maven-base` as `build`, and wants 3600s rather than 2400. Four reasons, one slot.
+# THE VERIFY HERE RUNS THE USER STORIES, which drive the real npm, mvn, skopeo, curl and tar. So the
+# step runs on `userflows-base` as `pwuser` rather than on `maven-base` as `build`, installs its own
+# node for npm, and wants 3600s rather than 2400.
 release-request:
   - image: qits/build-images/node-docker-base:latest
     build: true
     timeout-seconds: 3600
     script: |
-      origin_parent="${QITS_CI_REPOSITORY_URL%/*}"
-      webui_dirs=""
-      if [ -f .gitmodules ]; then
-        for key in $(git config -f .gitmodules --name-only --get-regexp '^submodule\..*\.path$'); do
-          name=${key#submodule.}
-          name=${name%.path}
-          path=$(git config -f .gitmodules --get "$key")
-          git -c "submodule.$name.url=$origin_parent/$name" submodule update --init "$path"
-          if [ -f "$path/package.json" ]; then
-            webui_dirs="$webui_dirs $path"
-          fi
-        done
-      fi
-      # THE ADDRESSES ARE CODE (qits-731): the platform's public domain is the one input, and the
-      # hosts and paths below are constants — registry.qits.<domain> serves the hosted @qits scope,
-      # mirror.qits.<domain> the npmjs cache. `wohlben.eu` covers a qits-ci too old to inject
-      # $QITS_DOMAIN, which is what runs this file while the qits-ci that does is being released.
+      # `wohlben.eu` covers a qits-ci too old to inject $QITS_DOMAIN (qits-731).
       qits_domain=${QITS_DOMAIN:-wohlben.eu}
-      npm_hosted_origin="https://registry.qits.$qits_domain"
-      npm_proxy_origin="https://mirror.qits.$qits_domain"
-      npm_hosted_path=/artifacts/npm/npm/
-      for dir in $webui_dirs; do
-        (
-          cd "$dir"
-          # The lockfile is installed exactly as committed, no rewrite: it names only the two
-          # public hosts (qits-731), and `npm ci` is pointed at them directly.
-          env npm_config_registry="$npm_proxy_origin/npm/npmjs/" \
-              "npm_config_@qits:registry=$npm_hosted_origin$npm_hosted_path" \
-              npm ci --no-audit --no-fund
-          npm run build
-        )
-      done
       buildctl build --frontend dockerfile.v0 \
         --local context=. --local dockerfile=docker \
         --opt build-arg:QITS_DOMAIN="$qits_domain" \
@@ -74,41 +54,32 @@ release-request:
 
   # `user: pwuser` and NOT a switch inside the script: a step container starts --cap-drop=ALL, so
   # `su` cannot switch user at all. userflows-base carries a passwd-backed non-root user.
-  #
-  # THE SUBMODULE IS THIS STEP'S OWN BUSINESS TOO. A step shares no working directory with any
-  # other — each is an ephemeral container with its own clone — and the daemon's clone does not
-  # recurse, so without the walk below Quinoa finds an EMPTY webui directory, which is the one
-  # state it calls a misconfiguration rather than "no client".
   - image: qits/build-images/userflows-base:latest
     user: pwuser
     timeout-seconds: 3600
     qits-cli: true
     script: |
-      origin_parent="${QITS_CI_REPOSITORY_URL%/*}"
       # THE ADDRESSES ARE CODE (qits-731): the platform's public domain is the one input, and the
       # hosts and paths below are constants. `wohlben.eu` covers a qits-ci too old to inject
       # $QITS_DOMAIN.
       qits_domain=${QITS_DOMAIN:-wohlben.eu}
-      npm_hosted_origin="https://registry.qits.$qits_domain"
-      npm_proxy_origin="https://mirror.qits.$qits_domain"
-      npm_hosted_path=/artifacts/npm/npm/
-      if [ -f .gitmodules ]; then
-        for key in $(git config -f .gitmodules --name-only --get-regexp '^submodule\..*\.path$'); do
-          name=${key#submodule.}
-          name=${name%.path}
-          path=$(git config -f .gitmodules --get "$key")
-          git -c "submodule.$name.url=$origin_parent/$name" submodule update --init "$path"
-        done
-      fi
-      # The lockfile is installed exactly as committed, no rewrite: it names only the two public
-      # hosts (qits-731).
-      export npm_config_registry="$npm_proxy_origin/npm/npmjs/"
+      # NODE FOR THE NPM STORIES. userflows-base carries no node, and Quinoa no longer unpacks one,
+      # so the step fetches the platform pin. Without npm on PATH the npm stories skip, not fail.
+      case "$(uname -m)" in
+        x86_64) node_arch=x64 ;;
+        aarch64|arm64) node_arch=arm64 ;;
+        *) echo "no node build for $(uname -m)" >&2; exit 1 ;;
+      esac
+      node_dir="/tmp/node-v22.22.0-linux-$node_arch"
+      curl -fsSL "https://nodejs.org/dist/v22.22.0/node-v22.22.0-linux-$node_arch.tar.gz" \
+        | tar -xz -C /tmp
+      export PATH="$node_dir/bin:$PATH"
       # The platform registry: the poms' default names a host-published address unreachable from a
       # step container, and the exact-id mirror in .qits-maven-settings.xml is what passes Maven's
       # HTTP blocker. Central rides the mirror. Both are code under the platform's public domain
       # (qits-731); `wohlben.eu` covers a qits-ci too old to inject $QITS_DOMAIN.
-      export QITS_MAVEN_REPOSITORY_URL="https://registry.qits.$qits_domain/artifacts/maven/maven"
-      export QITS_MAVEN_CENTRAL_URL="https://mirror.qits.$qits_domain/mirror/maven/central"
+      export QITS_MAVEN_REPOSITORY_URL="${QITS_MAVEN_REPOSITORY_URL:-https://registry.qits.$qits_domain/artifacts/maven/maven}"
+      export QITS_MAVEN_CENTRAL_URL="${QITS_MAVEN_CENTRAL_URL:-https://mirror.qits.$qits_domain/mirror/maven/central}"
       # EVERY DEPLOYED CONSUMER'S PACT, NOT ONLY THE POM'S (qits-1765). Mirrors the packaged
       # `java-service` release archetype's release-request verify step
       # (ci/src/main/resources/release-archetypes/java-service.yml in qits-ci-service) — see that
@@ -150,13 +121,9 @@ release-request:
         done
       fi
 
-      env "npm_config_@qits:registry=$npm_hosted_origin$npm_hosted_path" \
-        ${deployed_pacts_dir:+"QITS_DEPLOYED_PACTS_DIR=$deployed_pacts_dir"} \
+      env ${deployed_pacts_dir:+"QITS_DEPLOYED_PACTS_DIR=$deployed_pacts_dir"} \
         ./mvnw -B -ntp -s .qits-maven-settings.xml verify \
-        -Dqits.maven.repository.url="$QITS_MAVEN_REPOSITORY_URL" \
-        -Dquarkus.quinoa.package-manager-install=true \
-        -Dquarkus.quinoa.package-manager-install.node-version=22.22.0 \
-        -Dquarkus.quinoa.ci=true
+        -Dqits.maven.repository.url="$QITS_MAVEN_REPOSITORY_URL"
       tar -czf /tmp/userstories.tgz -C service/target/userstories .
       # Only a CI run may publish, so this PUT carries the run's own bearer. Minted HERE rather
       # than read from QITS_PUBLISH_TOKEN, because the verify above can run for most of an hour
@@ -181,7 +148,7 @@ release-request:
         -X PUT --data-binary @/tmp/userstories.tgz "$@" \
         -H "X-Artifacts-Meta-git.branch.name: $QITS_CI_BRANCH" \
         -H "X-Artifacts-Meta-git.commit.hash: $QITS_CI_SHA" \
-        -H "X-Artifacts-Meta-git.repository.name: qits-artifacts" \
+        -H "X-Artifacts-Meta-git.repository.name: $QITS_CI_REPO_NAME" \
         "https://registry.qits.$qits_domain/artifacts/docs/docs/@userflows/qits-artifacts/-/$QITS_CI_SHA")
       case "$status" in
         201) echo "published userflows for qits-artifacts@$QITS_CI_SHA ($QITS_CI_BRANCH)" ;;

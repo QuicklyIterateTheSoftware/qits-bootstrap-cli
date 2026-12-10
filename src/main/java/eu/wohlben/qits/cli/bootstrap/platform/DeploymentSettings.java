@@ -26,6 +26,12 @@ import java.util.List;
  */
 public final class DeploymentSettings {
 
+    /** The Go registry's setting for the Java registry it copies from (qits-3560). */
+    public static final String JAVA_ORIGIN_KEY = "QITS_ARTIFACTS_JAVA_ORIGIN";
+
+    /** Its value that turns the copy off. */
+    public static final String JAVA_ORIGIN_OFF = "off";
+
     /** The deployer's own default for {@code QITS_PORT}, which a setting need not repeat. */
     public static final int DEFAULT_PORT = 8080;
 
@@ -124,6 +130,13 @@ public final class DeploymentSettings {
         if (present(in.daemonSha())) {
             settings.add(plain(ci, "QITS_CI_DAEMON_VERSION_OVERRIDE", in.daemonSha()));
         }
+        // THE REGISTRY COPIES NOTHING FROM THE JAVA ONE (qits-3560). Unset, the Go registry asks
+        // the Java qits-artifacts for every miss and before every release publish, and fails a
+        // publish it cannot check. On a fresh platform the Java store is empty or not deployed, so
+        // there is nothing to copy: the seed container and every deployment of the registry get
+        // `off`.
+        settings.add(plain(PlatformModel.application(PlatformModel.ARTIFACTS),
+                JAVA_ORIGIN_KEY, JAVA_ORIGIN_OFF));
         // ONE PUSH TOKEN, TWO HOLDERS: the git host checks it and qits-projects presents it.
         settings.add(secret(PlatformModel.application(PlatformModel.GITHOST),
                 "QITS_REPOSITORIES_GIT_PUSH_TOKEN", in.pushToken()));

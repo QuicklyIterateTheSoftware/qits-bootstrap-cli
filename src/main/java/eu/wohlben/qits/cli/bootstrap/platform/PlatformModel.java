@@ -52,6 +52,21 @@ public final class PlatformModel {
     public static final String WORKSPACES = "workspaces-goservice";
 
     /**
+     * <b>The registry's model name: {@code artifacts-goservice}</b> (qits-3560). It is
+     * qits-artifacts-goservice, the Go service that serves the host {@code registry} in place of
+     * the Java qits-artifacts. It deploys as the application its repository derives —
+     * {@code qits-artifacts-goservice}, wire alias {@code <env>-qits-artifacts-goservice}. Named
+     * the way {@link #GITHOST} is.
+     * <p>
+     * The Java service keeps the model name {@code artifacts} and is no seed service any more: it
+     * serves {@code registry-java}, and only the Go service reads it, to copy what it lacks. On a
+     * fresh boot its store is empty, so the seed turns that copy off
+     * ({@code QITS_ARTIFACTS_JAVA_ORIGIN=off}) and the train deploys the Java service like any
+     * other application until it is retired.
+     */
+    public static final String ARTIFACTS = "artifacts-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -139,7 +154,7 @@ public final class PlatformModel {
      * <p>
      * <b>qits-network-access joined on 2026-12-06 (qits-2830), and it is in the seed so that the
      * platform host can join its own private network before anything pulls from a private
-     * name.</b> From {@code seed-deploy-artifacts} on, {@code registry.qits.<domain>} answers only at
+     * name.</b> From {@code seed-deploy-artifacts-goservice} on, {@code registry.qits.<domain>} answers only at
      * the deployed registry's VIP on {@code qits-private}, which the host's dockerd reaches only
      * through a {@code qits0} node tunnel — and that tunnel is handed out by qits-network-access's
      * join door. Deployed in the
@@ -162,9 +177,12 @@ public final class PlatformModel {
      * STACK</b>: in the compose window the bootstrap itself creates the two records
      * {@code dns-records} waits for (qits-3273), and the deployed qits-dns adopts them. It writes
      * through qits-egress, so its own writes start once the train has deployed qits-egress.
+     * <p>
+     * <b>The registry is the Go service since qits-3560</b> ({@link #ARTIFACTS}): it holds the
+     * seed's 443 and every publish of the boot goes to it. The Java qits-artifacts left the seed.
      */
     public static final List<String> CORE = List.of(
-            "mirror", "artifacts", GITHOST, "projects", "ci",
+            "mirror", ARTIFACTS, GITHOST, "projects", "ci",
             "containers", "deployments", "idp", "certificates", "events", "system",
             WORKSPACES, "network-access", "gateway", "dns", "oci-postgresql");
 
@@ -229,7 +247,11 @@ public final class PlatformModel {
             "agents-daemon", "the agent's in-container daemon — only qits-agents-service (deferred) pins its protocol",
             // The Go release flow (qits-3493): the train deploys it, and nothing the boot brings up
             // before the train calls it.
-            "release", "the Go release flow — the train deploys it; nothing the boot brings up calls it");
+            "release", "the Go release flow — the train deploys it; nothing the boot brings up calls it",
+            // The Java registry (qits-3560): the Go registry serves `registry` from the seed on and
+            // copies nothing from it on a fresh boot. The train deploys it at `registry-java` until
+            // it is retired.
+            "artifacts", "the Java registry — the Go registry replaced it; the train deploys it at registry-java");
 
     /**
      * <b>THE REPOSITORIES THE MODEL CLONES THAT ARE NOT DEFERRED WORK AT ALL, each with the
@@ -294,15 +316,16 @@ public final class PlatformModel {
      */
     public static final List<String> SEED_DEPLOYED = List.of(
             "idp", "certificates", "projects", WORKSPACES, "events", "dns", "mirror",
-            GITHOST, "containers", "ci", "system", "network-access", "gateway", "artifacts");
+            GITHOST, "containers", "ci", "system", "network-access", "gateway", ARTIFACTS);
 
     /**
-     * <b>The seed deploy that waits for {@code host-join}</b> (qits-3273). The seed qits-artifacts
-     * serves {@code registry.qits.<domain>} on the host's 443, and its seed deploy removes it. Until
-     * the host has joined, that 443 is the only way the host's docker daemon reaches the registry;
-     * after it, the daemon reaches the deployed registry through the {@code qits0} tunnel.
+     * <b>The seed deploy that waits for {@code host-join}</b> (qits-3273). The seed registry
+     * (qits-artifacts-goservice since qits-3560) serves {@code registry.qits.<domain>} on the
+     * host's 443, and its seed deploy removes it. Until the host has joined, that 443 is the only
+     * way the host's docker daemon reaches the registry; after it, the daemon reaches the deployed
+     * registry through the {@code qits0} tunnel.
      */
-    public static final String SEED_DEPLOYED_AFTER_HOST_JOIN = "artifacts";
+    public static final String SEED_DEPLOYED_AFTER_HOST_JOIN = ARTIFACTS;
 
     /**
      * <b>There is no platform plane, and this is where it used to be listed.</b>
@@ -448,7 +471,7 @@ public final class PlatformModel {
      * Maven file repository, and no pom of theirs is read.
      */
     public static final java.util.Set<String> GO_SEED_IMAGES =
-            java.util.Set.of(GITHOST, WORKSPACES, "gateway", "dns");
+            java.util.Set.of(GITHOST, WORKSPACES, ARTIFACTS, "gateway", "dns");
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -565,7 +588,9 @@ public final class PlatformModel {
             Map.entry("integrations-quarkus", "qits-integrations-quarkus-javalib"),
             Map.entry("spa-ui-components", "qits-ui-components-jslib"),
 
-            // The environment tier's services.
+            // The environment tier's services. The Java registry keeps its entry: the train still
+            // deploys it. The seed registry is the Go service (qits-3560), model ARTIFACTS by the
+            // plain derivation.
             Map.entry("artifacts", "qits-artifacts-service"),
             Map.entry("certificates", "qits-certificates-service"),
             Map.entry("ci", "qits-ci-service"),
@@ -760,7 +785,7 @@ public final class PlatformModel {
 
     /**
      * <b>The seed applications whose own {@code .config/qits/deployments.yml} says
-     * {@code exposure: private}</b> (qits-2811) — model names, so {@code artifacts} is the
+     * {@code exposure: private}</b> (qits-2811) — model names, so {@link #ARTIFACTS} is the
      * registry. Read off those files at the 2026-12-05 releases: every seed application but two.
      * qits-edge is the public door and says no exposure at all (public is the default), and
      * qits-oci-postgresql says {@code public}; both stay on qits-net alone.
@@ -780,7 +805,7 @@ public final class PlatformModel {
      * edge latch may move onto a public name ({@link #publicLabel}).
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
-            "idp", "certificates", "projects", WORKSPACES, "events", "mirror", "artifacts",
+            "idp", "certificates", "projects", WORKSPACES, "events", "mirror", ARTIFACTS,
             GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway",
             "dns");
 
@@ -850,12 +875,12 @@ public final class PlatformModel {
 
     /**
      * The model name a browser label belongs to — the inverse of {@link #browserLabel}, with
-     * {@code registry} for qits-artifacts ({@link #EDGE_APPS}) — or null for a label no
+     * {@code registry} for the registry, {@link #ARTIFACTS} ({@link #EDGE_APPS}) — or null for a label no
      * {@link #CORE} application publishes.
      */
     static String nameOfLabel(String label) {
         if ("registry".equals(label)) {
-            return "artifacts";
+            return ARTIFACTS;
         }
         for (String name : CORE) {
             if (browserLabel(name).equals(label)) {
@@ -969,13 +994,32 @@ public final class PlatformModel {
     /**
      * <b>The hosts the Go services declare in their {@code deployments.yml}</b> ({@code host:}),
      * which their application names do not spell: {@code githost} (qits-3156) and
-     * {@code workspaces} (qits-3352), and the MCP service's {@code mcp} (qits-3494). The deployer serves the declared host, so
+     * {@code workspaces} (qits-3352), the registry's {@code registry} and the Java registry's
+     * {@code registry-java} (qits-3560), and the MCP
+     * service's {@code mcp} (qits-3494). The deployer serves the declared host, so
      * {@link #reservedSlugs} reserves it beside the derived label.
      */
     static final Map<String, String> DECLARED_HOSTS =
-            Map.of(GITHOST, "githost", WORKSPACES, "workspaces",
+            Map.of(GITHOST, "githost", WORKSPACES, "workspaces", ARTIFACTS, "registry",
+                    // The Java registry, which the train still deploys, at its own host (qits-3560).
+                    "artifacts", "registry-java",
                     // The MCP service (qits-3494), served at mcp.<env>.<domain>.
                     "platform-access-monorepo", "mcp");
+
+    /**
+     * <b>The model name that publishes a contract application's golden masters</b> (qits-3560).
+     * A contract application may be named after the host its service serves ({@code qits-<host>}),
+     * so {@code workspaces} is published by {@link #WORKSPACES}. Any other name is its own model
+     * name.
+     */
+    public static String contractProvider(String app) {
+        for (Map.Entry<String, String> host : DECLARED_HOSTS.entrySet()) {
+            if (host.getValue().equals(app)) {
+                return host.getKey();
+            }
+        }
+        return app;
+    }
 
     /**
      * <b>The labels the EDGE publishes that no application name spells</b> — the three app names
@@ -986,7 +1030,8 @@ public final class PlatformModel {
      * <p>
      * Two of them are derivable and one is not, which is the whole reason this list exists.
      * {@code mirror} and {@code githost} are {@link #browserLabel}s of qits-platform-mirror and
-     * qits-githost; {@code registry} is qits-artifacts under a name a docker client understands.
+     * qits-githost; {@code registry} is the registry (qits-artifacts-goservice since qits-3560) under a name a
+     * docker client understands.
      * Nothing derives that one from any application name, so it is written here once.
      * <p>
      * All three are in {@link #reservedSlugs} for the same reason every other label is: a project may
@@ -1150,10 +1195,12 @@ public final class PlatformModel {
      * qits-githost joined on 2026-12-05 (qits-3155) with the Go service: it refuses to start without
      * its QITS_RESOURCE_IDP_* triple, which it mints the bearer for its events from. The Go
      * workspaces service took the Java one's place (qits-3354) and refuses to start without it too.
+     * The Go registry (qits-3560) refuses to start without it as well: it validates callers and
+     * fetches its certificate with it. The Java registry it replaced held no client in the seed.
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
             List.of("projects", "ci", "containers", "deployments", "certificates", "system",
-                    WORKSPACES, GITHOST);
+                    WORKSPACES, GITHOST, ARTIFACTS);
 
     /**
      * <b>The one client whose secret this program still records itself</b>, and the reason it is

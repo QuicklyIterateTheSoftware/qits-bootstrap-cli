@@ -172,7 +172,7 @@ class StackFileTest {
     void onlyTheRegistryPublishesAndOnly443() {
         String stack = stack();
 
-        assertThat(block(stack, alias("artifacts"))).contains("""
+        assertThat(block(stack, alias(PlatformModel.ARTIFACTS))).contains("""
                       - target: 443
                         published: 443
                         protocol: tcp

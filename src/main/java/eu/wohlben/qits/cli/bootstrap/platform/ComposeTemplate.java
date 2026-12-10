@@ -158,10 +158,11 @@ public final class ComposeTemplate {
               # images have no mount point left to give it. Where /data holds files as well, the volume
               # stays and only the datasource left it.
               #
-              # TWO OF THE BYTE PLANE'S THREE HAVE NO VOLUME. qits-artifacts and qits-mirror keep
-              # their blob bytes in postgres (qits_artifacts, qits_platform_mirror), so both are
-              # stateless containers with nothing to mount. qits-githost kept its packs there too
-              # until the Go service (qits-3155), which stores bare repositories on a volume. What each one stores is
+              # ONE OF THE BYTE PLANE'S THREE HAS NO VOLUME. qits-mirror keeps its blob bytes in
+              # postgres (qits_platform_mirror), so it is a stateless container with nothing to
+              # mount. qits-githost kept its packs there too until the Go service (qits-3155), which
+              # stores bare repositories on a volume, and the registry its blobs until the Go
+              # service (qits-3560), which stores files on a volume. What each one stores is
               # unchanged: the platform's OWN packages (npm, maven, OCI, the daemon binaries, the docs
               # bundles), what the caches pulled from upstream, and the repositories as packs and
               # reftables — a git repository on this platform was never a directory anywhere, and now
@@ -205,6 +206,10 @@ public final class ComposeTemplate {
               # `volumes: private:data:/data`. Nothing of the Java service's storage is reused.
               ${WORKSPACES_VOLUME}:
                 name: ${WORKSPACES_VOLUME}
+              # The Go registry's files (qits-3560): <application>-data from its
+              # `volumes: private:data:/data`. Nothing of the Java registry's storage is reused.
+              ${ARTIFACTS_VOLUME}:
+                name: ${ARTIFACTS_VOLUME}
               # qits-githost's repositories (qits-3155): bare repositories on disk, named by the Go
               # service's own deployments.yml.
               ${GITHOST_VOLUME}:
@@ -578,51 +583,57 @@ public final class ComposeTemplate {
     private static final String COMPOSE_REST = """
 
               # THE PLATFORM'S OWN PACKAGES, and nothing third-party: the hosted npm registry, the hosted
-              # maven repository, the hosted OCI registry, the daemon binaries and the docs bundles. An
-              # ENVIRONMENT service again since the byte-plane split — the pull-through caches below are
-              # what made it platform-scoped, and they left.
+              # maven repository, the hosted Go modules, the hosted OCI registry, the daemon binaries
+              # and the docs bundles. qits-artifacts-goservice, the Go service, since qits-3560: the
+              # Java qits-artifacts is no seed service any more.
               #
               # 443, AND NO EDGE IN FRONT (qits-3273). This twin serves registry.qits.<domain>
               # itself, with direct ingress and the certificate qits-certificates writes to the
-              # seed TLS volume: the temporary platform-CA one first, the real one once ordered.
-              # The bootstrap pushes its seed images here once registry-ready has proved the name,
-              # and the host's docker daemon trusts the platform CA from docker-anchor on. Every
-              # method needs a bearer. Its seed deploy, after host-join, removes this twin and its
-              # 443; from then on the host reaches the deployed registry through the qits0 tunnel.
-              ${ENV_NAME}-qits-artifacts:
-                image: qits/artifacts:latest${REGISTRY_TLS_PORTS}
+              # seed TLS volume: the temporary platform-CA one at start, the real one fetched from
+              # qits-certificates once it is ordered. It refuses to start until the files exist,
+              # and swarm starts it again. The bootstrap pushes its seed images here once
+              # registry-ready has proved the name, and the host's docker daemon trusts the platform
+              # CA from docker-anchor on. Every method needs a credential; only qits:ci-run
+              # publishes. Its seed deploy, after host-join, removes this twin and its 443; from
+              # then on the host reaches the deployed registry through the qits0 tunnel.
+              ${ALIAS_ARTIFACTS_GOSERVICE}:
+                image: qits/artifacts-goservice:latest${REGISTRY_TLS_PORTS}
                 environment:
-                  # THE WHOLE STORE, and there is nothing beside it to mount. Metadata and blob bytes are
-                  # both rows in qits_artifacts, so this container is stateless: a restart loses in-flight
-                  # upload sessions and nothing else.
+                  # TWO STORES, TWO TRIPLES, from `resources: postgresql:db,
+                  # postgresql:eventstream:qits_artifacts_goservice_eventstream, idp:client`. The
+                  # database holds metadata only; the bytes are files on the volume below.
                   #
-                  # SPELLED HERE, AND ONLY HERE, exactly as the mirror's and the git host's are: the seed
-                  # stack starts this container before any deployer exists, so the bootstrap created the
-                  # role and the database over JDBC and hands the credential over itself. Every
-                  # deployment after this one is handed the same three by qits-platform-deployments, from
-                  # `resources: postgresql:db` in this repository's deployments.yml — which is why the
-                  # deployer's settings carry no datasource env either.
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_ARTIFACTS}:5432/qits_artifacts
-                  QITS_RESOURCE_DB_USERNAME: qits_artifacts
+                  # SPELLED HERE, AND ONLY HERE: the seed stack starts this container before any
+                  # deployer exists, so the bootstrap created the roles and the databases over JDBC
+                  # and hands the credentials over itself. Later deployments get the same from the
+                  # `resources:` line. Nothing of the Java registry's database is reused.
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_ARTIFACTS_GOSERVICE}:5432/qits_artifacts_goservice
+                  QITS_RESOURCE_DB_USERNAME: qits_artifacts_goservice
                   QITS_RESOURCE_DB_PASSWORD: "${PG_ARTIFACTS_PASSWORD}"
-                  # Machine auth, INBOUND ONLY. The admin writes under /artifacts/api demand a bearer
-                  # addressed to this service; every read stays open. There is no oidc-client and no
-                  # secret any more: the one thing this service ever minted a token for was the git
-                  # host's post-receive announcement, and the git host is qits-githost now — which
-                  # publishes on the bus and mints nothing.
-                  #
-                  # NO AUDIENCE LINE EITHER: the image validates qits-platform out of its shipped
-                  # quarkus.oidc.token.audience, which is the one name every minted token carries,
-                  # so nothing here has to say which name a caller may address. See the deployer's
-                  # block.
-                  QITS_AUTH_MACHINE_REQUIRED: "${MACHINE_REQUIRED}"
-                  QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
-                  # THE INGRESS GATE'S idp, by its alias (qits-3273): idp's public name resolves
-                  # to this host's 443, which is this very container. The issuer stays derived.
-                  QITS_INGRESS_IDP_URL: ${IDP_DIAL}
-                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${REGISTRY_TLS}
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_ARTIFACTS_GOSERVICE}:5432/qits_artifacts_goservice_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_artifacts_goservice_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_ARTIFACTS_EVENTSTREAM_PASSWORD}"
+                  # ITS OWN IDP CLIENT, as the resource triple. The Go service refuses to start
+                  # without the id and the secret. The issuer is found through the url, by its
+                  # alias: idp's public name is not served in the seed window.
+                  QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_ARTIFACTS_GOSERVICE}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_ARTIFACTS_GOSERVICE}"
+                  # NO COPY FROM THE JAVA REGISTRY. A fresh platform has no Java store to copy
+                  # from; unset, every miss and every release publish would ask one. The deployer
+                  # hands its deployments the same value (DeploymentSettings).
+                  QITS_ARTIFACTS_JAVA_ORIGIN: "off"
+                  # The bus, by its alias: its public name is not served yet.
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS}:8080
+                  QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${TIER_ENV_ARTIFACTS_GOSERVICE}${REGISTRY_TLS}
+                # THE SAME VOLUME THE DEPLOYED CONTAINER GETS: <application>-data from its
+                # `volumes: private:data:/data`. Every artifact this boot publishes is a file on
+                # it, so a cutover onto another volume would start the release with none. And the
+                # certificate qits-certificates exports, read-only.
+                volumes:
+                  - ${ARTIFACTS_VOLUME}:/data${REGISTRY_TLS_VOLUME}
                 # Private, so on qits-private as well — see qits-idp's block above.
-                ${SEED_NETWORKS_ARTIFACTS}
+                ${SEED_NETWORKS_ARTIFACTS_GOSERVICE}
                 deploy:
                   replicas: 1
                   restart_policy:
@@ -965,7 +976,8 @@ public final class ComposeTemplate {
                   # name of every store it needs, composed by qits-ci itself from QITS_DOMAIN; the
                   # internal step-address plane that used to spell npm/docs/workspaces roots and a
                   # step daemon callback here is retired (qits-515).
-                  QITS_ARTIFACTS_MAVEN_REGISTRY_URL: http://${ENV_NAME}-qits-artifacts:8080/artifacts/maven/maven
+                  # The Go registry since qits-3560: the Java one is no seed service.
+                  QITS_ARTIFACTS_MAVEN_REGISTRY_URL: http://${DIAL_ARTIFACTS_GOSERVICE}:8080/artifacts/maven/maven
                   # The event bus. Its shipped `qits-events:8080` resolved to nothing while the bus
                   # was per-tier — measured: every outbox delivery of the seed ci dialled it, got
                   # ConnectException, and gave up after its five attempts. The bus is a platform

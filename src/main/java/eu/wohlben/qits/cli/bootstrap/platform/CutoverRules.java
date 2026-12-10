@@ -45,7 +45,9 @@ import java.util.Set;
  *       services whose builds it feeds rather than in the middle of them. qits-githost comes after
  *       qits-artifacts and before qits-ci, because ci reads pipeline config out of the git host and
  *       clones from it — and because the githost's own deployment re-hosts the repository this
- *       train pushes to, the same self-referential class as the deployer.
+ *       train pushes to, the same self-referential class as the deployer. "artifacts" here is
+ *       the registry, the Go qits-artifacts-goservice since qits-3560; the Java service it
+ *       replaced is bound by no rule.
  *   <li><b>qits-docs after qits-artifacts, because it reads from it.</b> It used to be forced:
  *       qits-configuration rendered its {@code QITS_DOCS_ARTIFACTS_URL} from the target's recorded
  *       plane and refused the deployment before qits-artifacts had one (the wohlben.eu bootstrap of
@@ -94,11 +96,11 @@ public final class CutoverRules {
     public static final List<Rule> RULES = List.of(
             new Rule(EVERY_OTHER, "deployments",
                     "qits-deployments at the very end — its deployment is the self-update handoff."),
-            new Rule("mirror", "artifacts",
+            new Rule("mirror", PlatformModel.ARTIFACTS,
                     "every image build and every dependency resolution after it goes through the"
                             + " mirror, so its cutover belongs before the services whose builds it"
                             + " feeds rather than in the middle of them."),
-            new Rule("artifacts", PlatformModel.GITHOST,
+            new Rule(PlatformModel.ARTIFACTS, PlatformModel.GITHOST,
                     "The byte plane's three sit together, and their order inside it is forced."
                             + " qits-githost comes after qits-artifacts"),
             new Rule(PlatformModel.GITHOST, "ci",
@@ -106,7 +108,7 @@ public final class CutoverRules {
                             + " pipeline config out of the git host and clones from it"),
             new Rule(PlatformModel.GITHOST, "docs",
                     "It goes after qits-githost rather than between the byte plane's three"),
-            new Rule("artifacts", "docs",
+            new Rule(PlatformModel.ARTIFACTS, "docs",
                     "qits-docs comes AFTER qits-artifacts, because it reads from it."),
             new Rule("docs", "containers",
                     "and before qits-containers, whose place against qits-ci is forced."),
@@ -114,12 +116,12 @@ public final class CutoverRules {
                     "ci runs every pipeline step as a container it asks this service for, so a ci"
                             + " cutover landing while the orchestrator is mid-cutover is a pipeline"
                             + " with nowhere to run."),
-            orchestrator("artifacts"),
+            orchestrator(PlatformModel.ARTIFACTS),
             orchestrator("containers"),
             orchestrator("ci"),
             maintenance("projects"),
             maintenance("mirror"),
-            maintenance("artifacts"),
+            maintenance(PlatformModel.ARTIFACTS),
             maintenance(PlatformModel.GITHOST),
             maintenance("ci"),
             system("containers"),

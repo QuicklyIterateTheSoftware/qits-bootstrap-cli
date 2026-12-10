@@ -297,7 +297,8 @@ public class PipelinePhases {
             // THE BYTE PLANE'S THREE, each at its own alias. They are polled together because they
             // fail together in the same way — a store, a cache and a git host are three services
             // now, and "the registry answers" stopped being one question at the split.
-            boot.awaitHealth(ctx, env + "-qits-artifacts (the store, on qits-net)",
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.ARTIFACTS, env)
+                            + " (the store, on qits-net)",
                     boot.artifacts::health);
             boot.awaitHealth(ctx, "qits-platform-mirror (the caches, on qits-net)",
                     () -> boot.http.get(boot.config.mirrorUrl() + "/mirror/q/health/ready",
@@ -3096,9 +3097,11 @@ public class PipelinePhases {
      * is pushed before this passes</b> (owner ruling 2026-11-05; qits-3273).
      * <p>
      * Every image this boot pushes goes to {@code registry.qits.<domain>}, the name the deployer,
-     * the target and every CI slot pull by. The seed qits-artifacts serves that name on 443 itself,
-     * with what qits-certificates exported: the TEMPORARY certificate, signed by the platform CA,
-     * until the Let's Encrypt one exists, then that one. {@code docker-anchor} has by now given the
+     * the target and every CI slot pull by. The seed registry (qits-artifacts-goservice since
+     * qits-3560) serves that name on 443 itself. It starts from what qits-certificates exported:
+     * the TEMPORARY certificate, signed by the platform CA, until the Let's Encrypt one exists. It
+     * then fetches the newer one from qits-certificates itself; a start after the export holds it
+     * already. {@code docker-anchor} has by now given the
      * docker daemon the CA and this process trusts it ({@link PlatformTrust}), so either passes.
      * The probe is {@code /v2/}, where the service's own 401 of the token dance is the answer.
      * ACME off or on staging is refused before a poll: a staging certificate chains to neither.
@@ -3765,7 +3768,7 @@ public class PipelinePhases {
      * the install line's {@code join_network} takes on every other node, which a target this
      * program declares never gets, because nobody runs its install line.
      * <p>
-     * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-artifacts} on, every
+     * <b>Why the boot cannot go on without it.</b> From {@code seed-deploy-artifacts-goservice} on, every
      * private name — {@code registry.qits.<domain>} first — is answered by qits-dns inside the
      * tunnel, with the service's own VIP, reached only through it. The host's dockerd pulls every deployment, every
      * runner rollover and a warm rerun's runner by that name, so until the host has a {@code qits0}
@@ -3815,9 +3818,9 @@ public class PipelinePhases {
 
     /**
      * <b>The host reaches the deployed registry through its tunnel</b> (qits-3273). Run after
-     * {@code seed-deploy-artifacts}, which removed the seed registry and with it this host's 443:
+     * {@code seed-deploy-artifacts-goservice}, which removed the seed registry and with it this host's 443:
      * from here on every pull the host's docker daemon makes goes through {@code qits0}, resolved
-     * by qits-dns to the deployed qits-artifacts. The probe trusts the public roots and the
+     * by qits-dns to the deployed registry, qits-artifacts-goservice. The probe trusts the public roots and the
      * platform CA, as the docker daemon does, because the registry may still serve the temporary
      * certificate.
      */
@@ -3838,8 +3841,9 @@ public class PipelinePhases {
             } catch (TimeoutException gaveUp) {
                 throw new IllegalStateException(gaveUp.getMessage() + "\nThe tunnel is up and "
                         + "the registry is not reached through it, so every pull of a private image "
-                        + "would fail. qits-dns answers " + registryHost + " with qits-artifacts' "
-                        + "address only while qits-artifacts is `ingress: direct`.");
+                        + "would fail. qits-dns answers " + registryHost + " with "
+                        + PlatformModel.application(PlatformModel.ARTIFACTS) + "'s address only "
+                        + "while it is `ingress: direct`.");
             }
             ctx.log("  https://" + registryHost + "/v2/, resolved by " + HostJoin.TUNNEL_RESOLVER
                     + ", answers 401");
@@ -4303,7 +4307,8 @@ public class PipelinePhases {
                         + "deploy.");
             }
             report.add("registry:  " + registry
-                    + " — the platform's OWN images and packages (" + env + "-qits-artifacts)");
+                    + " — the platform's OWN images and packages ("
+                    + PlatformModel.wireAlias(PlatformModel.ARTIFACTS, env) + ")");
             report.add("mirror:    " + mirror
                     + " — everything third-party, cached (qits-platform-mirror).");
             report.add("login:     a PULL needs a credential now as much as a PUSH, and a person's "
@@ -4321,7 +4326,7 @@ public class PipelinePhases {
             report.add("           <client>:<secret> is a service client out of "
                     + ".qits-bootstrap.env, and a commissioned");
             report.add("           credential inherits ITS access — so name "
-                    + PlatformModel.wireAlias("artifacts", env)
+                    + PlatformModel.wireAlias(PlatformModel.ARTIFACTS, env)
                     + ", the one that may write.");
             report.add("           The answer's clientId and secret are the credential:");
             // The public name, over the edge's real certificate: the one every puller of the

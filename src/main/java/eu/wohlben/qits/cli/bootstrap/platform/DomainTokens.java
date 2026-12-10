@@ -78,6 +78,7 @@ public final class DomainTokens {
         values.put("CERTIFICATES_ACME", certificatesAcme(mode, email, secret, additional));
         values.put("REGISTRY_TLS_PORTS", REGISTRY_TLS_PORTS);
         values.put("REGISTRY_TLS", registryTls(domain));
+        values.put("REGISTRY_TLS_VOLUME", REGISTRY_TLS_VOLUME);
         values.put("SEED_DOMAIN", seedDomain(domain));
         return values;
     }
@@ -138,7 +139,7 @@ public final class DomainTokens {
 
     /**
      * The seed registry's 443. Host mode: the task holds the port, so it is free the moment the
-     * seed deploy of qits-artifacts removes this twin. DNS-01 needs no port 80.
+     * seed deploy of the registry removes this twin. DNS-01 needs no port 80.
      */
     private static final String REGISTRY_TLS_PORTS = "\n"
             + "    # 443 FOR registry.qits.<domain> (qits-3273): the host's docker daemon pushes\n"
@@ -185,17 +186,25 @@ public final class DomainTokens {
             + "        target: qits-dns-hetzner-token";
     }
 
+    /**
+     * The seed registry's certificate settings. The volume they name is mounted by
+     * {@link #REGISTRY_TLS_VOLUME}: the registry's block holds a data volume as well (qits-3560), so
+     * the template owns the {@code volumes:} key.
+     */
     private static String registryTls(String domain) {
         return "\n"
             + "      # DIRECT INGRESS ON 443 (qits-3273), from what qits-certificates serves:\n"
             + "      # the temporary platform-CA certificate first, the real one later. The\n"
-            + "      # files are read again once a minute. Read-only: this service only reads.\n"
+            + "      # registry starts from these files and then fetches each newer\n"
+            + "      # certificate from qits-certificates itself.\n"
             + "      QITS_TLS_CERT_FILE: " + REGISTRY_TLS_DIR + "/current/tls.crt\n"
             + "      QITS_TLS_KEY_FILE: " + REGISTRY_TLS_DIR + "/current/tls.key\n"
-            + "      QITS_SERVED_HOSTS: registry.qits." + domain + "\n"
-            + "    volumes:\n"
-            + "      - " + SEED_TLS_VOLUME + ":" + REGISTRY_TLS_DIR + ":ro";
+            + "      QITS_SERVED_HOSTS: registry.qits." + domain;
     }
+
+    /** The seed TLS volume, as one more entry of the seed registry's {@code volumes:}. Read-only. */
+    private static final String REGISTRY_TLS_VOLUME = "\n"
+            + "      - " + SEED_TLS_VOLUME + ":" + REGISTRY_TLS_DIR + ":ro";
 
     /**
      * <b>Why a swarm-secret-only configuration is refused.</b> {@code QITS_DNS_HETZNER_SECRET} names

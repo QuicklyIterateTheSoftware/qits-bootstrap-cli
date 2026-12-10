@@ -176,7 +176,7 @@ first seed deploy on, a private application's alias answers only on `qits-privat
     `docker network connect qits-private <id>`, then `docker start <id>`. No qits-dns, no
     runner: the phase fails naming what is missing, and never starts a bridge-only runner.
 - **The host's dockerd** pulls and pushes `registry.qits.<domain>` and `mirror.qits.<domain>` by
-  name. Until `seed-deploy-artifacts`, the registry's name is the seed registry on this host's 443
+  name. Until `seed-deploy-artifacts-goservice`, the registry's name is the seed registry on this host's 443
   (`dns-records` writes it). After that both names are private, and the daemon reaches them only
   through this host's `qits0` node tunnel, held by qits-gateway. **`host-join` joins it** (qits-2830), right
   after `target-localhost` has settled the target's id and before `target-runner` or the train
@@ -1256,7 +1256,7 @@ Five additions:
   program declares never runs the install line that would join it. So qits-network-access and
   qits-gateway are seed-deployed, and `host-join` — right after `target-localhost` — does what that
   install line's `join_network` does on every other node, through a temporary forward.
-  `seed-deploy-artifacts` follows, and `registry-tunnel` waits until the registry answers through
+  `seed-deploy-artifacts-goservice` follows, and `registry-tunnel` waits until the registry answers through
   the tunnel.
 - **A machine with nothing on it is enough.** The script had to be run from a wrapper checkout,
   and so did this CLI until now: no checkout was "no wrapper directory at …" and a stopped boot.
@@ -1310,7 +1310,7 @@ after the arrow are what to look at if it does not.
 | `deployment-settings` | qits-certificates' writer, mode and e-mail rows are written; no `qits-edge` row | `qits deployments settings` |
 | `seed-deploy-*` | each seed service runs as a deployment at its release tag; `seed-deploy-certificates` keeps the CA (the anchor is unchanged) | `docker service ls` |
 | `host-join` | `qits-node-tunnel` is active and reaches `100.96.0.1:53` | `journalctl -u qits-node-tunnel` |
-| `seed-deploy-artifacts` | the seed registry twin is gone and the deployed qits-artifacts runs | `docker service ls` |
+| `seed-deploy-artifacts-goservice` | the seed registry twin is gone and the deployed registry (qits-artifacts-goservice) runs | `docker service ls` |
 | `registry-tunnel` | `registry.qits.<domain>/v2/` answers 401 through the tunnel's resolver | the phase log; a 000 means qits-artifacts is not `ingress: direct` yet |
 | `names-ready` | system, idp, ci and the registry answer through qits-dns's VIP | the phase log names each host's last answer |
 | `target-*`, `plan-train`, `deploy-*` | the target connects, every train deploy turns green, and no `deploy-edge` phase exists | `qits ci runs` |

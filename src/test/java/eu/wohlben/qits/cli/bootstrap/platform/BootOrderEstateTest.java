@@ -71,7 +71,7 @@ class BootOrderEstateTest {
     void theDeploysAreTheRepositoriesThatDeclareADeployment() {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects", "workspaces-goservice", "events", "mirror",
-                "artifacts", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
+                "artifacts", "artifacts-goservice", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
                 "system", "deployments", "certificates", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
                 // qits-3259, qits-3262).
@@ -150,22 +150,22 @@ class BootOrderEstateTest {
             pair("maintenance", "deployments"), pair("system", "deployments"),
             // idp second: every later application's tokens are minted by it (the RUNTIME edges)
             pair("idp", "stt"), pair("idp", "projects"), pair("idp", "workspaces-goservice"),
-            pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts"),
+            pair("idp", "events"), pair("idp", "mirror"), pair("idp", "artifacts-goservice"),
             pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
             pair("idp", "system"), pair("idp", "deployments"),
             pair("idp", "certificates"),
             // mirror, artifacts, githost, ci
-            pair("mirror", "artifacts"), pair("mirror", "githost-goservice"), pair("mirror", "ci"),
-            pair("artifacts", "githost-goservice"), pair("artifacts", "ci"), pair("githost-goservice", "ci"),
+            pair("mirror", "artifacts-goservice"), pair("mirror", "githost-goservice"), pair("mirror", "ci"),
+            pair("artifacts-goservice", "githost-goservice"), pair("artifacts-goservice", "ci"), pair("githost-goservice", "ci"),
             pair("containers", "ci"),
-            pair("artifacts", "docs"),
+            pair("artifacts-goservice", "docs"),
             // artifacts, containers, ci, orchestrator
-            pair("artifacts", "containers"), pair("artifacts", "orchestrator"),
+            pair("artifacts-goservice", "containers"), pair("artifacts-goservice", "orchestrator"),
             pair("containers", "orchestrator"), pair("ci", "orchestrator"),
             // projects, mirror, artifacts, githost, ci, maintenance — each before maintenance
             pair("projects", "maintenance"), pair("mirror", "maintenance"),
-            pair("artifacts", "maintenance"), pair("githost-goservice", "maintenance"),
+            pair("artifacts-goservice", "maintenance"), pair("githost-goservice", "maintenance"),
             pair("ci", "maintenance"),
             // containers, ci, orchestrator, maintenance, system
             pair("containers", "maintenance"), pair("orchestrator", "maintenance"),

@@ -140,7 +140,7 @@ class BootstrapConfigTest {
         // instance for the estate — and its address gained the qualifier anyway, which is the
         // platform-service retirement seen from the address side.
         assertThat(config.artifactsUrl())
-                .isEqualTo("http://preprod-qits-artifacts:8080/artifacts");
+                .isEqualTo("http://preprod-qits-artifacts-goservice:8080/artifacts");
         assertThat(config.gitHostUrl()).isEqualTo("http://preprod-qits-githost-goservice:8080/git");
         // TWO PREFIXES, one service. /git is the wire protocol, which git holds opaque; /githost is
         // the service's own root, and health lives there. A health poll at /git/q is a 404 now.
@@ -306,7 +306,7 @@ class BootstrapConfigTest {
         assertThat(effective.envName()).isEqualTo("staging");
         assertThat(effective.ciUrl()).isEqualTo("http://staging-qits-ci:8080/ci");
         assertThat(effective.artifactsUrl())
-                .isEqualTo("http://staging-qits-artifacts:8080/artifacts");
+                .isEqualTo("http://staging-qits-artifacts-goservice:8080/artifacts");
     }
 
     @Test

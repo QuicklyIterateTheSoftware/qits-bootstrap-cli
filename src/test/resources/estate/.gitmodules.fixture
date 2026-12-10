@@ -310,6 +310,12 @@
 	branch = main
 	ignore = all
 	update = merge
+[submodule "qits-artifacts-goservice"]
+	path = components/qits-artifacts/qits-artifacts-goservice
+	url = ../qits-artifacts-goservice.git
+	branch = main
+	ignore = all
+	update = merge
 [submodule "qits-release-service"]
 	path = components/qits-release/qits-release-service
 	url = ../qits-release-service.git

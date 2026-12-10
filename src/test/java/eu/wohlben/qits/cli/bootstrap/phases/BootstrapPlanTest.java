@@ -106,7 +106,7 @@ class BootstrapPlanTest {
         // deploy and the two proofs follow the join (qits-3273).
         assertThat(ids(phases)).containsSubsequence("seed-image-network-access",
                 "seed-deploy-network-access", "target-localhost", "host-join",
-                "seed-deploy-artifacts", "registry-tunnel", "names-ready", "target-runner",
+                "seed-deploy-artifacts-goservice", "registry-tunnel", "names-ready", "target-runner",
                 "target-connected");
         // qits-gateway is built after qits-network-access and seed-deployed right after it, so
         // host-join finds the tunnel's holder up whichever of the two holds it (qits-3284).
@@ -291,7 +291,7 @@ class BootstrapPlanTest {
                     .allSatisfy(id -> assertThat(ids.indexOf(id)).as(id).isGreaterThan(proven));
             assertThat(ids).containsSubsequence("seed-tls", "registry-tls-handoff", "seed-stack",
                     "seed-health", "docker-anchor", "registry-ready", "images-publish",
-                    "seed-images-publish", "seed-deploy-idp", "seed-deploy-artifacts",
+                    "seed-images-publish", "seed-deploy-idp", "seed-deploy-artifacts-goservice",
                     "registry-tunnel", "names-ready");
             assertThat(ids.get(ids.indexOf("seed-stack") - 1)).isEqualTo("registry-tls-handoff");
             // The registry's proof is names-ready's, narrowed: it comes before every push, and the
@@ -374,7 +374,7 @@ class BootstrapPlanTest {
 
             assertThat(ids).containsSubsequence("seed-health", "images-publish",
                     "publish-credential-release", "qits-project", "git-repos",
-                    "seed-deploy-system", "target-localhost", "host-join", "seed-deploy-artifacts",
+                    "seed-deploy-system", "target-localhost", "host-join", "seed-deploy-artifacts-goservice",
                     "registry-tunnel", "names-ready", "target-runner", "target-connected",
                     "plan-train");
             // The host joins the private network between the declaration and the runner's start
@@ -382,7 +382,7 @@ class BootstrapPlanTest {
             // proved through the tunnel right before the runner dials them (qits-3273).
             int target = ids.indexOf("target-localhost");
             assertThat(ids.subList(target - 1, target + 8)).containsExactly(
-                    "seed-deploy-gateway", "target-localhost", "host-join", "seed-deploy-artifacts",
+                    "seed-deploy-gateway", "target-localhost", "host-join", "seed-deploy-artifacts-goservice",
                     "registry-tunnel", "names-ready", "target-runner", "target-connected",
                     "plan-train");
             assertThat(ids.stream().filter(id -> id.startsWith("target-"))).hasSize(3);
@@ -417,7 +417,7 @@ class BootstrapPlanTest {
             assertThat(ids.get(networkAccess + 1)).isEqualTo("seed-deploy-gateway");
             int join = ids.indexOf("host-join");
             assertThat(join).isGreaterThan(ids.indexOf("target-localhost"))
-                    .isLessThan(ids.indexOf("seed-deploy-artifacts"))
+                    .isLessThan(ids.indexOf("seed-deploy-artifacts-goservice"))
                     .isLessThan(ids.indexOf("registry-tunnel"))
                     .isLessThan(ids.indexOf("names-ready"))
                     .isLessThan(ids.indexOf("target-runner"))
@@ -460,14 +460,14 @@ class BootstrapPlanTest {
                     "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events",
                     "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-githost-goservice",
                     "seed-deploy-containers", "seed-deploy-ci", "seed-deploy-system",
-                    "seed-deploy-network-access", "seed-deploy-gateway", "seed-deploy-artifacts");
+                    "seed-deploy-network-access", "seed-deploy-gateway", "seed-deploy-artifacts-goservice");
             // Contiguous but the last: nothing builds, publishes or pushes in the middle of step
             // two. The registry's waits for the host's join (qits-3273).
             int first = ids.indexOf("seed-deploy-idp");
             assertThat(ids.subList(first, first + seedDeploys.size() - 1))
                     .isEqualTo(seedDeploys.subList(0, seedDeploys.size() - 1));
             assertThat(ids).containsSubsequence("seed-deploy-gateway", "target-localhost",
-                    "host-join", "seed-deploy-artifacts");
+                    "host-join", "seed-deploy-artifacts-goservice");
             assertThat(ids).containsSubsequence("seed-images-publish",
                     "publish-credential-release", "qits-project", "git-repos", "environment",
                     "deployment-settings", "seed-deploy-idp");
@@ -477,7 +477,7 @@ class BootstrapPlanTest {
             assertThat(ids.get(first - 1)).isEqualTo("deployment-settings");
             assertThat(ids.get(first - 2)).isEqualTo("environment");
             assertThat(ids.stream().filter("deployment-settings"::equals)).hasSize(1);
-            assertThat(ids).containsSubsequence("target-localhost", "seed-deploy-artifacts",
+            assertThat(ids).containsSubsequence("target-localhost", "seed-deploy-artifacts-goservice",
                     "names-ready", "target-connected", "plan-train", "push-spa-ui-components",
                     "release-spa-ui-components", "deploy-idp", "deploy-certificates",
                     "deploy-deployments", "summary");
@@ -496,7 +496,7 @@ class BootstrapPlanTest {
         // maven-seed fills the file repository every seed image resolves from, so every image is
         // after it — in the order the libraries' consumers force, not one a store would.
         assertThat(ids).containsSubsequence("maven-seed", "seed-image-mirror",
-                "seed-image-artifacts", "seed-image-githost-goservice", "seed-image-oci-postgresql",
+                "seed-image-artifacts-goservice", "seed-image-githost-goservice", "seed-image-oci-postgresql",
                 "seed-image-events", "seed-postgres", "seed-qits-runner",
                 "seed-qits-platform-access-cli-binary", "seed-qits-ci-daemon-protocol",
                 "seed-image-ci", "seed-image-deployments", "seed-image-idp",

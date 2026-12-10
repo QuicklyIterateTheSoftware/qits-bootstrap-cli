@@ -245,6 +245,32 @@ class SeedDockerfileTest {
     }
 
     /**
+     * <b>The Go registry's real Dockerfile and go.mod</b> (qits-3560): every platform module it
+     * pins points at the volume, in the download and in the build, and nothing a build runs names
+     * a platform host. Its seed image cannot ask the registry it is about to become.
+     */
+    @Test
+    void theGoRegistryResolvesThePlatformsModulesFromTheVolume() throws IOException {
+        List<GoSeed.Module> modules = GoSeed.modules(java.nio.file.Files.readString(
+                java.nio.file.Path.of("src/test/resources/estate/qits-artifacts-goservice/files/"
+                        + "go.mod.fixture")));
+        String seed = SeedDockerfile.localGo(SeedDockerfile.rewrite(
+                        fixture("qits-artifacts-goservice.Dockerfile")),
+                "qits-artifacts-goservice/docker/Dockerfile", modules);
+
+        assertThat(modules).extracting(GoSeed.Module::repository).contains(
+                "qits-eventstream-golib", "qits-integrations-golib",
+                "qits-workspaces-golden-masters");
+        assertThat(buildLines(seed)).noneMatch(line -> line.contains("registry.qits.")
+                || line.contains("mirror.qits."));
+        for (GoSeed.Module module : modules) {
+            assertThat(count(seed, "-replace=" + module.path() + "=" + module.seen("/qits-m2")))
+                    .as(module.path()).isEqualTo(2);
+        }
+        assertThat(seed).contains("GOPROXY=off go build").doesNotContain("qits-netrc");
+    }
+
+    /**
      * <b>qits-gateway's Dockerfile (qits-3284): a Go build that pins no platform module.</b> Its
      * download RUN asks proxy.golang.org alone, with no edit and no volume, and nothing a build
      * executes names a platform host.

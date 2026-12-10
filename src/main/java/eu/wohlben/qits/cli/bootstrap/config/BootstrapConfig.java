@@ -477,9 +477,13 @@ public interface BootstrapConfig {
      * environment service again — the caches that made it platform-scoped are
      * {@link #mirrorUrl()} now — so its alias is qualified like ci's and the deployer's, and a
      * hard-coded qits-platform-artifacts resolves to nothing.
+     * <p>
+     * <b>It is the Go registry since qits-3560</b> ({@code PlatformModel.ARTIFACTS}): the Java
+     * qits-artifacts is no seed service, and the paths under {@code /artifacts} are the same.
      */
     default String artifactsUrl() {
-        return "http://" + envName() + "-qits-artifacts:8080/artifacts";
+        return "http://" + PlatformModel.wireAlias(PlatformModel.ARTIFACTS, envName())
+                + ":8080/artifacts";
     }
 
     /**

@@ -96,8 +96,10 @@ class DomainTokensTest {
         assertThat(tokens().get("REGISTRY_TLS"))
                 .contains("QITS_TLS_CERT_FILE: /run/qits/seed-tls/current/tls.crt")
                 .contains("QITS_TLS_KEY_FILE: /run/qits/seed-tls/current/tls.key")
-                .contains("QITS_SERVED_HOSTS: registry.qits.wohlben.dev")
-                .contains("- qits-certificates-seed-tls:/run/qits/seed-tls:ro");
+                .contains("QITS_SERVED_HOSTS: registry.qits.wohlben.dev");
+        // The mount is one more entry of the registry's own volumes (qits-3560).
+        assertThat(tokens().get("REGISTRY_TLS_VOLUME"))
+                .isEqualTo("\n      - qits-certificates-seed-tls:/run/qits/seed-tls:ro");
         assertThat(tokens().get("REGISTRY_TLS_PORTS")).contains("target: 443")
                 .contains("published: 443").contains("mode: host");
         assertThat(tokens()).doesNotContainKeys("EDGE_TLS", "EDGE_SEED_TLS_PORTS",

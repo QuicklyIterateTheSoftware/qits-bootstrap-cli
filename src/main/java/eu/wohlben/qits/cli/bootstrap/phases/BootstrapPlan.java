@@ -83,10 +83,13 @@ public final class BootstrapPlan {
             // publishing credential at. The store is filled once, by store-seed, after the seed
             // stack is up.
             // No edge image (qits-3273): qits-edge is retired, and a cold boot deploys none.
-            // THE BYTE PLANE'S THREE: all three are built out of qits-blobstore and
-            // qits-registries, which maven-seed put in the file repository.
+            // THE BYTE PLANE'S THREE. The mirror is built out of qits-blobstore and
+            // qits-registries, which maven-seed put in the file repository. The registry and the
+            // git host are Go builds (qits-3560, qits-3155): their platform modules come from their
+            // release trees, the rest from proxy.golang.org. The Java registry is no seed image any
+            // more: the train deploys it.
             phases.add(seed.seedImage("mirror"));
-            phases.add(seed.seedImage("artifacts"));
+            phases.add(seed.seedImage(PlatformModel.ARTIFACTS));
             phases.add(seed.seedImage(PlatformModel.GITHOST));
             // Upstream postgres, built from one FROM line, so it costs seconds.
             phases.add(seed.seedImage("oci-postgresql"));
@@ -231,7 +234,7 @@ public final class BootstrapPlan {
         //
         // THE STORE IS FILLED HERE, ONCE, AND NOT A PHASE EARLIER (qits-889). Phase 1 put every
         // eu.wohlben.qits artifact it built or packed into the qits-maven-seed file repository and
-        // published nothing; this uploads that subtree whole into the stack's qits-artifacts —
+        // published nothing; this uploads that subtree whole into the stack's registry —
         // the libraries at every pinned version, golden masters, pacts, protocols, the runner, the
         // toolchain tarballs — for phase 4's release replays to resolve. It is the first publish of
         // the boot, so it is where the bootstrap-publish credential is commissioned: the idp is up
@@ -325,9 +328,9 @@ public final class BootstrapPlan {
         // workspaces runner after the train.
         //
         // THE HOST JOINS ITS OWN PRIVATE NETWORK BETWEEN THE DECLARATION AND THE RUNNER
-        // (qits-2830). From seed-deploy-artifacts on, registry.qits.<domain> answers only at the
-        // deployed registry inside WireGuard, so every host pull from here on — a warm rerun's runner
-        // image, every deploy of the train, every rollback and runner rollover — needs this host's
+        // (qits-2830). From seed-deploy-artifacts-goservice on, registry.qits.<domain> answers only
+        // at the deployed registry inside WireGuard, so every host pull from here on — a warm
+        // rerun's runner image, every deploy of the train, every rollback and runner rollover — needs this host's
         // qits0 tunnel. The join needs the target's id, which target-localhost settles; the runner
         // pull is target-runner's, after it. qits-network-access, whose API the join calls, was
         // seed-deployed before it.

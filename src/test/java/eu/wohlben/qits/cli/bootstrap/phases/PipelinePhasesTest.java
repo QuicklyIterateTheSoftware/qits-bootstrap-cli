@@ -870,6 +870,8 @@ class PipelinePhasesTest {
                 "qits-certificates/prod/QITS_CERTIFICATES_ACME_MODE",
                 "qits-certificates/prod/QITS_CERTIFICATES_ACME_EMAIL",
                 "qits-ci/prod/QITS_CI_DAEMON_VERSION_OVERRIDE",
+                // The Go registry copies nothing from the Java one (qits-3560).
+                "qits-artifacts-goservice/prod/QITS_ARTIFACTS_JAVA_ORIGIN",
                 "qits-githost-goservice/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects/prod/QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-oci-postgresql/prod/POSTGRES_PASSWORD",
@@ -882,7 +884,10 @@ class PipelinePhasesTest {
         new PipelinePhases(boot).deploymentSettings().action().run(ctx);
 
         List<String> puts = http.calls.stream().filter(call -> call.startsWith("PUT ")).toList();
-        assertThat(puts).hasSize(11).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(puts).hasSize(12).allMatch(call -> call.startsWith("PUT " + base));
+        assertThat(http.bodies.get("PUT " + base
+                + "qits-artifacts-goservice/prod/QITS_ARTIFACTS_JAVA_ORIGIN"))
+                .isEqualTo("{\"value\":\"off\",\"secret\":false}");
         assertThat(http.bodies.get("PUT " + base
                 + "qits-certificates/prod/QITS_CERTIFICATES_ACME_WRITER"))
                 .isEqualTo("{\"value\":\"true\",\"secret\":false}");
@@ -902,7 +907,7 @@ class PipelinePhasesTest {
         assertThat(String.join("\n", ctx.lines)).doesNotContain("pg-superuser-secret")
                 .doesNotContain(boot.config.pushToken())
                 .contains("qits-oci-postgresql POSTGRES_PASSWORD (secret)");
-        assertThat(ctx.note).isEqualTo("11 settings");
+        assertThat(ctx.note).isEqualTo("12 settings");
     }
 
     /**
@@ -1747,7 +1752,7 @@ class PipelinePhasesTest {
      * {@code exposure: private}, so the latch never moves it (qits-2811). The pushes still go to
      * {@code registry.qits.<domain>}, the host daemon's name, once registry-ready proves it.
      */
-    private static final String MANIFESTS = "GET http://prod-qits-artifacts:8080/v2/";
+    private static final String MANIFESTS = "GET http://prod-qits-artifacts-goservice:8080/v2/";
 
     private static final List<String> STORE_IMAGES = List.of(
             "qits/build-images/ci-base/manifests/latest",
@@ -2024,7 +2029,7 @@ class PipelinePhasesTest {
 
         assertThat(runner.lines()).contains(
                 "docker tag qits/idp:latest registry.qits.qits-dev.eu/qits/qits-idp:" + RELEASE,
-                "docker tag qits/artifacts:latest registry.qits.qits-dev.eu/qits/qits-artifacts:"
+                "docker tag qits/artifacts-goservice:latest registry.qits.qits-dev.eu/qits/qits-artifacts-goservice:"
                         + RELEASE);
         // No edge image: the edge is retired (qits-3273).
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits/edge"));
@@ -2043,7 +2048,7 @@ class PipelinePhasesTest {
                 "registry.qits.qits-dev.eu/qits/qits-system:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-network-access:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-gateway:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-artifacts:" + RELEASE);
+                "registry.qits.qits-dev.eu/qits/qits-artifacts-goservice:" + RELEASE);
         // The deployer's own image is not among them: its deployment stays last of the train.
         assertThat(runner.lines()).noneMatch(line -> line.contains("qits-deployments:"));
     }
@@ -2973,7 +2978,7 @@ class PipelinePhasesTest {
     private static final String TG_IMAGE_REF =
             "registry.qits.qits-dev.eu/qits/qits-system-runner:" + TG_PIN;
 
-    private static final String TG_MANIFEST = "GET http://prod-qits-artifacts:8080/v2/"
+    private static final String TG_MANIFEST = "GET http://prod-qits-artifacts-goservice:8080/v2/"
             + "qits/qits-system-runner/manifests/" + TG_PIN;
 
     private static final List<String> TG_SHARED = List.of(

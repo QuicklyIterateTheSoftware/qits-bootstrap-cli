@@ -117,8 +117,13 @@ public class RunState {
      * whole store — catalog rows and blob bytes both — in one database; qits-githost takes a second
      * for the eventstream outbox, because two Flyway lineages cannot share one, which is the same
      * pair qits-ci and the deployer carry.
+     * <p>
+     * The registry's pair is the Go service's since qits-3560 ({@code qits_artifacts_goservice} and
+     * its eventstream): its bytes are files on a volume, its database holds metadata. The recorded
+     * key {@code PG_ARTIFACTS_PASSWORD} kept its name.
      */
     public String pgArtifactsPassword;
+    public String pgArtifactsEventstreamPassword;
     public String pgPlatformMirrorPassword;
     public String pgGithostPassword;
     public String pgGithostEventstreamPassword;

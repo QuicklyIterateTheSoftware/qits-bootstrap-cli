@@ -1246,8 +1246,8 @@ class SeedPhasesTest {
 
     /**
      * Only the seed images that are Maven builds are checked: the database image is a FROM line,
-     * and the git host, the workspaces service, the gateway and qits-dns Go builds (qits-3155,
-     * qits-3354, qits-3284, qits-3256).
+     * and the git host, the workspaces service, the registry, the gateway and qits-dns Go builds
+     * (qits-3155, qits-3354, qits-3560, qits-3284, qits-3256).
      */
     @Test
     void theMavenSeedImagesAreTheCoreLessTheDatabaseAndTheGoBuilds() {
@@ -1255,6 +1255,7 @@ class SeedPhasesTest {
                 PlatformModel.CORE.stream().filter(name -> !name.equals("oci-postgresql"))
                         .filter(name -> !name.equals(PlatformModel.GITHOST))
                         .filter(name -> !name.equals(PlatformModel.WORKSPACES))
+                        .filter(name -> !name.equals(PlatformModel.ARTIFACTS))
                         .filter(name -> !name.equals("gateway"))
                         .filter(name -> !name.equals("dns")).toList());
     }
@@ -1360,7 +1361,7 @@ class SeedPhasesTest {
         assertThat(SeedPhases.bearerOf("t")).isEqualTo("t");
     }
 
-    private static final String STORE = "http://prod-qits-artifacts:8080/artifacts/maven/maven";
+    private static final String STORE = "http://prod-qits-artifacts-goservice:8080/artifacts/maven/maven";
 
     /**
      * <b>store-seed: the whole {@code eu/wohlben/qits} subtree, one PUT per file, the bearer on
@@ -1889,9 +1890,9 @@ class SeedPhasesTest {
 
     // --- who already serves ------------------------------------------------------------------------
 
-    private static final String ARTIFACTS = "prod-qits-artifacts";
+    private static final String ARTIFACTS = "prod-qits-artifacts-goservice";
 
-    private static final String PD_ARTIFACTS = "qits-pd-prod-qits-artifacts-";
+    private static final String PD_ARTIFACTS = "qits-pd-prod-qits-artifacts-goservice-";
 
     /** This run's own hand-started seed, or an earlier run's: a container under the wire alias. */
     @Test
@@ -1916,7 +1917,7 @@ class SeedPhasesTest {
     @Test
     void aSeedStackServiceIsServingAlthoughNoContainerCarriesTheName() {
         assertThat(SeedPhases.alreadyServing(ARTIFACTS, PD_ARTIFACTS,
-                List.of("qits_prod-qits-artifacts.1.k3n1x9"), List.of("qits_" + ARTIFACTS)))
+                List.of("qits_prod-qits-artifacts-goservice.1.k3n1x9"), List.of("qits_" + ARTIFACTS)))
                 .contains("qits_" + ARTIFACTS);
     }
 
@@ -1944,7 +1945,7 @@ class SeedPhasesTest {
      */
     @Test
     void aBootstrapFromNothingPlacesPrivateApplicationsOnThePrivateServer() {
-        for (String app : List.of("deployments", "idp", "ci", "events", "artifacts", "mirror",
+        for (String app : List.of("deployments", "idp", "ci", "events", PlatformModel.ARTIFACTS, "mirror",
                 PlatformModel.GITHOST, "projects", "containers", "system",
                 PlatformModel.WORKSPACES)) {
             assertThat(SeedPhases.pgPlacement(app, false, false)).as(app)
@@ -2052,12 +2053,12 @@ class SeedPhasesTest {
      */
     @Test
     void onlyADeployerManagedEdgeCountsAsLive() {
-        assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-artifacts"), "prod"))
+        assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-artifacts-goservice"), "prod"))
                 .isTrue();
-        assertThat(SeedPhases.deployerManagedEdge(List.of("qits-pd-prod-qits-artifacts-1a2b3c4d"),
+        assertThat(SeedPhases.deployerManagedEdge(List.of("qits-pd-prod-qits-artifacts-goservice-1a2b3c4d"),
                 List.of(), "prod")).isTrue();
-        assertThat(SeedPhases.deployerManagedEdge(List.of("qits_prod-qits-artifacts.1.xyz"),
-                List.of("qits_prod-qits-artifacts"), "prod")).isFalse();
+        assertThat(SeedPhases.deployerManagedEdge(List.of("qits_prod-qits-artifacts-goservice.1.xyz"),
+                List.of("qits_prod-qits-artifacts-goservice"), "prod")).isFalse();
         // Another application's deployment is not the registry's.
         assertThat(SeedPhases.deployerManagedEdge(List.of(), List.of("prod-qits-ci"), "prod"))
                 .isFalse();
@@ -2072,7 +2073,7 @@ class SeedPhasesTest {
     void aRerunOverADeployedEdgeStartsNoBootstrapIngress() throws Exception {
         ScriptedRunner runner = new ScriptedRunner(command ->
                 String.join(" ", command).startsWith("docker service ls")
-                        ? ScriptedRunner.ok("prod-qits-artifacts", "qits_prod-qits-githost")
+                        ? ScriptedRunner.ok("prod-qits-artifacts-goservice", "qits_prod-qits-githost")
                         : ScriptedRunner.ok());
         Boot boot = new Boot(TestConfig.from(Map.of()), new RunLog(temp.resolve("run.log")), runner);
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
@@ -2082,7 +2083,7 @@ class SeedPhasesTest {
             assertThatThrownBy(() -> phase.action().run(new CiLogStreamTest.Recorder()))
                     .as(phase.id())
                     .isInstanceOf(PhaseSkipped.class)
-                    .hasMessageContaining("prod-qits-artifacts is live");
+                    .hasMessageContaining("prod-qits-artifacts-goservice is live");
         }
         assertThat(runner.lines()).allMatch(line -> line.startsWith("docker ps --format")
                 || line.startsWith("docker service ls"));
@@ -2224,6 +2225,31 @@ class SeedPhasesTest {
         assertThat(SeedPhases.SEED_DATABASES).contains(SeedPhases.WORKSPACES_DATABASE,
                 SeedPhases.WORKSPACES_EVENTSTREAM_DATABASE)
                 .doesNotContain("qits_workspaces", "qits_workspaces_eventstream");
+    }
+
+    /**
+     * <b>The Go registry's seed storage is what its deployments.yml declares</b> (qits-3560), read
+     * with the deployer's rules: the deployer hands its successor the same two databases and the
+     * same volume, so a cutover finds every artifact the seed published. Nothing of the Java
+     * registry's database is created.
+     */
+    @Test
+    void theGoRegistrysSeedStorageIsWhatItDeclares() throws Exception {
+        eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration declared =
+                eu.wohlben.qits.cli.bootstrap.platform.GithostDeclaration.parse(
+                        java.nio.file.Files.readString(java.nio.file.Path.of(
+                                "src/test/resources/estate/qits-artifacts-goservice/files/"
+                                        + ".config/qits/deployments.yml.fixture")),
+                        PlatformModel.repo(PlatformModel.ARTIFACTS));
+        assertThat(declared.application())
+                .isEqualTo(PlatformModel.application(PlatformModel.ARTIFACTS));
+        assertThat(declared.database()).isEqualTo(SeedPhases.ARTIFACTS_DATABASE);
+        assertThat(declared.eventstreamDatabase())
+                .isEqualTo(SeedPhases.ARTIFACTS_EVENTSTREAM_DATABASE);
+        assertThat(declared.volume()).isEqualTo(SeedPhases.ARTIFACTS_VOLUME);
+        assertThat(declared.dataPath()).isEqualTo("/data");
+        assertThat(SeedPhases.SEED_DATABASES).contains(SeedPhases.ARTIFACTS_DATABASE,
+                SeedPhases.ARTIFACTS_EVENTSTREAM_DATABASE).doesNotContain("qits_artifacts");
     }
 
     /** A base's layout directory is named after its image, one per version. */

@@ -46,6 +46,7 @@ class ComposeTemplateTest {
         values.put("PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD", "4444555566667777");
         values.put("PG_EVENTS_PASSWORD", "bbbbccccddddeeee");
         values.put("PG_ARTIFACTS_PASSWORD", "cafecafecafecafe");
+        values.put("PG_ARTIFACTS_EVENTSTREAM_PASSWORD", "efacefacefacefac");
         values.put("PG_PLATFORM_MIRROR_PASSWORD", "1234123412341234");
         values.put("PG_GITHOST_PASSWORD", "5678567856785678");
         values.put("PG_GITHOST_EVENTSTREAM_PASSWORD", "9abc9abc9abc9abc");
@@ -70,6 +71,8 @@ class ComposeTemplateTest {
         values.put("GITHOST_DATA_PATH", "/data");
         // The Go workspaces service's volume (qits-3354).
         values.put("WORKSPACES_VOLUME", "qits-workspaces-goservice-data");
+        // The Go registry's volume (qits-3560).
+        values.put("ARTIFACTS_VOLUME", "qits-artifacts-goservice-data");
         values.put("PUSH_TOKEN", "local-dev");
         values.put("MACHINE_REQUIRED", "true");
         values.put("DOCKER_GID", "988");
@@ -193,6 +196,8 @@ class ComposeTemplateTest {
                 .doesNotContain("${PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD}")
                 .doesNotContain("${PG_EVENTS_PASSWORD}")
                 .doesNotContain("${PG_ARTIFACTS_PASSWORD}")
+                .doesNotContain("${PG_ARTIFACTS_EVENTSTREAM_PASSWORD}")
+                .doesNotContain("${ARTIFACTS_VOLUME}")
                 .doesNotContain("${PG_PLATFORM_MIRROR_PASSWORD}")
                 .doesNotContain("${PG_GITHOST_PASSWORD}")
                 .doesNotContain("${PG_GITHOST_EVENTSTREAM_PASSWORD}")
@@ -209,6 +214,7 @@ class ComposeTemplateTest {
                 .doesNotContain("${CERTIFICATES_ACME}")
                 .doesNotContain("${REGISTRY_TLS_PORTS}")
                 .doesNotContain("${REGISTRY_TLS}")
+                .doesNotContain("${REGISTRY_TLS_VOLUME}")
                 .doesNotContain("${PG_CERTIFICATES_PASSWORD}")
                 .doesNotContain("${PG_CERTIFICATES_EVENTSTREAM_PASSWORD}");
         assertThat(compose).doesNotContain("${ENV_NAME}");
@@ -260,6 +266,8 @@ class ComposeTemplateTest {
         byService.put(ENV + "-qits-workspaces-goservice", ENV + "-qits-workspaces-goservice");
         // qits-githost joined with the Go service (qits-3155), which refuses to start without it.
         byService.put(ENV + "-qits-githost-goservice", ENV + "-qits-githost-goservice");
+        // The Go registry joined with qits-3560: it refuses to start without it.
+        byService.put(ENV + "-qits-artifacts-goservice", ENV + "-qits-artifacts-goservice");
         byService.forEach((service, client) -> assertThat(serviceBlock(compose, service))
                 .as("the idp client of %s", service)
                 .contains("QITS_RESOURCE_IDP_URL: " + issuer)
@@ -552,7 +560,7 @@ class ComposeTemplateTest {
     void theSeedRegistryServesWhatQitsCertificatesWrites() {
         String compose = ComposeTemplate.compose(tokens());
         String certificates = serviceBlock(compose, ENV + "-qits-certificates");
-        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
+        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts-goservice");
 
         assertThat(certificates).contains("image: qits/certificates:latest")
                 .contains("QITS_CERTIFICATES_ACME_WRITER: \"true\"")
@@ -560,9 +568,11 @@ class ComposeTemplateTest {
                 .contains("- qits-certificates-seed-tls:/work/seed-tls\n")
                 .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_certificates")
                 .contains("QUARKUS_OIDC_AUTH_SERVER_URL: ");
+        // The Go registry (qits-3560) finds its idp through the resource triple, by its alias.
         assertThat(artifacts).contains("- qits-certificates-seed-tls:/run/qits/seed-tls:ro")
                 .contains("QITS_TLS_CERT_FILE: /run/qits/seed-tls/current/tls.crt")
-                .contains("QITS_INGRESS_IDP_URL: ");
+                .contains("QITS_SERVED_HOSTS: registry.qits.")
+                .contains("QITS_RESOURCE_IDP_URL: http://" + ENV + "-qits-idp:8080/idp");
         assertThat(compose).contains("\n  qits-certificates-ca:\n    name: qits-certificates-ca\n")
                 .contains("\n  qits-certificates-seed-tls:\n    name: qits-certificates-seed-tls\n");
     }
@@ -581,7 +591,7 @@ class ComposeTemplateTest {
             assertThat(serviceBlock(compose, service)).as("ports of %s", service)
                     .doesNotContain("ports:");
         }
-        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
+        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts-goservice");
         assertThat(artifacts).contains("ports:").contains("published: 443")
                 .contains("QITS_TLS_CERT_FILE: ").doesNotContain("published: 8080");
         assertThat(compose).doesNotContain("published: 8081")
@@ -754,21 +764,31 @@ class ComposeTemplateTest {
     @Test
     void theByteplaneIsThreeServicesWithThreeStoresAndThreeDoors() {
         String compose = ComposeTemplate.compose(tokens());
-        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts");
+        String artifacts = serviceBlock(compose, ENV + "-qits-artifacts-goservice");
         String mirror = serviceBlock(compose, ENV + "-qits-mirror");
         String githost = serviceBlock(compose, ENV + "-qits-githost-goservice");
 
-        // The hosted store. Its seed twin serves 443 itself (qits-3273). Its store is one
-        // database — metadata and blob bytes both — so it mounts only the seed TLS volume.
-        assertThat(compose).contains("image: qits/artifacts:latest");
+        // The hosted store: the Go registry since qits-3560. Its seed twin serves 443 itself
+        // (qits-3273). Its database holds metadata, the eventstream library has its own, and the
+        // bytes are files on the volume its successor mounts too, beside the seed TLS volume.
+        assertThat(compose).contains("image: qits/artifacts-goservice:latest")
+                .doesNotContain("image: qits/artifacts:latest");
         assertThat(artifacts).contains("published: 443")
                 .contains("QITS_RESOURCE_DB_URL: "
-                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_artifacts")
-                .contains("QITS_RESOURCE_DB_USERNAME: qits_artifacts")
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_artifacts_goservice")
+                .contains("QITS_RESOURCE_DB_USERNAME: qits_artifacts_goservice")
                 .contains("QITS_RESOURCE_DB_PASSWORD: \"cafecafecafecafe\"")
+                .contains("QITS_RESOURCE_EVENTSTREAM_URL: "
+                        + "jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_artifacts_goservice_eventstream")
+                .contains("QITS_RESOURCE_EVENTSTREAM_PASSWORD: \"efacefacefacefac\"")
+                // Nothing to copy from on a fresh platform.
+                .contains("QITS_ARTIFACTS_JAVA_ORIGIN: \"off\"")
+                .contains("QITS_EVENTS_URL: http://prod-qits-events:8080")
+                .contains("QITS_ENVIRONMENT: prod")
                 .doesNotContain("QUARKUS_DATASOURCE_ARTIFACTS_JDBC_URL")
                 .doesNotContain("QITS_ARTIFACTS_BLOBS_DIR")
-                .contains("volumes:\n      - qits-certificates-seed-tls:/run/qits/seed-tls:ro\n")
+                .contains("volumes:\n      - qits-artifacts-goservice-data:/data\n"
+                        + "      - qits-certificates-seed-tls:/run/qits/seed-tls:ro\n")
                 // The git host left, and every knob it owned left with it.
                 .doesNotContain("QITS_REPOSITORIES_GIT_")
                 .doesNotContain("QITS_CI_INTAKE_URL");
@@ -837,7 +857,7 @@ class ComposeTemplateTest {
     void hostedContentIsTheStore() {
         String ci = serviceBlock(ComposeTemplate.compose(tokens()), ENV + "-qits-ci");
 
-        assertThat(ci).contains("QITS_ARTIFACTS_MAVEN_REGISTRY_URL: http://prod-qits-artifacts:8080"
+        assertThat(ci).contains("QITS_ARTIFACTS_MAVEN_REGISTRY_URL: http://prod-qits-artifacts-goservice:8080"
                         + "/artifacts/maven/maven")
                 .doesNotContain("QITS_ARTIFACTS_NPM_HOSTED_URL")
                 .doesNotContain("QITS_ARTIFACTS_DOCS_URL")
@@ -857,10 +877,10 @@ class ComposeTemplateTest {
 
         assertThat(compose).doesNotContain("QITS_CI_REGISTRY_AUTH_CLIENT_ID")
                 .doesNotContain("QITS_CI_REGISTRY_AUTH_CLIENT_SECRET");
-        // And the store's own credential is not in the stack file now — qits-artifacts is not a seed
-        // client, so its client arrives with its own deployment — which makes ci's block carrying
-        // it doubly impossible.
-        assertThat(compose).doesNotContain("secret-prod-qits-artifacts");
+        // And the store's own credential stays in the store's block: the Go registry is a seed
+        // client since qits-3560, and ci's block never carries its secret.
+        assertThat(serviceBlock(compose, ENV + "-qits-ci"))
+                .doesNotContain("secret-prod-qits-artifacts");
     }
 
     /**
@@ -1364,11 +1384,14 @@ class ComposeTemplateTest {
                 .doesNotContain("qits-idp-data:")
                 .doesNotContain("qits-events-data:")
                 .doesNotContain("qits-deployments-data:")
-                // TWO OF THE BYTE PLANE'S THREE. Their stores are databases, so neither declares or
-                // mounts anything. The Go git host keeps bare repositories on a volume (qits-3155).
-                .doesNotContain("qits-artifacts-data")
+                // ONE OF THE BYTE PLANE'S THREE. The mirror's store is a database, so it declares
+                // and mounts nothing. The Go git host keeps bare repositories on a volume
+                // (qits-3155), the Go registry its files (qits-3560); the Java registry's volume
+                // name is not used.
+                .doesNotContain("qits-artifacts-data:")
                 .doesNotContain("qits-mirror-data");
-        assertThat(compose).contains("name: qits-githost-goservice-data");
+        assertThat(compose).contains("name: qits-githost-goservice-data")
+                .contains("name: qits-artifacts-goservice-data");
         // What is left is FILES that no database replaced, plus the postgres those databases are in
         // — which is what proves the sweep took the byte plane and not every volume in the file.
         assertThat(compose).contains("qits-projects-data:")
@@ -1400,7 +1423,8 @@ class ComposeTemplateTest {
                 .distinct()
                 .toList();
 
-        assertThat(dialled).contains("qits_artifacts", "qits_platform_mirror");
+        assertThat(dialled).contains("qits_artifacts_goservice",
+                "qits_artifacts_goservice_eventstream", "qits_platform_mirror");
         assertThat(dialled)
                 .containsExactlyInAnyOrderElementsOf(SeedPhases.SEED_DATABASES);
     }

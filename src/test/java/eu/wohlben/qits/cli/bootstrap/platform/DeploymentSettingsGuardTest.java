@@ -58,6 +58,8 @@ class DeploymentSettingsGuardTest {
                 // qits-dns writes the zone (qits-3256, D6).
                 "qits-dns QITS_DNS_ZONE_MODE",
                 "qits-ci QITS_CI_DAEMON_VERSION_OVERRIDE",
+                // The Go registry copies nothing from the Java one (qits-3560).
+                "qits-artifacts-goservice QITS_ARTIFACTS_JAVA_ORIGIN",
                 "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-projects QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                 "qits-oci-postgresql POSTGRES_PASSWORD");

@@ -73,7 +73,7 @@ public class SeedPhases {
      * throwaway container.
      * <p>
      * <b>It is also where the store's first contents come from.</b> Phase 1 publishes nothing
-     * (qits-889); {@link #storeSeed} uploads its {@code eu/wohlben/qits} subtree into qits-artifacts
+     * (qits-889); {@link #storeSeed} uploads its {@code eu/wohlben/qits} subtree into the registry
      * once the idp exists to commission the publishing credential.
      */
     static final String SEED_REPO_VOLUME = "qits-maven-seed";
@@ -955,6 +955,12 @@ public class SeedPhases {
             // A golden-masters module is packed from its PROVIDER's release (qits-3256): it is no
             // repository of its own.
             String provider = GoSeed.goldenMastersProvider(module);
+            // A Go service that took a Java one's place publishes the golden masters under the
+            // host it serves (qits-workspaces-golden-masters from qits-workspaces-goservice), and
+            // the Java repository is no longer cloned (qits-3560).
+            if (provider != null && !boot.state.sourceRepos().contains(provider)) {
+                provider = PlatformModel.contractProvider(provider);
+            }
             String source = provider != null ? provider
                     : PlatformModel.sourceNameOf(module.repository());
             if (source == null || !boot.state.sourceRepos().contains(source)) {
@@ -3264,7 +3270,8 @@ public class SeedPhases {
     /**
      * <b>THE STORE IS FILLED HERE AND NOWHERE ELSE IN THE BOOT: the whole {@code eu/wohlben/qits}
      * subtree of the {@link #SEED_REPO_VOLUME} file repository, uploaded into the stack's
-     * qits-artifacts under the commissioned {@code bootstrap-publish} credential.</b>
+     * registry (qits-artifacts-goservice since qits-3560) under the commissioned
+     * {@code bootstrap-publish} credential.</b>
      * <p>
      * Phase 1 builds and packs every qits artifact a seed build resolves into the volume and
      * publishes nothing: no store or mirror runs before the idp, so nothing could commission the
@@ -3400,6 +3407,21 @@ public class SeedPhases {
     public static final String WORKSPACES_VOLUME = "qits-workspaces-goservice-data";
 
     /**
+     * <b>The Go registry's databases</b> (qits-3560): the deployer's derivation from its
+     * application, qits-artifacts-goservice, and the eventstream name its {@code deployments.yml}
+     * declares. A test holds both to that file. Nothing of the Java registry's database is used.
+     */
+    static final String ARTIFACTS_DATABASE = "qits_artifacts_goservice";
+    static final String ARTIFACTS_EVENTSTREAM_DATABASE = "qits_artifacts_goservice_eventstream";
+
+    /**
+     * <b>The Go registry's volume</b> (qits-3560): {@code <application>-data} from its
+     * {@code volumes: private:data:/data}. The artifact bytes are files on it, so the seed registry
+     * and its deployed successor use the same one.
+     */
+    public static final String ARTIFACTS_VOLUME = "qits-artifacts-goservice-data";
+
+    /**
      * Every database {@link #seedPostgres} creates, in the order it creates them.
      * <p>
      * <b>It is here so a test can hold it against the generated seed stack.</b> A seed container is
@@ -3412,7 +3434,8 @@ public class SeedPhases {
             "qits_deployments", "qits_deployments_eventstream",
             "qits_ci", "qits_ci_eventstream",
             "qits_platform_idp", "qits_idp_eventstream", "qits_events",
-            "qits_artifacts", "qits_platform_mirror",
+            // The Go registry's two (qits-3560), as its deployments.yml names them.
+            ARTIFACTS_DATABASE, ARTIFACTS_EVENTSTREAM_DATABASE, "qits_platform_mirror",
             // The Go git host's two, as its deployments.yml names them today; the seed reads the
             // names from that file (githostDeclaration), so this line is the test's copy (qits-3155).
             "qits_githost_goservice", "qits_githost_goservice_eventstream",
@@ -3482,6 +3505,9 @@ public class SeedPhases {
             String events = pgPassword(ctx, state, "PG_EVENTS_PASSWORD", "qits.pg.events-password");
             String artifacts = pgPassword(ctx, state, "PG_ARTIFACTS_PASSWORD",
                     "qits.pg.artifacts-password");
+            String artifactsEventstream = pgPassword(ctx, state,
+                    "PG_ARTIFACTS_EVENTSTREAM_PASSWORD",
+                    "qits.pg.artifacts-eventstream-password");
             String platformMirror = pgPassword(ctx, state, "PG_PLATFORM_MIRROR_PASSWORD",
                     "qits.pg.platform-mirror-password");
             String githost = pgPassword(ctx, state, "PG_GITHOST_PASSWORD",
@@ -3522,6 +3548,7 @@ public class SeedPhases {
             boot.state.pgPlatformIdpEventstreamPassword = platformIdpEventstream;
             boot.state.pgEventsPassword = events;
             boot.state.pgArtifactsPassword = artifacts;
+            boot.state.pgArtifactsEventstreamPassword = artifactsEventstream;
             boot.state.pgPlatformMirrorPassword = platformMirror;
             boot.state.pgGithostPassword = githost;
             boot.state.pgGithostEventstreamPassword = githostEventstream;
@@ -3555,6 +3582,7 @@ public class SeedPhases {
             state.put("PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD", platformIdpEventstream);
             state.put("PG_EVENTS_PASSWORD", events);
             state.put("PG_ARTIFACTS_PASSWORD", artifacts);
+            state.put("PG_ARTIFACTS_EVENTSTREAM_PASSWORD", artifactsEventstream);
             state.put("PG_PLATFORM_MIRROR_PASSWORD", platformMirror);
             state.put("PG_GITHOST_PASSWORD", githost);
             state.put("PG_GITHOST_EVENTSTREAM_PASSWORD", githostEventstream);
@@ -3647,7 +3675,9 @@ public class SeedPhases {
             platformIdpEventstream =
                     registry.getOrDefault("qits_idp_eventstream", platformIdpEventstream);
             events = registry.getOrDefault("qits_events", events);
-            artifacts = registry.getOrDefault("qits_artifacts", artifacts);
+            artifacts = registry.getOrDefault(ARTIFACTS_DATABASE, artifacts);
+            artifactsEventstream = registry.getOrDefault(ARTIFACTS_EVENTSTREAM_DATABASE,
+                    artifactsEventstream);
             platformMirror = registry.getOrDefault("qits_platform_mirror", platformMirror);
             githost = registry.getOrDefault(githostStorage.database(), githost);
             githostEventstream = registry.getOrDefault(githostStorage.eventstreamDatabase(),
@@ -3674,6 +3704,7 @@ public class SeedPhases {
                 boot.state.pgPlatformIdpEventstreamPassword = platformIdpEventstream;
                 boot.state.pgEventsPassword = events;
                 boot.state.pgArtifactsPassword = artifacts;
+                boot.state.pgArtifactsEventstreamPassword = artifactsEventstream;
                 boot.state.pgPlatformMirrorPassword = platformMirror;
                 boot.state.pgGithostPassword = githost;
                 boot.state.pgGithostEventstreamPassword = githostEventstream;
@@ -3694,6 +3725,7 @@ public class SeedPhases {
                 state.put("PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD", platformIdpEventstream);
                 state.put("PG_EVENTS_PASSWORD", events);
                 state.put("PG_ARTIFACTS_PASSWORD", artifacts);
+                state.put("PG_ARTIFACTS_EVENTSTREAM_PASSWORD", artifactsEventstream);
                 state.put("PG_PLATFORM_MIRROR_PASSWORD", platformMirror);
                 state.put("PG_GITHOST_PASSWORD", githost);
                 state.put("PG_GITHOST_EVENTSTREAM_PASSWORD", githostEventstream);
@@ -3775,14 +3807,20 @@ public class SeedPhases {
                 // own and a push that publishes no event is a push no consumer ever learns about.
                 //
                 // CREATE-IF-MISSING, NEVER ALTER. That is the `false` arm every line below is on,
-                // and qits_artifacts is the newest to need it said: from the first pipeline deploy
-                // of qits-artifacts on, its `resources: postgresql:db` line runs and the deployer's
-                // pd_resource row is the AUTHORITY on this password. A rerun of this CLI that
-                // ALTERed the role would rotate a credential the registry owns and lock out the
-                // running deployment. Nothing is repaired here either: a mismatch self-heals on the
-                // next artifacts deploy, where the deployer's reconcile arm rotates the role and
-                // records what it set. The CLI opens the door once and never touches it again.
-                provision(ctx, on.apply("artifacts"), "qits_artifacts", artifacts, false);
+                // and the registry's is the newest to need it said: from the first pipeline deploy
+                // of the registry on, its `resources:` line runs and the deployer's pd_resource row
+                // is the AUTHORITY on this password. A rerun of this CLI that ALTERed the role
+                // would rotate a credential the registry owns and lock out the running deployment.
+                // Nothing is repaired here either: a mismatch self-heals on the next registry
+                // deploy, where the deployer's reconcile arm rotates the role and records what it
+                // set. The CLI opens the door once and never touches it again.
+                //
+                // The Go registry's two since qits-3560: its metadata and its eventstream library's
+                // own lineage. Nothing of the Java registry's database is reused.
+                provision(ctx, on.apply(PlatformModel.ARTIFACTS), ARTIFACTS_DATABASE, artifacts,
+                        false);
+                provision(ctx, on.apply(PlatformModel.ARTIFACTS), ARTIFACTS_EVENTSTREAM_DATABASE,
+                        artifactsEventstream, false);
                 provision(ctx, on.apply("mirror"), "qits_platform_mirror", platformMirror, false);
                 provision(ctx, on.apply(PlatformModel.GITHOST), githostStorage.database(),
                         githost, false);
@@ -3900,7 +3938,8 @@ public class SeedPhases {
         byApp.put("ci", List.of("qits_ci", "qits_ci_eventstream"));
         byApp.put("idp", List.of("qits_platform_idp", "qits_idp_eventstream"));
         byApp.put("events", List.of("qits_events"));
-        byApp.put("artifacts", List.of("qits_artifacts"));
+        byApp.put(PlatformModel.ARTIFACTS,
+                List.of(ARTIFACTS_DATABASE, ARTIFACTS_EVENTSTREAM_DATABASE));
         byApp.put("mirror", List.of("qits_platform_mirror"));
         byApp.put(PlatformModel.GITHOST,
                 List.of(githost.database(), githost.eventstreamDatabase()));
@@ -4390,7 +4429,7 @@ public class SeedPhases {
     /**
      * <b>Is the registry already the deployer's?</b> The same question {@code seed-stack} asks of
      * every seed service — see {@code PipelinePhases.seedPlan}: a service under the bare wire
-     * alias, or a {@code qits-pd-} container — asked of qits-artifacts, the last seed deploy
+     * alias, or a {@code qits-pd-} container — asked of the registry, the last seed deploy
      * (qits-3273). Past it the boot is a rerun near its end, and needs no progress door.
      */
     static boolean deployerManagedEdge(List<String> running, List<String> services, String env) {
@@ -4445,7 +4484,7 @@ public class SeedPhases {
      * <p>
      * The bootstrap pushes every image to {@code registry.qits.<domain>} and nothing else, and only
      * once that name answers over a certificate the host trusts ({@code registry-ready}). The name
-     * resolves to this host, and the seed qits-artifacts publishes 443 itself, serving what
+     * resolves to this host, and the seed registry publishes 443 itself, serving what
      * qits-certificates writes. A bootstrap ingress in {@code PUBLIC_TLS} mode holds 443 for the
      * progress page, so it gives that port up here and keeps serving the page on 80 in plain HTTP;
      * in the other modes it never held 443 and this phase has nothing to do.
@@ -4630,7 +4669,11 @@ public class SeedPhases {
         values.put("PG_PLATFORM_IDP_EVENTSTREAM_PASSWORD",
                 orEmpty(boot.state.pgPlatformIdpEventstreamPassword));
         values.put("PG_EVENTS_PASSWORD", orEmpty(boot.state.pgEventsPassword));
+        // The Go registry's volume (qits-3560); its databases are spelled in the template.
+        values.put("ARTIFACTS_VOLUME", ARTIFACTS_VOLUME);
         values.put("PG_ARTIFACTS_PASSWORD", orEmpty(boot.state.pgArtifactsPassword));
+        values.put("PG_ARTIFACTS_EVENTSTREAM_PASSWORD",
+                orEmpty(boot.state.pgArtifactsEventstreamPassword));
         values.put("PG_PLATFORM_MIRROR_PASSWORD", orEmpty(boot.state.pgPlatformMirrorPassword));
         // THE GO GIT HOST'S STORAGE, as its own deployments.yml names it (qits-3155): the seed
         // container has to use what the deployer hands its successor.
@@ -4716,7 +4759,7 @@ public class SeedPhases {
                 PublicIp.of(boot.config)));
         // THE SEED REGISTRY ALWAYS HOLDS 443 (qits-3273). Every image push of the boot goes to
         // registry.qits.<domain>, and the seed deploys pull through the same name, so the seed
-        // qits-artifacts answers it on 443 from the moment the seed stack is up, with the
+        // registry (qits-artifacts-goservice since qits-3560) answers it on 443 from the moment the seed stack is up, with the
         // certificate qits-certificates writes. The bootstrap ingress keeps port 80 (the progress
         // page) and hands 443 over in registry-tls-handoff.
         return values;

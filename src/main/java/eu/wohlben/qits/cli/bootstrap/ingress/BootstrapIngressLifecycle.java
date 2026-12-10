@@ -175,7 +175,7 @@ public final class BootstrapIngressLifecycle {
     /** Whether this boot's seed stack already runs the registry — the holder of 443 from then on. */
     private boolean seedEdgeUp() {
         return boot.docker.serviceNames().contains(Docker.stackService(Docker.STACK,
-                PlatformModel.wireAlias("artifacts", boot.config.envName())));
+                PlatformModel.wireAlias(PlatformModel.ARTIFACTS, boot.config.envName())));
     }
 
     /** Safe to call for every outcome, including Ctrl-C and an earlier failed phase. */
