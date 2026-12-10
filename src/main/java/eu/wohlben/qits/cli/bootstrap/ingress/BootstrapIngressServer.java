@@ -19,7 +19,7 @@ import java.util.Set;
 
 /**
  * A deliberately tiny streaming reverse proxy for the bootstrap window only: the progress page,
- * on the public door, until the edge's seed deploy takes that door over.
+ * on the public door, while the boot runs.
  */
 public final class BootstrapIngressServer implements AutoCloseable {
 
@@ -50,7 +50,7 @@ public final class BootstrapIngressServer implements AutoCloseable {
         }
     }
 
-    /** Fixed certificate paths supplied by the retained edge certificate volume. */
+    /** Fixed certificate paths, from the seed qits-certificates export volume. */
     public record Tls(int port, String certificate, String key) {
         public Tls {
             if (port < 1 || port > 65535 || certificate == null || certificate.isBlank()

@@ -400,7 +400,7 @@ has not got the real certificate before its seed deploy replaces it, the deploye
 once the train has deployed qits-egress; until then every `tls: wildcard` service serves the
 temporary one, and `CertificateRollout` in the deployer redeploys them on the new serial.
 
-**No wildcard is needed, and none should be created.****No wildcard is needed, and none should be created.** A wildcard beside the exact records is
+**No wildcard is needed, and none should be created.** A wildcard beside the exact records is
 the mixed zone behind the qits-2273 and qits-2280 outages; delete any that a past bootstrap told you
 to create. A project created later gets its CNAME from qits-dns, with no dns step.
 
@@ -409,82 +409,38 @@ before `registry-ready`, polls the Hetzner API
 (`GET /v1/zones/<domain>/rrsets?label_selector=qits-exposure=public`, every page) until `node` A holds the given address and `registry.qits` is a
 CNAME to `node.<domain>.`, bounded by `QITS_EDGE_READY_TIMEOUT`. It makes no DNS lookup: a lookup
 before the record exists caches NXDOMAIN for the zone's negative TTL (an hour on wohlben.eu), which
-would stall `registry-ready` long after the record arrived. On a timeout, the seed edge's
-`host records` log lines say why it wrote nothing. The closing report's `dns:` lines read the zone
+would stall `registry-ready` long after the record arrived. On a timeout, the phase names what the
+zone holds. The closing report's `dns:` lines read the zone
 back (the public and private RRSets, counted and named) and say whether `node.<domain>` and
 `idp.qits.<domain>` resolve to the given address — a mismatch is a line there, not a failed boot.
 
-The run then **orders the certificate**. The edge is not an ACME client — the Quarkus TLS extension gives
-it a challenge route on the main listener and, on the unpublished management port, one slot to fill
-and a way to re-read its certificate files — so the protocol is run by a transient certbot container
-on qits-net, with hooks that fill and empty that slot. The PEMs land on the `qits-edge-letsencrypt`
-volume under the two filenames the edge's keystore names, owned by uid 1001, and the run posts the
-reload so they are live at once rather than within the hour.
+**The private names before qits-dns** (qits-3261). qits-dns resolves through the host's public
+resolvers, and it reads the event log only with a bearer from `idp.qits.<domain>`, from
+`events.qits.<domain>`. The services seed-deployed before it have no `--dns` either. So each
+`seed-deploy-*` of an `exposure: private` application before `seed-deploy-dns` (today idp,
+certificates, projects, workspaces and events: `SeedRecords`) writes that application's name into
+the zone once its service has a VIP: `<host>.qits` A with the VIP on `qits-private`,
+`qits-exposure=private`, TTL 60. That is the record qits-dns writes itself, so it adopts it with no
+change. A record with another value, label or TTL is corrected, an owned CNAME at the name is
+replaced, and an unlabelled one is left alone with a warning. Like `dns-records`, this asks the
+Hetzner API and never a resolver.
 
-Staging by default (`QITS_ACME_MODE`). Staging issues from an untrusted root, so a browser still
-refuses the certificate — it proves the records, the challenge and the reload without spending
-production's weekly *failure* limit, and the order most likely to fail is the first one against
-records that have not propagated. **Flipping to production is one rerun with
-`QITS_ACME_MODE=production` and no redeploy** — and a bootstrap now needs it from the
-start: this host's runner is an EDGE runner, and it trusts no staging root. A rerun leaves a matching certificate alone, and never
-replaces a production certificate with a staging one.
+**How the certificate is ordered.** qits-certificates orders the Let's Encrypt certificate itself,
+over DNS-01, with the Hetzner token: the seed directly, the deployed service through qits-egress. It
+keeps the certificate and the ACME account key in its own store (`qits-certificates-ca`, under
+`/work/ca/public`) and renews it there. Until the real certificate exists, it serves a temporary one
+signed by the platform CA, which every platform container already trusts. The deployer hands each
+`tls: wildcard` service the certificate qits-certificates holds; a service with
+`certificate_reload: memory` takes a new one without a restart. The seed qits-certificates also
+exports what it serves to `qits-certificates-seed-tls` (`current/tls.crt`, `current/tls.key`), which
+the seed registry and the bootstrap ingress read. Nothing writes `qits-edge-letsencrypt` any more.
 
-**One name: the apex.** The edge holds a single challenge at a time and refuses a second, while
-certbot answers every name of a multi-name order before the CA validates any of them — so a SAN
-certificate over the environment and app vhosts cannot be ordered through this endpoint. The apex is
-the name that matters: it is the browser's door and the passkey's relying party. Covering the rest
-wants a wildcard, a wildcard wants DNS-01, and DNS-01 wants a TXT record written in the zone
-mid-order — which the edge now does itself, through the Hetzner API (the seed edge directly, the
-deployed edge by way of qits-egress).
-
-**A wildcard covers ONE label, and the edge derives one per depth it routes at.** Names are read
-right to left, `<app>[.<env>].<project>.<domain>`, so the set is the apex, `*.<domain>` for every
-project's door, `*.<project>.<domain>` per project and `*.<env>.<project>.<domain>` per environment
-of a project that has environments — every depth its Host reading has. The old top-level
-`*.<env>.<domain>` tier is gone with the grammar: an environment only exists inside a project.
-**The per-project half is a LIVE read**: the edge learns the projects from qits-projects' own
-`ProjectCreated` events, so a project created after this boot reaches the certificate at the edge's
-next order — which its creation event triggers. There is no bootstrap step behind it, no restart,
-and no name to write down.
-
-**`QITS_ACME_EXTRA_SANS` is what covers names outside those shapes, and nothing else.**
-
-    QITS_ACME_EXTRA_SANS=status.support    # or --acme-extra-san, repeatable
-
-Whole or relative to the domain; `status.support` is `status.support.<domain>`. The knob is a list of
-NAMES and knows nothing about what serves them. It reaches the edge as
-`QITS_EDGE_ACME_ADDITIONAL_NAMES`, on the seed stack and in the deployed edge's settings both, and an empty list spells
-no key at all — which is what an ordinary platform has.
-
-**It used to hold one name per project, and that debt is what the live read retired.** Both generated
-files are written before qits-projects has answered anything — the seed stack is what starts it — so
-a list derived here from the platform's own projects would have been empty on every bootstrap from nothing and one
-boot stale on every rerun. The cost was a platform where a project created later was not on the
-certificate until somebody added its name and the edge re-ordered, and until then its hosts
-answered on a certificate it was not named in. The edge reads the events instead, so nothing about a
-new project reaches this file.
-
-**The 100-name cap is the live set's own cost.** A certificate carries `2 + E + P + P*E + extras`
-names — the apex and `*.<domain>`, one per environment, one per project, one per project AND
-environment — and Let's Encrypt allows 100. An order over the cap fails whole, taking the names that
-would have worked with it, so the closing report prints where this platform stands against it.
-
-A name outside the domain is refused before the run: the edge answers its challenges in this domain's
-own zone, and one name that cannot be validated fails the whole order.
-
-**A failed order warns and the boot goes on**, like the register token's mint. The edge keeps its
-self-signed placeholder — 443 answers, browsers refuse it — and the closing report prints the retry
-with the mode and the contact already filled in:
-
-    quarkus tls lets-encrypt issue-certificate --staging \
-      --domain=<domain> --email=<QITS_ACME_EMAIL> \
-      --management-url=http://<env>-qits-platform-edge:9000
-
-That command is the manual equivalent and the documented fallback; it runs from a container on
-qits-net rather than from the host, because the management port is unpublished for the reason the
-knob table gives. Renewal is a rerun, or `renew-certificate` with the same management URL — the PEMs
-are replaced under the same two filenames and the TLS registry reloads them within the hour, so
-neither is a redeploy.
+`QITS_ACME_MODE` (`staging` or `production`) becomes qits-certificates' `_MODE`. A bootstrap needs
+`production` from the start: this host's runner trusts no staging root. `QITS_ACME_EXTRA_SANS`
+(or `--acme-extra-san`, repeatable) adds names outside the derived wildcards, as
+`QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES`; a name outside the domain is refused before the run. A
+failed order is retried by qits-certificates; the services keep serving the temporary certificate
+meanwhile.
 
 ## Two halves, one binary
 
@@ -786,11 +742,11 @@ The same run, in a browser, through the bootstrap edge from its first phase on t
 
 It is printed on the first line of every run. **By default the ingress binds the domain's own ports
 instead** (`QITS_BOOTSTRAP_INGRESS_PUBLIC=false` keeps it on loopback), and which of the two public shapes it takes is decided by the
-certificate volume rather than by a knob: with the pair from a previous run on
-`qits-edge-letsencrypt` it publishes `:80` and `:443` and the address is `https://<domain>`, and with
+certificate volume rather than by a knob: with the pair a previous seed exported on
+`qits-certificates-seed-tls` it publishes `:80` and `:443` and the address is `https://<domain>`, and with
 an empty volume — every truly cold host — it publishes `:80` alone, serves plain HTTP and the address
 is `http://<domain>`. That third mode exists because a TLS listener with no key on the volume dies
-at startup, and the placeholder certificate is written forty phases later. The page is the terminal display in HTML — the phase
+at startup, and the seed qits-certificates exports its first certificate only much later. The page is the terminal display in HTML — the phase
 list with the finished ones dimmed, the running one with its elapsed time counting, the wait line,
 the pending count — and under it the same two columns, the running step's output beside the
 platform's events, each scrolling and sticky at the bottom unless you scroll up. Below 720px they

@@ -2704,6 +2704,143 @@ class PipelinePhasesTest {
         assertThat(boot.registryCertificateProven()).isFalse();
     }
 
+    // --- the private names before qits-dns (qits-3261) ------------------------------------------
+
+    private static final String IDP_VIP = "10.231.8.206";
+    private static final String ZONE = "https://api.hetzner.cloud/v1/zones/qits-dev.eu/rrsets";
+
+    private static String zonePage(String exposure) {
+        return "GET " + ZONE + "?label_selector=qits-exposure%3D" + exposure + "&per_page=100&page=1";
+    }
+
+    private static String owned(String name, String type, String value, String exposure, int ttl) {
+        return "{\"name\":\"" + name + "\",\"type\":\"" + type + "\",\"ttl\":" + ttl
+                + ",\"labels\":{\"qits-exposure\":\"" + exposure + "\"},\"records\":"
+                + "[{\"value\":\"" + value + "\"}]}";
+    }
+
+    /** A boot whose daemon holds qits-idp with {@link #IDP_VIP} on qits-private. */
+    private Boot seedRecordBoot(CannedHttp http) throws Exception {
+        Map<String, String> env = new java.util.HashMap<>(DOMAIN);
+        env.put("QITS_DNS_HETZNER_TOKEN", HETZNER_TOKEN);
+        return runnerBoot(new ScriptedRunner(command -> {
+            String line = String.join(" ", command);
+            if (line.startsWith("docker network inspect --format {{.Id}} qits-private")) {
+                return ScriptedRunner.ok("ovl0123456789");
+            }
+            if (line.startsWith("docker service ls -q --filter label="
+                    + "qits.platform.deployments.app-name=qits-idp")) {
+                return ScriptedRunner.ok("svcidp01");
+            }
+            if (line.startsWith("docker service inspect") && line.endsWith("svcidp01")) {
+                return ScriptedRunner.ok("ingressid 10.0.0.4/24", "ovl0123456789 " + IDP_VIP + "/20");
+            }
+            return ScriptedRunner.failed("unscripted: " + line);
+        }), http, env);
+    }
+
+    /**
+     * <b>After the idp's seed deploy, idp.qits is in the zone in qits-dns's own shape</b>: A with
+     * the VIP on qits-private, {@code qits-exposure=private}, TTL 60. qits-dns's full pass wants
+     * exactly that and changes nothing.
+     */
+    @Test
+    void theIdpsPrivateNameIsWrittenInQitsDnsShape() throws Exception {
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage("private"), 200, rrsets(null))
+                .answer(zonePage("public"), 200, rrsets(null, NODE, REGISTRY_CNAME))
+                .answer("POST " + ZONE, 201, "{}");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(ctx, "idp", "qits-idp");
+
+        com.fasterxml.jackson.databind.JsonNode body = Json.parse(http.bodies.get("POST " + ZONE));
+        assertThat(body.path("name").asText()).isEqualTo("idp.qits");
+        assertThat(body.path("type").asText()).isEqualTo("A");
+        assertThat(body.path("ttl").asInt()).isEqualTo(60);
+        assertThat(body.path("labels").path("qits-exposure").asText()).isEqualTo("private");
+        assertThat(body.path("records").get(0).path("value").asText()).isEqualTo(IDP_VIP);
+        assertThat(http.headers.get("POST " + ZONE))
+                .containsEntry("Authorization", "Bearer " + HETZNER_TOKEN);
+        assertThat(ctx.logs).noneMatch(line -> line.contains(HETZNER_TOKEN));
+    }
+
+    /** The record already right: nothing is written, as qits-dns would write nothing. */
+    @Test
+    void aRightRecordIsNotWritten() throws Exception {
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage("private"), 200,
+                        rrsets(null, owned("idp.qits", "A", IDP_VIP, "private", 60)))
+                .answer(zonePage("public"), 200, rrsets(null));
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(new CiLogStreamTest.Recorder(), "idp",
+                "qits-idp");
+
+        assertThat(http.calls).containsOnly(zonePage("private"), zonePage("public"));
+    }
+
+    /** A rebootstrap's record with the old VIP is set in place, as qits-dns sets it. */
+    @Test
+    void aStaleVipIsSetInPlace() throws Exception {
+        String set = "POST " + ZONE + "/idp.qits/A/actions/set_records";
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage("private"), 200,
+                        rrsets(null, owned("idp.qits", "A", "10.231.1.1", "private", 60)))
+                .answer(zonePage("public"), 200, rrsets(null))
+                .answer(set, 201, "{}");
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(new CiLogStreamTest.Recorder(), "idp",
+                "qits-idp");
+
+        assertThat(http.calls).containsExactly(zonePage("private"), zonePage("public"), set);
+        assertThat(Json.parse(http.bodies.get(set)).path("records").get(0).path("value").asText())
+                .isEqualTo(IDP_VIP);
+    }
+
+    /** An owned CNAME at the name is deleted and the A created back to back, as qits-dns does. */
+    @Test
+    void anOwnedCnameIsSwitchedToTheAddress() throws Exception {
+        String delete = "DELETE " + ZONE + "/idp.qits/CNAME";
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage("private"), 200, rrsets(null))
+                .answer(zonePage("public"), 200,
+                        rrsets(null, owned("idp.qits", "CNAME", "node.qits-dev.eu.", "public", 60)))
+                .answer(delete, 204, "")
+                .answer("POST " + ZONE, 201, "{}");
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(new CiLogStreamTest.Recorder(), "idp",
+                "qits-idp");
+
+        assertThat(http.calls).containsExactly(zonePage("private"), zonePage("public"), delete,
+                "POST " + ZONE);
+    }
+
+    /** An unlabelled record at the name is a person's: a warning, and nothing changed. */
+    @Test
+    void anUnlabelledRecordIsLeftAlone() throws Exception {
+        CannedHttp http = new CannedHttp()
+                .answer(zonePage("private"), 200, rrsets(null))
+                .answer(zonePage("public"), 200, rrsets(null))
+                .answer("POST " + ZONE, 409, "{\"error\":{\"code\":\"uniqueness_error\"}}");
+        CiLogStreamTest.Recorder ctx = new CiLogStreamTest.Recorder();
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(ctx, "idp", "qits-idp");
+
+        assertThat(ctx.logs).anyMatch(line -> line.startsWith("!! ")
+                && line.contains("unlabelled record at idp.qits"));
+    }
+
+    /** An application deployed after qits-dns writes nothing: qits-dns writes its name. */
+    @Test
+    void anApplicationAfterQitsDnsWritesNothing() throws Exception {
+        CannedHttp http = new CannedHttp();
+
+        new PipelinePhases(seedRecordBoot(http)).seedRecord(new CiLogStreamTest.Recorder(),
+                "mirror", "qits-mirror");
+
+        assertThat(http.calls).isEmpty();
+    }
+
     /** A zone that already lists both records gets no write at all. */
     @Test
     void aZoneThatListsBothRecordsIsNotWritten() throws Exception {
