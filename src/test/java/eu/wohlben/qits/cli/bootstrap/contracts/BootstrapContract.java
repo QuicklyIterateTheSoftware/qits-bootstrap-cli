@@ -100,7 +100,7 @@ final class BootstrapContract {
     static final Provider DEPLOYMENTS = new Provider("qits-deployments-service", "qits-deployments");
     static final Provider IDP = new Provider("qits-idp-service", "qits-idp");
     static final Provider GITHOST = new Provider("qits-githost-goservice", "qits-githost");
-    static final Provider ARTIFACTS = new Provider("qits-artifacts-service", "qits-artifacts");
+    static final Provider ARTIFACTS = new Provider("qits-artifacts-goservice", "qits-artifacts");
     static final Provider SYSTEM = new Provider("qits-system-service", "qits-system");
     static final Provider CONTAINERS = new Provider("qits-containers-service", "qits-containers");
 

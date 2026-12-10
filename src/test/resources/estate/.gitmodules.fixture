@@ -1,9 +1,3 @@
-[submodule "qits-artifacts-service"]
-	path = components/qits-artifacts/qits-artifacts-service
-	url = ../qits-artifacts-service.git
-	ignore = all
-	branch = main
-	update = merge
 [submodule "qits-observability-service"]
 	path = components/qits-observability/qits-observability-service
 	url = ../qits-observability-service.git

@@ -58,11 +58,8 @@ public final class PlatformModel {
      * {@code qits-artifacts-goservice}, wire alias {@code <env>-qits-artifacts-goservice}. Named
      * the way {@link #GITHOST} is.
      * <p>
-     * The Java service keeps the model name {@code artifacts} and is no seed service any more: it
-     * serves {@code registry-java}, and only the Go service reads it, to copy what it lacks. On a
-     * fresh boot its store is empty, so the seed turns that copy off
-     * ({@code QITS_ARTIFACTS_JAVA_ORIGIN=off}) and the train deploys the Java service like any
-     * other application until it is retired.
+     * The Java service is retired and left the wrapper, so the model no longer names it. The seed
+     * turns the Go service's copy from it off ({@code QITS_ARTIFACTS_JAVA_ORIGIN=off}).
      */
     public static final String ARTIFACTS = "artifacts-goservice";
 
@@ -256,11 +253,7 @@ public final class PlatformModel {
             "agents-daemon", "the agent's in-container daemon — only qits-agents-service (deferred) pins its protocol",
             // The Go release flow (qits-3493): the train deploys it, and nothing the boot brings up
             // before the train calls it.
-            "release", "the Go release flow — the train deploys it; nothing the boot brings up calls it",
-            // The Java registry (qits-3560): the Go registry serves `registry` from the seed on and
-            // copies nothing from it on a fresh boot. The train deploys it at `registry-java` until
-            // it is retired.
-            "artifacts", "the Java registry — the Go registry replaced it; the train deploys it at registry-java");
+            "release", "the Go release flow — the train deploys it; nothing the boot brings up calls it");
 
     /**
      * <b>THE REPOSITORIES THE MODEL CLONES THAT ARE NOT DEFERRED WORK AT ALL, each with the
@@ -597,10 +590,8 @@ public final class PlatformModel {
             Map.entry("integrations-quarkus", "qits-integrations-quarkus-javalib"),
             Map.entry("spa-ui-components", "qits-ui-components-jslib"),
 
-            // The environment tier's services. The Java registry keeps its entry: the train still
-            // deploys it. The seed registry is the Go service (qits-3560), model ARTIFACTS by the
-            // plain derivation.
-            Map.entry("artifacts", "qits-artifacts-service"),
+            // The environment tier's services. The registry is the Go service (qits-3560), model
+            // ARTIFACTS by the plain derivation.
             Map.entry("certificates", "qits-certificates-service"),
             Map.entry("ci", "qits-ci-service"),
             Map.entry("containers", "qits-containers-service"),
@@ -1005,16 +996,13 @@ public final class PlatformModel {
     /**
      * <b>The hosts the Go services declare in their {@code deployments.yml}</b> ({@code host:}),
      * which their application names do not spell: {@code githost} (qits-3156) and
-     * {@code workspaces} (qits-3352), the registry's {@code registry} and the Java registry's
-     * {@code registry-java} (qits-3560), and the MCP
+     * {@code workspaces} (qits-3352), the registry's {@code registry} (qits-3560), and the MCP
      * service's {@code mcp} (qits-3494). The deployer serves the declared host, so
      * {@link #reservedSlugs} reserves it beside the derived label.
      */
     static final Map<String, String> DECLARED_HOSTS =
             Map.of(GITHOST, "githost", WORKSPACES, "workspaces", ARTIFACTS, "registry",
                     EVENTS, "events",
-                    // The Java registry, which the train still deploys, at its own host (qits-3560).
-                    "artifacts", "registry-java",
                     // The MCP service (qits-3494), served at mcp.<env>.<domain>.
                     "platform-access-monorepo", "mcp");
 

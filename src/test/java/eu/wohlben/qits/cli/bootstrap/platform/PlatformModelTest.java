@@ -25,8 +25,6 @@ class PlatformModelTest {
         // GitHub in silence; the sources phase fails on it now.
         assertThat(PlatformModel.repoPath("deployments"))
                 .isEqualTo("services/qits-deployments-service");
-        assertThat(PlatformModel.repoPath("artifacts"))
-                .isEqualTo("services/qits-artifacts-service");
         assertThat(PlatformModel.repoPath("idp"))
                 .isEqualTo("services/qits-idp-service");
         assertThat(PlatformModel.repoPath("edge"))
@@ -304,7 +302,6 @@ class PlatformModelTest {
     void everyRepositoryIsSpelledTheWayTheWrapperDeclaresIt() {
         Map<String, String> expected = new LinkedHashMap<>();
         // The environment tier's services.
-        expected.put("artifacts", "qits-artifacts-service");
         expected.put("certificates", "qits-certificates-service");
         expected.put("ci", "qits-ci-service");
         expected.put("containers", "qits-containers-service");
@@ -500,7 +497,7 @@ class PlatformModelTest {
     void everyDeployableIsAnOrdinaryServiceOfTheOneEnvironment() {
         assertThat(ESTATE.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects",
-                "workspaces-goservice", "events-goservice", "mirror", "artifacts", "artifacts-goservice",
+                "workspaces-goservice", "events-goservice", "mirror", "artifacts-goservice",
                 "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "deployments", "certificates", "network-access",
@@ -1243,15 +1240,15 @@ class PlatformModelTest {
      * {@code workspaces} it declares (qits-3354), the MCP service's derived label
      * {@code access-mcp-service} beside the host {@code mcp} it declares (qits-3494), and the edge app labels no
      * application name spells ({@code registry} is the registry). The Go registry adds its derived
-     * label {@code artifacts-goservice}, and the Java one its host {@code registry-java} (qits-3560). {@code idp} and {@code edge} are in it twice over — from
+     * label {@code artifacts-goservice} (qits-3560). {@code idp} and {@code edge} are in it twice over — from
      * the derived deploys and by name — and appear once.
      */
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
-                + "access-mcp-service,agents,artifacts,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,"
+                + "access-mcp-service,agents,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,"
                 + "events,events-goservice,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
-                + "observability,orchestrator,projects,public,registry,registry-java,release,"
+                + "observability,orchestrator,projects,public,registry,release,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");
     }
 
@@ -1344,9 +1341,7 @@ class PlatformModelTest {
                 // qits-3320: deployed by the train, and nothing the boot brings up calls them.
                 "egress", "toggles", "agents", "agents-daemon",
                 // qits-3493: the same terms.
-                "release",
-                // qits-3560: the Java registry, replaced in the seed by the Go one.
-                "artifacts");
+                "release");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
                 "oci-workspace-editor", "edge");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())
