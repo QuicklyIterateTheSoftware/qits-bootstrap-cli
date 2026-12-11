@@ -2036,7 +2036,7 @@ class PipelinePhasesTest {
         assertThat(runner.argv.stream().filter(command -> command.contains("push"))
                 .map(List::getLast)).containsExactly(
                 "registry.qits.qits-dev.eu/qits/qits-idp:" + RELEASE,
-                "registry.qits.qits-dev.eu/qits/qits-certificates:" + RELEASE,
+                "registry.qits.qits-dev.eu/qits/qits-certificates-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-projects:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-workspaces-goservice:" + RELEASE,
                 "registry.qits.qits-dev.eu/qits/qits-events-goservice:" + RELEASE,

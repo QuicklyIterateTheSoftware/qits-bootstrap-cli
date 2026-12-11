@@ -255,8 +255,8 @@ class ComposeTemplateTest {
         byService.put(ENV + "-qits-ci", ENV + "-qits-ci");
         byService.put(ENV + "-qits-containers", ENV + "-qits-containers");
         byService.put(ENV + "-qits-deployments", ENV + "-qits-deployments");
-        // qits-certificates joined the seed stack with qits-3273, in the edge's place.
-        byService.put(ENV + "-qits-certificates", ENV + "-qits-certificates");
+        // qits-certificates-goservice joined the seed stack with qits-3708 (replacing Java qits-certificates).
+        byService.put(ENV + "-qits-certificates-goservice", ENV + "-qits-certificates-goservice");
         // qits-system joined on 2026-10-23 (qits-1547): its targets module commissions every
         // target's credentials with this client.
         byService.put(ENV + "-qits-system", ENV + "-qits-system");
@@ -375,8 +375,10 @@ class ComposeTemplateTest {
         // And no long networks: form is left at all. No seed service is public any more: the
         // edge, the one that was, is retired (qits-3273).
         assertThat(compose).doesNotContain("\n  " + ENV + "-qits-edge:\n");
-        assertThat(serviceBlock(compose, ENV + "-qits-certificates"))
-                .contains("networks: [qits-net, qits-private]");
+        assertThat(serviceBlock(compose, ENV + "-qits-certificates-goservice"))
+                .contains("qits-net:")
+                .contains("qits-private:")
+                .contains("- " + ENV + "-qits-certificates");
         assertThat(serviceBlock(compose, ENV + "-qits-ci"))
                 .contains("networks: [qits-net, qits-private]");
     }
@@ -400,6 +402,13 @@ class ComposeTemplateTest {
                 continue;
             }
             String block = serviceBlock(compose, PlatformModel.wireAlias(name, ENV));
+            if (PlatformModel.CERTIFICATES.equals(name)) {
+                assertThat(block).as("%s's networks", name)
+                        .contains("qits-net:")
+                        .contains("qits-private:")
+                        .contains("- " + ENV + "-qits-certificates");
+                continue;
+            }
             List<String> networks = block.lines().map(String::strip)
                     .filter(line -> line.startsWith("networks:")).toList();
             assertThat(networks).as("%s's networks", name).containsExactly(
@@ -537,7 +546,7 @@ class ComposeTemplateTest {
         Map<String, String> values = tokens(DOMAIN,
                 List.of("status.support." + DOMAIN, "legacy.acme." + DOMAIN));
         String certificates = serviceBlock(ComposeTemplate.compose(values),
-                ENV + "-qits-certificates");
+                ENV + "-qits-certificates-goservice");
 
         assertThat(certificates).contains("QITS_CERTIFICATES_ACME_ADDITIONAL_NAMES: status.support."
                 + DOMAIN + ",legacy.acme." + DOMAIN);
@@ -561,15 +570,15 @@ class ComposeTemplateTest {
     @Test
     void theSeedRegistryServesWhatQitsCertificatesWrites() {
         String compose = ComposeTemplate.compose(tokens());
-        String certificates = serviceBlock(compose, ENV + "-qits-certificates");
+        String certificates = serviceBlock(compose, ENV + "-qits-certificates-goservice");
         String artifacts = serviceBlock(compose, ENV + "-qits-artifacts-goservice");
 
-        assertThat(certificates).contains("image: qits/certificates:latest")
+        assertThat(certificates).contains("image: qits/certificates-goservice:latest")
                 .contains("QITS_CERTIFICATES_ACME_WRITER: \"true\"")
                 .contains("QITS_CERTIFICATES_ACME_EXPORT_DIR: /work/seed-tls")
                 .contains("- qits-certificates-seed-tls:/work/seed-tls\n")
-                .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_certificates")
-                .contains("QUARKUS_OIDC_AUTH_SERVER_URL: ");
+                .contains("QITS_RESOURCE_DB_URL: jdbc:postgresql://prod-qits-oci-postgresql-private:5432/qits_certificates_goservice")
+                .contains("QITS_RESOURCE_IDP_URL: ");
         // The Go registry (qits-3560) finds its idp through the resource triple, by its alias.
         assertThat(artifacts).contains("- qits-certificates-seed-tls:/run/qits/seed-tls:ro")
                 .contains("QITS_TLS_CERT_FILE: /run/qits/seed-tls/current/tls.crt")
@@ -972,7 +981,7 @@ class ComposeTemplateTest {
                 .hasSameSizeAs(qitsServices);
         // qits-certificates and the idp by name as well: both derive names from it, and a sweep
         // that silently covered neither would still pass the count above.
-        assertThat(serviceBlock(domain, ENV + "-qits-certificates")).contains("QITS_DOMAIN: " + DOMAIN);
+        assertThat(serviceBlock(domain, ENV + "-qits-certificates-goservice")).contains("QITS_DOMAIN: " + DOMAIN);
         assertThat(serviceBlock(domain, ENV + "-qits-idp")).contains("QITS_DOMAIN: " + DOMAIN);
         // And NOT the upstream postgres image, which is no qits application.
         assertThat(serviceBlock(domain, ENV + "-qits-oci-postgresql"))
@@ -1632,7 +1641,7 @@ class ComposeTemplateTest {
                 // registry.qits.<domain> itself, from QITS_DOMAIN, which carries no tier.
         assertThat(ComposeTemplate.compose(other))
                 .contains("\n  preprod-qits-ci:\n")
-                .contains("\n  preprod-qits-certificates:\n")
+                .contains("\n  preprod-qits-certificates-goservice:\n")
                 .contains("QITS_RESOURCE_IDP_CLIENT_ID: preprod-qits-ci")
                 .doesNotContain("QITS_ARTIFACTS_REGISTRY_HOST");
     }

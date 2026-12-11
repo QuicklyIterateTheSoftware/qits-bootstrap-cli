@@ -34,9 +34,9 @@
 	ignore = all
 	branch = main
 	update = merge
-[submodule "qits-certificates-service"]
-	path = components/qits-certificates/qits-certificates-service
-	url = ../qits-certificates-service.git
+[submodule "qits-certificates-goservice"]
+	path = components/qits-certificates/qits-certificates-goservice
+	url = ../qits-certificates-goservice.git
 	ignore = all
 	branch = main
 	update = merge

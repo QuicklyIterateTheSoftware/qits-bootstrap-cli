@@ -332,22 +332,21 @@ public final class ComposeTemplate {
               #
               # The CA volume is the deployer's own name for `private:ca` (<application>-ca), so the
               # seed deploy keeps this CA and every anchor handed out with it.
-              ${ALIAS_CERTIFICATES}:
-                image: qits/certificates:latest
+              ${ALIAS_CERTIFICATES_GOSERVICE}:
+                image: qits/certificates-goservice:latest
                 environment:
-                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES}:5432/qits_certificates
-                  QITS_RESOURCE_DB_USERNAME: qits_certificates
+                  QITS_RESOURCE_DB_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES_GOSERVICE}:5432/qits_certificates_goservice
+                  QITS_RESOURCE_DB_USERNAME: qits_certificates_goservice
                   QITS_RESOURCE_DB_PASSWORD: "${PG_CERTIFICATES_PASSWORD}"
-                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES}:5432/qits_certificates_eventstream
-                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_certificates_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_URL: jdbc:postgresql://${PG_HOST_CERTIFICATES_GOSERVICE}:5432/qits_certificates_goservice_eventstream
+                  QITS_RESOURCE_EVENTSTREAM_USERNAME: qits_certificates_goservice_eventstream
                   QITS_RESOURCE_EVENTSTREAM_PASSWORD: "${PG_CERTIFICATES_EVENTSTREAM_PASSWORD}"
                   QITS_RESOURCE_IDP_URL: ${IDP_DIAL}
-                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_CERTIFICATES}
-                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_CERTIFICATES}"
-                  QUARKUS_OIDC_AUTH_SERVER_URL: ${IDP_DIAL}
-                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080${TIER_ENV_CERTIFICATES}
+                  QITS_RESOURCE_IDP_CLIENT_ID: ${ALIAS_CERTIFICATES_GOSERVICE}
+                  QITS_RESOURCE_IDP_CLIENT_SECRET: "${IDP_CLIENT_SECRET_CERTIFICATES_GOSERVICE}"
+                  QITS_EVENTS_URL: http://${DIAL_EVENTS_GOSERVICE}:8080${TIER_ENV_CERTIFICATES_GOSERVICE}
                   QITS_OBSERVABILITY_URL: http://${ENV_NAME}-qits-observability:8080${SEED_DOMAIN}${CERTIFICATES_ACME}
-                ${SEED_NETWORKS_CERTIFICATES}
+                ${SEED_NETWORKS_CERTIFICATES_GOSERVICE}
                 deploy:
                   replicas: 1
                   restart_policy:

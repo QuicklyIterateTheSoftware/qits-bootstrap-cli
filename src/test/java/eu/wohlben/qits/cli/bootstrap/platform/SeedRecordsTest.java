@@ -27,7 +27,7 @@ class SeedRecordsTest {
     @Test
     void theNamesAreThePrivateSeedDeploysBeforeQitsDns() {
         assertThat(SeedRecords.names()).containsExactly(
-                "idp", "certificates", "projects", PlatformModel.WORKSPACES, PlatformModel.EVENTS);
+                "idp", PlatformModel.CERTIFICATES, "projects", PlatformModel.WORKSPACES, PlatformModel.EVENTS);
         int resolver = PlatformModel.SEED_DEPLOYED.indexOf(SeedRecords.RESOLVER);
         assertThat(resolver).isPositive();
         assertThat(SeedRecords.names()).allMatch(name ->

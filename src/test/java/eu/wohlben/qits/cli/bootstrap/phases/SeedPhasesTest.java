@@ -1031,8 +1031,8 @@ class SeedPhasesTest {
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
         boot.state.srcDir = temp.resolve("src");
         boot.state.wrapperDir = temp;
-        // Any seed image's poms will do; the edge's are no longer built (qits-3273).
-        Path edge = Files.createDirectories(boot.state.repoDir("certificates"));
+        // Any Maven seed image's poms will do; certificates moved to Go (qits-3708).
+        Path edge = Files.createDirectories(boot.state.repoDir("idp"));
         Files.writeString(edge.resolve("pom.xml"), EDGE_POM, StandardCharsets.UTF_8);
         Path system = Files.createDirectories(boot.state.repoDir("system"));
         Files.writeString(system.resolve("pom.xml"), SYSTEM_PINS_POM, StandardCharsets.UTF_8);
@@ -1257,6 +1257,7 @@ class SeedPhasesTest {
                         .filter(name -> !name.equals(PlatformModel.WORKSPACES))
                         .filter(name -> !name.equals(PlatformModel.ARTIFACTS))
                         .filter(name -> !name.equals(PlatformModel.EVENTS))
+                        .filter(name -> !name.equals(PlatformModel.CERTIFICATES))
                         .filter(name -> !name.equals("gateway"))
                         .filter(name -> !name.equals("dns")).toList());
     }
@@ -1572,14 +1573,14 @@ class SeedPhasesTest {
                 "QITS_DOMAIN", "qits-dev.eu", "QITS_PUBLIC_IP", "203.0.113.7")),
                 new RunLog(temp.resolve("run.log")));
         boot.deriveEstateFrom(eu.wohlben.qits.cli.bootstrap.platform.EstateFixture.checkouts());
-        boot.state.serviceClientSecrets.put(PlatformModel.application("certificates"), "s3cr3t");
+        boot.state.serviceClientSecrets.put(PlatformModel.application(PlatformModel.CERTIFICATES), "s3cr3t");
 
         Map<String, String> tokens = new SeedPhases(withGithostCheckout(boot)).tokens();
 
-        assertThat(tokens).containsEntry("IDP_CLIENT_SECRET_CERTIFICATES", "s3cr3t");
+        assertThat(tokens).containsEntry("IDP_CLIENT_SECRET_CERTIFICATES_GOSERVICE", "s3cr3t");
         // And the id beside it is the WIRE ALIAS, which the model already answers: there is no
         // second token for it, because a second spelling could not follow a plane change.
-        assertThat(tokens).containsEntry("ALIAS_CERTIFICATES", "prod-qits-certificates");
+        assertThat(tokens).containsEntry("ALIAS_CERTIFICATES_GOSERVICE", "prod-qits-certificates-goservice");
         // AND NO BROWSER NAME TRAVELS WITH IT ANY MORE. Six tokens did — the door, the login host,
         // the return-host allow-list, the cookie domain, the rp id and the ceremony's origins — and
         // they were the fan-out itself: six readings of the ONE domain this run is told, rendered
