@@ -3,11 +3,16 @@ package eu.wohlben.qits.cli.bootstrap.platform;
 import eu.wohlben.qits.bootstrap.graph.Coordinate;
 import eu.wohlben.qits.bootstrap.graph.Ecosystem;
 import eu.wohlben.qits.bootstrap.graph.Pin;
+import eu.wohlben.qits.bootstrap.graph.manifest.GitmodulesParser;
+import eu.wohlben.qits.bootstrap.graph.manifest.RepositoryFiles;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 /**
  * {@link CheckoutProjectSource#merge}, apart from a {@code RepositoryFiles} — the dedupe that
@@ -59,5 +64,77 @@ class CheckoutProjectSourceTest {
 
         assertThat(CheckoutProjectSource.merge(List.of(resolved), List.of()))
                 .containsExactly(resolved);
+    }
+
+    /**
+     * Defense-in-depth (qits-3743): an {@code archived_} submodule entry still present in
+     * {@code .gitmodules} is skipped before its checkout is read, so {@link CheckoutProjectSource},
+     * {@link Estate} and {@link BootOrder} all exclude it while normal repositories stay included.
+     */
+    @Test
+    void archivedSubmodulesAreExcludedFromProjectSourceAndEstate() {
+        String gitmodules = """
+                [submodule "qits-ci-service"]
+                	path = components/qits-ci/qits-ci-service
+                	url = ../qits-ci-service.git
+                [submodule "archived_qits-legacy-service"]
+                	path = components/qits-legacy/archived_qits-legacy-service
+                	url = ../archived_qits-legacy-service.git
+                [submodule "qits-docs-service"]
+                	path = components/qits-docs/qits-docs-service
+                	url = ../archived_qits-docs-service.git
+                [submodule "archived_qits-stt-service"]
+                	path = components/qits-stt/qits-stt-service
+                	url = ../qits-stt-service.git
+                [submodule "qits-coding-agents"]
+                	path = components/qits-agents/qits-coding-agents
+                	url = ../qits-coding-agents.git
+                """;
+        Map<String, RepositoryFiles> emptyFiles = Map.of(
+                "qits-ci-service", emptyRepositoryFiles(),
+                "qits-coding-agents", emptyRepositoryFiles());
+        CheckoutProjectSource.Checkouts checkouts = new CheckoutProjectSource.Checkouts() {
+            @Override
+            public String gitmodules() {
+                return gitmodules;
+            }
+
+            @Override
+            public RepositoryFiles files(GitmodulesParser.Submodule submodule) {
+                RepositoryFiles files = emptyFiles.get(submodule.name());
+                if (files == null) {
+                    fail("archived submodule should never be read: " + submodule);
+                }
+                return files;
+            }
+        };
+
+        CheckoutProjectSource source = CheckoutProjectSource.read(checkouts);
+        Estate estate = Estate.derive(checkouts);
+
+        assertThat(source.repositories()).containsExactly("qits-ci-service", "qits-coding-agents");
+        assertThat(estate.repos()).containsExactlyInAnyOrder("ci", "coding-agents");
+        assertThat(estate.order().pushes()).containsExactlyInAnyOrder("ci", "coding-agents");
+        assertThat(estate.order().deploys()).isEmpty();
+        assertThat(estate.order().unnamed()).isEmpty();
+    }
+
+    private static RepositoryFiles emptyRepositoryFiles() {
+        return new RepositoryFiles() {
+            @Override
+            public List<String> paths() {
+                return List.of();
+            }
+
+            @Override
+            public Optional<String> read(String path) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Map<String, String> gitlinks() {
+                return Map.of();
+            }
+        };
     }
 }

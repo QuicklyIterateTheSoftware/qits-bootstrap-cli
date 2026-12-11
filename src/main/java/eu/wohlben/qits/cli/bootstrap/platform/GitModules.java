@@ -111,7 +111,14 @@ public final class GitModules {
         }
         List<Entry> entries = new ArrayList<>();
         // A section with no `path` declares no submodule, whatever else it carries.
-        paths.forEach((name, path) -> entries.add(new Entry(name, path, urls.get(name))));
+        // Archived submodules (qits-3743) are skipped as defense-in-depth.
+        paths.forEach((name, path) -> {
+            String url = urls.get(name);
+            String repo = url == null ? name : repository(url);
+            if (!PlatformModel.isArchivedSubmodule(name, path, repo)) {
+                entries.add(new Entry(name, path, url));
+            }
+        });
         return new GitModules(entries);
     }
 

@@ -178,15 +178,16 @@ public final class CheckoutProjectSource implements ProjectSource {
         }
     }
 
-    /** The wrapper's submodules, less the read-only ones, read through {@code checkouts}. */
+    /** The wrapper's submodules, less read-only and archived ones, read through {@code checkouts}. */
     public static CheckoutProjectSource read(Checkouts checkouts) {
-        Set<String> excluded = new LinkedHashSet<>();
-        for (String name : PlatformModel.READ_ONLY_REPOS) {
-            excluded.add(PlatformModel.repo(name));
-        }
         Map<String, RepositoryFiles> files = new TreeMap<>(Comparator.naturalOrder());
         for (GitmodulesParser.Submodule submodule : GitmodulesParser.parse(checkouts.gitmodules())) {
-            if (!excluded.contains(submodule.name()) && !files.containsKey(submodule.name())) {
+            if (PlatformModel.isExcludedFromBuild(submodule.name())
+                    || PlatformModel.isArchivedSubmodule(
+                            submodule.entry(), submodule.path(), submodule.name())) {
+                continue;
+            }
+            if (!files.containsKey(submodule.name())) {
                 files.put(submodule.name(), checkouts.files(submodule));
             }
         }

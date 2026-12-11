@@ -164,4 +164,39 @@ class GitModulesTest {
     void aPathWithNoSectionDeclaresNothing() {
         assertThat(GitModules.parse("path = services/qits-ci\n").isEmpty()).isTrue();
     }
+
+    /**
+     * Defense-in-depth (qits-3743): any submodule carrying the {@code archived_} prefix is skipped
+     * even if a wrapper checkout still lists it, while normal repositories stay included.
+     */
+    @Test
+    void archivedSubmodulesAreExcluded() {
+        GitModules modules = GitModules.parse("""
+                [submodule "qits-ci-service"]
+                	path = components/qits-ci/qits-ci-service
+                	url = ../qits-ci-service.git
+                [submodule "archived_qits-legacy-service"]
+                	path = components/qits-legacy/archived_qits-legacy-service
+                	url = ../archived_qits-legacy-service.git
+                [submodule "qits-retired-service"]
+                	path = components/qits-retired/qits-retired-service
+                	url = ../archived_qits-retired-service.git
+                [submodule "archived_qits-stale-url"]
+                	path = components/qits-stale/qits-stale-url
+                	url = ../qits-stale-url.git
+                [submodule "qits-archived-helper"]
+                	path = components/qits-helper/qits-archived-helper
+                	url = ../qits-archived-helper.git
+                """);
+
+        assertThat(modules.repositories())
+                .containsExactly("qits-ci-service", "qits-archived-helper");
+        assertThat(modules.declaredPaths()).containsExactly(
+                "components/qits-ci/qits-ci-service",
+                "components/qits-helper/qits-archived-helper");
+        assertThat(modules.declares("archived_qits-legacy-service")).isFalse();
+        assertThat(modules.declares("qits-retired-service")).isFalse();
+        assertThat(modules.declares("qits-stale-url")).isFalse();
+        assertThat(modules.path("archived_qits-legacy-service")).isEmpty();
+    }
 }

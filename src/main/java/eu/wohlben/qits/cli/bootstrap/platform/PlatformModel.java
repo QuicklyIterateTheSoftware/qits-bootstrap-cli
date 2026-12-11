@@ -406,6 +406,58 @@ public final class PlatformModel {
             List.of("bootstrap-cli", "landing-app");
 
     /**
+     * Prefix naming an archived repository (qits-3743). Archiving removes a repository from the
+     * wrapper's {@code .gitmodules}, which already drops it from the bootstrap's build list; any
+     * entry carrying this prefix that still sits in a wrapper checkout is skipped as
+     * defense-in-depth so it is never cloned, hosted, replayed or deployed.
+     */
+    public static final String ARCHIVED_PREFIX = "archived_";
+
+    /**
+     * Whether a repository name (or the last segment of a submodule path) starts with
+     * {@link #ARCHIVED_PREFIX} (qits-3743).
+     */
+    public static boolean isArchivedRepository(String name) {
+        if (name == null) {
+            return false;
+        }
+        String trimmed = name;
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        int slash = trimmed.lastIndexOf('/');
+        String segment = slash < 0 ? trimmed : trimmed.substring(slash + 1);
+        return segment.startsWith(ARCHIVED_PREFIX);
+    }
+
+    /**
+     * Whether a wrapper submodule declaration names an archived repository — by its resolved
+     * repository name, its section name, or its path's last segment (qits-3743).
+     */
+    public static boolean isArchivedSubmodule(String entryName, String path, String repositoryName) {
+        return isArchivedRepository(repositoryName)
+                || isArchivedRepository(entryName)
+                || isArchivedRepository(path);
+    }
+
+    /**
+     * Whether a wrapper submodule repository is excluded from the bootstrap's hosted build list:
+     * {@link #READ_ONLY_REPOS} (read, never hosted) or {@link #isArchivedRepository archived}
+     * (defense-in-depth, qits-3743).
+     */
+    public static boolean isExcludedFromBuild(String repositoryName) {
+        if (repositoryName == null || isArchivedRepository(repositoryName)) {
+            return true;
+        }
+        for (String readOnly : READ_ONLY_REPOS) {
+            if (repo(readOnly).equals(repositoryName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The model name of a repository, by its repository name — {@link #nameOf} for the pipeline's
      * and the bare name for {@link #READ_ONLY_REPOS} — or null for a name that is no qits
      * repository. Whether the run clones it is membership's question ({@link Estate#sourceRepos}).

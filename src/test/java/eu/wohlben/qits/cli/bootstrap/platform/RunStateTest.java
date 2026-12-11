@@ -125,6 +125,36 @@ class RunStateTest {
     }
 
     /**
+     * Defense-in-depth (qits-3743): an {@code archived_} entry still present in {@code .gitmodules}
+     * is excluded from {@code platformRepos()} and {@code sourceRepos()} while normal repositories
+     * stay included.
+     */
+    @Test
+    void archivedRepositoriesInGitmodulesAreExcludedFromBuildList() throws IOException {
+        RunState state = wrapperDeclaring("""
+                [submodule "qits-ci-service"]
+                	path = components/qits-ci/qits-ci-service
+                	url = ../qits-ci-service.git
+                [submodule "archived_qits-old-service"]
+                	path = components/qits-old/archived_qits-old-service
+                	url = ../archived_qits-old-service.git
+                [submodule "qits-docs-service"]
+                	path = components/qits-docs/qits-docs-service
+                	url = ../archived_qits-docs-service.git
+                [submodule "archived_qits-stt-service"]
+                	path = components/qits-stt/qits-stt-service
+                	url = ../qits-stt-service.git
+                [submodule "qits-coding-agents"]
+                	path = components/qits-agents/qits-coding-agents
+                	url = ../qits-coding-agents.git
+                """);
+
+        assertThat(state.platformRepos()).containsExactly("ci", "coding-agents");
+        assertThat(state.sourceRepos()).containsExactly("ci", "coding-agents",
+                "bootstrap-cli", "landing-app");
+    }
+
+    /**
      * <b>"Has this wrapper any submodule checked out" is the line between a cold start and a
      * half-initialised checkout</b>, and it is what {@code SeedPhases.sources} refuses on.
      */

@@ -242,16 +242,15 @@ public class RunState {
     /**
      * <b>Which repositories the platform has, before anything is derived from them</b> — model
      * names, sorted by repository name the way the derivation's nodes are. The wrapper's own
-     * {@code .gitmodules} is the authority, less {@link PlatformModel#READ_ONLY_REPOS}: those are
-     * read and never hosted. It is what {@code sources} clones and {@code recorded-state} reads
-     * storage ids for, both before the checkouts exist; everything after them reads the same set
-     * from the derivation ({@link Estate#repos}). Empty until the wrapper is there.
+     * {@code .gitmodules} is the authority, less {@link PlatformModel#READ_ONLY_REPOS} and
+     * {@link PlatformModel#ARCHIVED_PREFIX archived} repositories: those are never hosted. It is
+     * what {@code sources} clones and {@code recorded-state} reads storage ids for, both before the
+     * checkouts exist; everything after them reads the same set from the derivation
+     * ({@link Estate#repos}). Empty until the wrapper is there.
      */
     public List<String> platformRepos() {
-        java.util.Set<String> readOnly = new java.util.HashSet<>();
-        PlatformModel.READ_ONLY_REPOS.forEach(name -> readOnly.add(PlatformModel.repo(name)));
         return wrapperModules().repositories().stream()
-                .filter(repository -> !readOnly.contains(repository))
+                .filter(repository -> !PlatformModel.isExcludedFromBuild(repository))
                 .sorted()
                 .map(PlatformModel::nameOf)
                 .filter(java.util.Objects::nonNull)
