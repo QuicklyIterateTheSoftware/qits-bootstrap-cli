@@ -266,10 +266,7 @@ public final class PlatformModel {
      */
     public static final Map<String, String> NOT_BUILT = deferred(
             // qits/workspace-editor: no consumer since qits-1152.
-            "oci-workspace-editor", "qits/workspace-editor — no consumer since qits-1152",
-            // qits-edge and its variants are retired (qits-3257, qits-3273): qits-certificates
-            // gives the boot its certificate and every service takes its requests directly.
-            "edge", "qits-edge — retired; a cold boot deploys no edge (qits-3273)");
+            "oci-workspace-editor", "qits/workspace-editor — no consumer since qits-1152");
 
     private static Map<String, String> deferred(String... pairs) {
         Map<String, String> map = new LinkedHashMap<>();
@@ -626,7 +623,6 @@ public final class PlatformModel {
             // repositories dropped the -platform- modifier and their applications dropped the
             // qits-platform- prefix, so there is nothing left here to distinguish them from the
             // nine above. They are kept as a block only because the history is worth reading.
-            Map.entry("edge", "qits-edge-service"),
             Map.entry("idp", "qits-idp-service"),
             Map.entry("maintenance", "qits-maintenance-service"),
             Map.entry("mirror", "qits-mirror-service"),

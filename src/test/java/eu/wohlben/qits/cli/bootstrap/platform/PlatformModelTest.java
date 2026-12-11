@@ -27,8 +27,6 @@ class PlatformModelTest {
                 .isEqualTo("services/qits-deployments-service");
         assertThat(PlatformModel.repoPath("idp"))
                 .isEqualTo("services/qits-idp-service");
-        assertThat(PlatformModel.repoPath("edge"))
-                .isEqualTo("services/qits-edge-service");
         // The byte plane's own, each in the directory its ROLE puts it in: one library and two
         // services, whatever plane the services are on.
         assertThat(PlatformModel.repoPath("registries"))
@@ -246,7 +244,7 @@ class PlatformModelTest {
         Map<String, String> tokens = PlatformModel.modelTokens("dev", ESTATE);
         assertThat(tokens).containsEntry("PG_HOST_IDP", "dev-qits-oci-postgresql-private")
                 .containsEntry("PG_HOST_GITHOST_GOSERVICE", "dev-qits-oci-postgresql-private")
-                .containsEntry("PG_HOST_EDGE", "dev-qits-oci-postgresql");
+                .containsEntry("PG_HOST_STT", "dev-qits-oci-postgresql");
     }
 
     /**
@@ -324,7 +322,6 @@ class PlatformModelTest {
         expected.put("deployments", "qits-deployments-service");
         // The Go service since qits-3707; the Java one is retired and no part of the model.
         expected.put("events-goservice", "qits-events-goservice");
-        expected.put("edge", "qits-edge-service");
         expected.put("idp", "qits-idp-service");
         expected.put("maintenance", "qits-maintenance-service");
         expected.put("mirror", "qits-mirror-service");
@@ -1329,7 +1326,7 @@ class PlatformModelTest {
 
     /**
      * <b>{@link PlatformModel#DEFERRED_TO_PHASE_4} holds exactly the brief's six satellites, the boot-order library (qits-3) and qits-3320's four, and
-     * {@link PlatformModel#NOT_BUILT} the three retired or unused entries beside them</b>
+     * {@link PlatformModel#NOT_BUILT} the unused entry beside them</b>
      * (qits-889). The two used to be one list; splitting them keeps "phase 4 still wants this"
      * apart from "nobody wants this any more", and neither list may claim an entry of the other.
      */
@@ -1343,7 +1340,7 @@ class PlatformModelTest {
                 // qits-3493: the same terms.
                 "release");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
-                "oci-workspace-editor", "edge");
+                "oci-workspace-editor");
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet())
                 .doesNotContainAnyElementsOf(PlatformModel.NOT_BUILT.keySet());
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.values())

@@ -111,7 +111,6 @@ class NpmSeedTest {
         assertThat(NpmSeed.producer("@qits/ui-components", EstateFixture.estate())).isEqualTo("spa-ui-components");
         assertThat(NpmSeed.producer("@qits/angular", EstateFixture.estate())).isEqualTo("integrations-angular");
         assertThat(NpmSeed.producer("@qits/ci-golden-masters", EstateFixture.estate())).isEqualTo("ci");
-        assertThat(NpmSeed.producer("@qits/edge-golden-masters", EstateFixture.estate())).isEqualTo("edge");
         assertThat(NpmSeed.producer("@qits/system-golden-masters", EstateFixture.estate())).isEqualTo("system");
         assertThat(NpmSeed.kind("@qits/angular")).isEqualTo(NpmSeed.Kind.JSLIB);
         assertThat(NpmSeed.kind("@qits/ci-golden-masters")).isEqualTo(NpmSeed.Kind.GOLDEN_MASTERS);

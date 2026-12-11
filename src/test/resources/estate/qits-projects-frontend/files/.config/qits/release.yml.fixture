@@ -9,8 +9,7 @@
 #
 # THE UI-COMPONENTS PACTS (qits-1284) are the REST calls @qits/ui-components makes on this SPA's
 # behalf, declared as contracts keyed by the provider's repository name. They sit flat in `pacts/`
-# as `qits-projects-frontend_qits-ui-components-jslib_<provider>.json` (qits-edge-service,
-# qits-projects-service, qits-ci-service, qits-githost-service), written by
+# as `qits-projects-frontend_qits-ui-components-jslib_<provider>.json` (qits-projects-service, qits-ci-service, qits-githost-service), written by
 # `src/app/ui-components.pact.spec.ts` (regenerate with `QITS_GOLDEN_UPDATE=true npm test`). The
 # `..._qits-ui-components-jslib_qits-projects-service.json` file is a second pact with the same
 # provider, so it rides the existing `qits-projects-service` jar below rather than adding one.
@@ -38,7 +37,6 @@ contracts:
   application: qits-projects
   pacts:
     qits-projects-service: { packages: [maven] }
-    qits-edge-service: { packages: [maven] }
     qits-ci-service: { packages: [maven] }
     qits-githost-service: { packages: [maven] }
 
