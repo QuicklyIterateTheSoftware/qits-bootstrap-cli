@@ -38,7 +38,7 @@ class DomainTokensTest {
 
         assertThat(settings).filteredOn(s -> s.value().equals(TOKEN))
                 .singleElement()
-                .satisfies(s -> assertThat(s.application()).isEqualTo("qits-egress"))
+                .satisfies(s -> assertThat(s.application()).isEqualTo("qits-egress-goservice"))
                 .satisfies(s -> assertThat(s.key()).isEqualTo("QITS_EGRESS_SECRET_HETZNER_DNS"))
                 .satisfies(s -> assertThat(s.secret()).isTrue());
         assertThat(settings).extracting(DeploymentSettings.Setting::key)

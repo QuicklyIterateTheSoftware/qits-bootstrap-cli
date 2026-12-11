@@ -361,9 +361,9 @@ class PlatformModelTest {
         expected.put("coding-agents", "qits-coding-agents");
         // The boot-order library (qits-3): the default qits-<name> is already its repository.
         expected.put("bootstrap-javalib", "qits-bootstrap-javalib");
-        // Deployed by the train; the three services named by their application (qits-3320), the
-        // daemon by the plain derivation.
-        expected.put("egress", "qits-egress-service");
+        // Deployed by the train; toggles and agents named by their application (qits-3320),
+        // egress-goservice (qits-3709) and the daemon by the plain derivation.
+        expected.put("egress-goservice", "qits-egress-goservice");
         expected.put("toggles", "qits-toggles-service");
         expected.put("agents", "qits-agents-service");
         expected.put("agents-daemon", "qits-agents-daemon");
@@ -498,7 +498,7 @@ class PlatformModelTest {
                 "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
                 "deployments", "certificates", "network-access",
-                "dns", "gateway", "public", "egress", "toggles", "agents",
+                "dns", "gateway", "public", "egress-goservice", "toggles", "agents",
                 "platform-access-monorepo", "release");
         // The chain's three deploy as the application their deployments.yml names, never as the
         // repository: the train waits for that row (qits-3256, qits-3259, qits-3262).
@@ -1243,7 +1243,7 @@ class PlatformModelTest {
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
-                + "access-mcp-service,agents,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,"
+                + "access-mcp-service,agents,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,egress-goservice,"
                 + "events,events-goservice,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,release,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");
@@ -1335,8 +1335,8 @@ class PlatformModelTest {
         assertThat(PlatformModel.DEFERRED_TO_PHASE_4.keySet()).containsExactlyInAnyOrder(
                 "stt", "docs", "observability", "maintenance", "orchestrator", "landing-app",
                 "bootstrap-javalib", "public",
-                // qits-3320: deployed by the train, and nothing the boot brings up calls them.
-                "egress", "toggles", "agents", "agents-daemon",
+                // qits-3320, qits-3709: deployed by the train, and nothing the boot brings up calls them.
+                "egress-goservice", "toggles", "agents", "agents-daemon",
                 // qits-3493: the same terms.
                 "release");
         assertThat(PlatformModel.NOT_BUILT.keySet()).containsExactlyInAnyOrder(
@@ -1381,7 +1381,6 @@ class PlatformModelTest {
         assertThat(declared).as("the fixture's declared applications")
                 .containsEntry("qits-platform-access-monorepo", "qits-platform-access-mcp-service")
                 .containsEntry("qits-release-service", "qits-release")
-                .containsEntry("qits-egress-service", "qits-egress")
                 .containsEntry("qits-toggles-service", "qits-toggles")
                 .containsEntry("qits-agents-service", "qits-agents");
         declared.forEach((repository, application) -> {
@@ -1394,19 +1393,19 @@ class PlatformModelTest {
         });
     }
 
-    /** The three train deploys qits-3320 named: the application drops the role, the repository keeps it. */
+    /** The train deploys qits-3320/qits-3709 named: toggles and agents drop the role; Go egress keeps plain derivation. */
     @Test
     void egressTogglesAndAgentsDeployAsTheApplicationTheirFilesName() {
-        assertThat(PlatformModel.application("egress")).isEqualTo("qits-egress");
-        assertThat(PlatformModel.repo("egress")).isEqualTo("qits-egress-service");
+        assertThat(PlatformModel.application("egress-goservice")).isEqualTo("qits-egress-goservice");
+        assertThat(PlatformModel.repo("egress-goservice")).isEqualTo("qits-egress-goservice");
         assertThat(PlatformModel.application("toggles")).isEqualTo("qits-toggles");
         assertThat(PlatformModel.repo("toggles")).isEqualTo("qits-toggles-service");
         assertThat(PlatformModel.application("agents")).isEqualTo("qits-agents");
         assertThat(PlatformModel.repo("agents")).isEqualTo("qits-agents-service");
         // The daemon keeps the plain derivation, and declares no deployment.
         assertThat(PlatformModel.nameOf("qits-agents-daemon")).isEqualTo("agents-daemon");
-        assertThat(ESTATE.deploys()).contains("egress", "toggles", "agents")
-                .doesNotContain("egress-service", "toggles-service", "agents-service",
+        assertThat(ESTATE.deploys()).contains("egress-goservice", "toggles", "agents")
+                .doesNotContain("egress", "egress-service", "toggles-service", "agents-service",
                         "agents-daemon");
     }
 

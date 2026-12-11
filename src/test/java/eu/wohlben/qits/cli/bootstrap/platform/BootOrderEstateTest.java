@@ -76,8 +76,8 @@ class BootOrderEstateTest {
                 // The direct-access chain's three, under their model names (qits-3256,
                 // qits-3259, qits-3262).
                 "dns", "gateway", "public",
-                // Under their model names too, not as qits-egress-service etc. (qits-3320).
-                "egress", "toggles", "agents",
+                // Under their model names too (qits-3320, qits-3709).
+                "egress-goservice", "toggles", "agents",
                 // The MCP service, by the repository that releases it (qits-3494): no longer
                 // read-only, so the train deploys it.
                 "platform-access-monorepo",

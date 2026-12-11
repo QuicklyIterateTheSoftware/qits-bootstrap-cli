@@ -103,7 +103,7 @@ public final class DeploymentSettings {
             // deployer mounts no swarm secrets. (The SEED qits-certificates alone calls Hetzner
             // directly, from the swarm secret the stack file mounts — see DomainTokens.)
             if (present(in.hetznerToken())) {
-                settings.add(secret(PlatformModel.application("egress"),
+                settings.add(secret(PlatformModel.application(PlatformModel.EGRESS),
                         "QITS_EGRESS_SECRET_HETZNER_DNS", in.hetznerToken()));
                 // The address qits-dns writes node.<domain> with, as the zone's writer (qits-3256).
                 settings.add(plain(PlatformModel.application("dns"), "QITS_EDGE_DNS_NODE_ADDRESS",

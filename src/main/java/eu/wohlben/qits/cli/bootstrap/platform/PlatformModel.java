@@ -73,6 +73,15 @@ public final class PlatformModel {
     public static final String EVENTS = "events-goservice";
 
     /**
+     * <b>The outbound gateway's model name: {@code egress-goservice}</b> (qits-3709). It is
+     * qits-egress-goservice, the Go service that replaced the retired Java qits-egress-service; it
+     * deploys as the application its repository derives ({@code qits-egress-goservice}, wire alias
+     * {@code <env>-qits-egress-goservice}) and serves the host {@code egress}. Named the way
+     * {@link #GITHOST}, {@link #WORKSPACES} and {@link #EVENTS} are.
+     */
+    public static final String EGRESS = "egress-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -239,10 +248,10 @@ public final class PlatformModel {
             // The boot-order library (qits-3): its jar reaches the store by its release replay.
             "bootstrap-javalib",
             "the boot-order library — only qits-maintenance (itself deferred) and this CLI link it",
-            // The outbound gateway (qits-3320): the train deploys it. Until then the bootstrap
+            // The outbound gateway (qits-3320, qits-3709): the train deploys it. Until then the bootstrap
             // writes the two records it needs (dns-records) and the seed qits-certificates orders
             // at Hetzner directly.
-            "egress", "the outbound gateway — the train deploys it; until then the seed calls Hetzner directly",
+            "egress-goservice", "the outbound gateway — the train deploys it; until then the seed calls Hetzner directly",
             // Feature toggles (qits-3320): its callers, qits-orchestrator and qits-landing-app, are
             // deferred themselves.
             "toggles", "feature toggles — its callers qits-orchestrator and qits-landing-app are deferred",
@@ -608,11 +617,12 @@ public final class PlatformModel {
             Map.entry("dns", "qits-dns-service"),
             Map.entry("gateway", "qits-gateway-service"),
             Map.entry("public", "qits-public-service"),
-            // THE SAME FIX FOR THREE MORE (qits-3320). Each deployments.yml names the application
-            // without the role, so without an entry the train waited for qits-egress-service,
-            // qits-toggles-service and qits-agents-service, rows the deployer never writes.
+            // THE SAME FIX FOR TWO MORE (qits-3320). Each deployments.yml names the application
+            // without the role, so without an entry the train waited for qits-toggles-service and
+            // qits-agents-service, rows the deployer never writes.
             // qits-agents-daemon needs none: it derives agents-daemon and deploys nothing.
-            Map.entry("egress", "qits-egress-service"),
+            // THE OUTBOUND GATEWAY IS THE GO SERVICE (qits-3709): qits-egress-goservice, model
+            // egress-goservice by the plain derivation.
             Map.entry("toggles", "qits-toggles-service"),
             Map.entry("agents", "qits-agents-service"),
             // And one more (qits-3493): qits-release-service declares the application
@@ -998,7 +1008,7 @@ public final class PlatformModel {
      */
     static final Map<String, String> DECLARED_HOSTS =
             Map.of(GITHOST, "githost", WORKSPACES, "workspaces", ARTIFACTS, "registry",
-                    EVENTS, "events",
+                    EVENTS, "events", EGRESS, "egress",
                     // The MCP service (qits-3494), served at mcp.<env>.<domain>.
                     "platform-access-monorepo", "mcp");
 

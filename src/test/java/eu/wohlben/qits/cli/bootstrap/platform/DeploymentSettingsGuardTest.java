@@ -52,7 +52,7 @@ class DeploymentSettingsGuardTest {
                 "qits-certificates QITS_CERTIFICATES_ACME_EMAIL",
                 // The Hetzner token is qits-egress's route secret since qits-2618; the deployed
                 // qits-certificates and qits-dns call through it and hold none.
-                "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
+                "qits-egress-goservice QITS_EGRESS_SECRET_HETZNER_DNS",
                 // qits-dns's node address (qits-3256): it writes node.<domain>.
                 "qits-dns QITS_EDGE_DNS_NODE_ADDRESS",
                 // qits-dns writes the zone (qits-3256, D6).
@@ -86,7 +86,7 @@ class DeploymentSettingsGuardTest {
         assertThat(value(settings, "qits-githost-goservice", "QITS_REPOSITORIES_GIT_PUSH_TOKEN"))
                 .isEqualTo(value(settings, "qits-projects", "QITS_REPOSITORIES_GIT_PUSH_TOKEN"))
                 .isEqualTo("push-token-secret");
-        assertThat(value(settings, "qits-egress", "QITS_EGRESS_SECRET_HETZNER_DNS"))
+        assertThat(value(settings, "qits-egress-goservice", "QITS_EGRESS_SECRET_HETZNER_DNS"))
                 .isEqualTo("hetzner-secret");
     }
 
@@ -99,7 +99,7 @@ class DeploymentSettingsGuardTest {
                 .extracting(s -> s.application() + " " + s.key())
                 .containsExactlyInAnyOrder(
                         "qits-deployments QITS_PLATFORM_DEPLOYMENTS_POSTGRES_ADMIN_PASSWORD",
-                        "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS",
+                        "qits-egress-goservice QITS_EGRESS_SECRET_HETZNER_DNS",
                         "qits-githost-goservice QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                         "qits-projects QITS_REPOSITORIES_GIT_PUSH_TOKEN",
                         "qits-oci-postgresql POSTGRES_PASSWORD");
@@ -119,7 +119,7 @@ class DeploymentSettingsGuardTest {
         List<String> plain = keys(DeploymentSettings.of(inputs(8080, List.of(), "")));
         assertThat(plain).doesNotContain("qits-deployments QITS_PORT",
                 "qits-deployments QITS_ARTIFACTS_REGISTRY_HOST", "qits-ci QITS_ARTIFACTS_REGISTRY_HOST",
-                "qits-egress QITS_EGRESS_SECRET_HETZNER_DNS", "qits-dns QITS_EDGE_DNS_NODE_ADDRESS");
+                "qits-egress-goservice QITS_EGRESS_SECRET_HETZNER_DNS", "qits-dns QITS_EDGE_DNS_NODE_ADDRESS");
 
         List<DeploymentSettings.Setting> moved = DeploymentSettings.of(
                 inputs(9090, List.of("status.support.qits-dev.eu"), "hetzner-secret"));
