@@ -203,6 +203,13 @@ class PlatformModelTest {
     @Test
     void privateSeedTwinsJoinQitsPrivateAndThePublicOnesDoNot() {
         for (String name : PlatformModel.CORE) {
+            if (PlatformModel.CERTIFICATES.equals(name)) {
+                assertThat(PlatformModel.seedNetworks(name, "dev", "    ")).as(name)
+                        .contains("qits-net:")
+                        .contains(PlatformModel.PRIVATE_NETWORK + ":")
+                        .contains("- dev-qits-certificates");
+                continue;
+            }
             String expected = name.equals("edge") || name.equals("oci-postgresql")
                     ? "networks: [qits-net]" : "networks: [qits-net, qits-private]";
             assertThat(PlatformModel.seedNetworks(name, "dev", "    ")).as(name).isEqualTo(expected);
@@ -300,7 +307,7 @@ class PlatformModelTest {
     void everyRepositoryIsSpelledTheWayTheWrapperDeclaresIt() {
         Map<String, String> expected = new LinkedHashMap<>();
         // The environment tier's services.
-        expected.put("certificates", "qits-certificates-service");
+        expected.put("certificates-goservice", "qits-certificates-goservice");
         expected.put("ci", "qits-ci-service");
         expected.put("containers", "qits-containers-service");
         expected.put("docs", "qits-docs-service");
@@ -497,7 +504,7 @@ class PlatformModelTest {
                 "workspaces-goservice", "events-goservice", "mirror", "artifacts-goservice",
                 "githost-goservice", "docs",
                 "containers", "ci", "orchestrator", "maintenance", "system",
-                "deployments", "certificates", "network-access",
+                "deployments", "certificates-goservice", "network-access",
                 "dns", "gateway", "public", "egress-goservice", "toggles", "agents",
                 "platform-access-monorepo", "release");
         // The chain's three deploy as the application their deployments.yml names, never as the
@@ -570,7 +577,7 @@ class PlatformModelTest {
         // train deploys it.
         assertThat(PlatformModel.CORE).containsExactlyInAnyOrder(
                 "mirror", "artifacts-goservice", "githost-goservice", "projects", "ci",
-                "containers", "deployments", "idp", "certificates", "events-goservice", "system",
+                "containers", "deployments", "idp", "certificates-goservice", "events-goservice", "system",
                 "workspaces-goservice", "network-access", "gateway", "dns", "oci-postgresql");
         assertThat(PlatformModel.SEED_DEPLOY_ONLY)
                 .containsExactlyInAnyOrder("network-access", "gateway", "dns");
@@ -598,7 +605,7 @@ class PlatformModelTest {
     @Test
     void theSeedDeployedAreTheCoreLessTheDeployerInTrainOrder() {
         assertThat(PlatformModel.SEED_DEPLOYED).containsExactly(
-                "idp", "certificates", "projects", "workspaces-goservice", "events-goservice", "dns", "mirror",
+                "idp", "certificates-goservice", "projects", "workspaces-goservice", "events-goservice", "dns", "mirror",
                 "githost-goservice", "containers", "ci", "system", "network-access",
                 "gateway", "artifacts-goservice");
         // The registry's seed deploy waits for host-join (qits-3273), and it is the last.
@@ -1094,14 +1101,14 @@ class PlatformModelTest {
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "prod")).toList())
                 .containsExactly("prod-qits-projects", "prod-qits-ci", "prod-qits-containers",
-                        "prod-qits-deployments", "prod-qits-certificates", "prod-qits-system",
+                        "prod-qits-deployments", "prod-qits-certificates-goservice", "prod-qits-system",
                         "prod-qits-workspaces-goservice", "prod-qits-githost-goservice",
                         "prod-qits-artifacts-goservice", "prod-qits-events-goservice");
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(app -> PlatformModel.wireAlias(app, "preprod")).toList())
                 .containsExactly("preprod-qits-projects", "preprod-qits-ci",
                         "preprod-qits-containers", "preprod-qits-deployments",
-                        "preprod-qits-certificates", "preprod-qits-system",
+                        "preprod-qits-certificates-goservice", "preprod-qits-system",
                         "preprod-qits-workspaces-goservice", "preprod-qits-githost-goservice",
                         "preprod-qits-artifacts-goservice", "preprod-qits-events-goservice");
         // The registry row and the generated files are keyed by the APPLICATION instead, because a
@@ -1109,7 +1116,7 @@ class PlatformModelTest {
         assertThat(PlatformModel.SEED_IDP_CLIENT_APPS.stream()
                 .map(PlatformModel::application).toList())
                 .containsExactly("qits-projects", "qits-ci", "qits-containers", "qits-deployments",
-                        "qits-certificates", "qits-system", "qits-workspaces-goservice",
+                        "qits-certificates-goservice", "qits-system", "qits-workspaces-goservice",
                         "qits-githost-goservice", "qits-artifacts-goservice",
                         "qits-events-goservice");
         // The mirror holds no client at all: it has no auth surface. The git host does since the
@@ -1162,11 +1169,12 @@ class PlatformModelTest {
     void theCertificatesSeedClientIsTheServicesOwnAlias() {
         // qits-certificates is in the seed stack (qits-3273), so its idp client is created before
         // it; the retired edge has none.
-        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS).contains("certificates").doesNotContain("edge");
-        assertThat(PlatformModel.wireAlias("certificates", "prod"))
-                .isEqualTo("prod-qits-certificates");
-        assertThat(PlatformModel.wireAlias("certificates", "preprod"))
-                .isEqualTo("preprod-qits-certificates");
+        assertThat(PlatformModel.SEED_IDP_CLIENT_APPS)
+                .contains(PlatformModel.CERTIFICATES).doesNotContain("edge");
+        assertThat(PlatformModel.wireAlias(PlatformModel.CERTIFICATES, "prod"))
+                .isEqualTo("prod-qits-certificates-goservice");
+        assertThat(PlatformModel.wireAlias(PlatformModel.CERTIFICATES, "preprod"))
+                .isEqualTo("preprod-qits-certificates-goservice");
     }
 
     @Test
@@ -1243,7 +1251,7 @@ class PlatformModelTest {
     @Test
     void theReservedSlugsAreTheEnvironmentAndEveryServiceLabel() {
         assertThat(PlatformModel.reservedSlugs("dev", ESTATE.deploys())).isEqualTo("dev,"
-                + "access-mcp-service,agents,artifacts-goservice,certificates,ci,containers,deployments,dns,docs,edge,egress,egress-goservice,"
+                + "access-mcp-service,agents,artifacts-goservice,certificates,certificates-goservice,ci,containers,deployments,dns,docs,edge,egress,egress-goservice,"
                 + "events,events-goservice,gateway,githost,githost-goservice,idp,maintenance,mcp,mirror,network-access,"
                 + "observability,orchestrator,projects,public,registry,release,"
                 + "stt,system,toggles,workspaces,workspaces-goservice");

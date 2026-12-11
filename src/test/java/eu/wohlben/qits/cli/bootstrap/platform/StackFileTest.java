@@ -148,7 +148,7 @@ class StackFileTest {
                 + "    external: true");
         // The seed qits-certificates alone talks to Hetzner directly (qits-3273); the deployed
         // one's default is the egress gateway.
-        assertThat(block(stack(), alias("certificates")))
+        assertThat(block(stack(), alias(PlatformModel.CERTIFICATES)))
                 .contains("QITS_CERTIFICATES_ACME_HETZNER_API_URL: https://api.hetzner.cloud/v1/");
     }
 
@@ -178,7 +178,7 @@ class StackFileTest {
                         protocol: tcp
                         mode: host
                 """.stripTrailing());
-        for (String app : List.of("mirror", PlatformModel.GITHOST, "certificates", "idp")) {
+        for (String app : List.of("mirror", PlatformModel.GITHOST, PlatformModel.CERTIFICATES, "idp")) {
             assertThat(block(stack, alias(app))).as("the ports of %s", app)
                     .doesNotContain("ports:");
         }

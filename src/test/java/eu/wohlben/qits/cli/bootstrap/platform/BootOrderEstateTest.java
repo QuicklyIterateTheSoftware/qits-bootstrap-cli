@@ -72,7 +72,7 @@ class BootOrderEstateTest {
         assertThat(order.deploys()).containsExactlyInAnyOrder(
                 "observability", "idp", "stt", "projects", "workspaces-goservice", "events-goservice", "mirror",
                 "artifacts-goservice", "githost-goservice", "docs", "containers", "ci", "orchestrator", "maintenance",
-                "system", "deployments", "certificates", "network-access",
+                "system", "deployments", "certificates-goservice", "network-access",
                 // The direct-access chain's three, under their model names (qits-3256,
                 // qits-3259, qits-3262).
                 "dns", "gateway", "public",
@@ -154,7 +154,7 @@ class BootOrderEstateTest {
             pair("idp", "githost-goservice"), pair("idp", "docs"), pair("idp", "containers"),
             pair("idp", "ci"), pair("idp", "orchestrator"), pair("idp", "maintenance"),
             pair("idp", "system"), pair("idp", "deployments"),
-            pair("idp", "certificates"),
+            pair("idp", "certificates-goservice"),
             // mirror, artifacts, githost, ci
             pair("mirror", "artifacts-goservice"), pair("mirror", "githost-goservice"), pair("mirror", "ci"),
             pair("artifacts-goservice", "githost-goservice"), pair("artifacts-goservice", "ci"), pair("githost-goservice", "ci"),

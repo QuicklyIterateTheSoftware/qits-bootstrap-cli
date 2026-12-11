@@ -456,7 +456,7 @@ class BootstrapPlanTest {
 
             List<String> seedDeploys = ids.stream().filter(id -> id.startsWith("seed-deploy-"))
                     .toList();
-            assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates",
+            assertThat(seedDeploys).containsExactly("seed-deploy-idp", "seed-deploy-certificates-goservice",
                     "seed-deploy-projects", "seed-deploy-workspaces-goservice", "seed-deploy-events-goservice",
                     "seed-deploy-dns", "seed-deploy-mirror", "seed-deploy-githost-goservice",
                     "seed-deploy-containers", "seed-deploy-ci", "seed-deploy-system",
@@ -479,7 +479,7 @@ class BootstrapPlanTest {
             assertThat(ids.stream().filter("deployment-settings"::equals)).hasSize(1);
             assertThat(ids).containsSubsequence("target-localhost", "seed-deploy-artifacts-goservice",
                     "names-ready", "target-connected", "plan-train", "push-spa-ui-components",
-                    "release-spa-ui-components", "deploy-idp", "deploy-certificates",
+                    "release-spa-ui-components", "deploy-idp", "deploy-certificates-goservice",
                     "deploy-deployments", "summary");
             assertThat(ids).doesNotContain("deploy-edge");
             assertThat(ids).doesNotContain("seed-deploy-deployments",
@@ -956,7 +956,7 @@ class BootstrapPlanTest {
             assertThat(ids).doesNotContain("certificates-writer", "seed-deploy-edge",
                     "seed-image-edge", "edge-cert");
             assertThat(ids).containsSubsequence("deployment-settings", "seed-deploy-idp",
-                    "seed-deploy-certificates", "seed-deploy-projects");
+                    "seed-deploy-certificates-goservice", "seed-deploy-projects");
         }
     }
 }

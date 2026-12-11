@@ -291,7 +291,7 @@ public class PipelinePhases {
                     () -> boot.http.get(boot.config.idpDialUrl() + "/q/health/ready", Map.of()));
             // THE PLATFORM CA AND THE CERTIFICATE'S WRITER (qits-3273), before the registry that
             // serves what it writes: its readiness includes its database and its CA.
-            boot.awaitHealth(ctx, PlatformModel.wireAlias("certificates", env)
+            boot.awaitHealth(ctx, PlatformModel.wireAlias(PlatformModel.CERTIFICATES, env)
                             + " (the platform CA, on qits-net)",
                     () -> boot.http.get(boot.config.certificatesUrl() + "/q/health/ready",
                             Map.of()));
@@ -746,7 +746,7 @@ public class PipelinePhases {
     private static List<String> tlsLines(String domain, Acme.Mode mode, String email,
             String certificate, String environment) {
         List<String> lines = new ArrayList<>();
-        String logs = "docker service logs " + PlatformModel.wireAlias("certificates", environment);
+        String logs = "docker service logs " + PlatformModel.wireAlias(PlatformModel.CERTIFICATES, environment);
         if (Acme.Mode.STAGING.word().equals(certificate)) {
             lines.add("tls:       ISSUED — qits-certificates holds a Let's Encrypt STAGING "
                     + "certificate for " + domain + ".");

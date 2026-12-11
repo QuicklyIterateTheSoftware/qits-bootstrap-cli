@@ -82,6 +82,15 @@ public final class PlatformModel {
     public static final String EGRESS = "egress-goservice";
 
     /**
+     * <b>The certificates service's model name: {@code certificates-goservice}</b> (qits-3708). It
+     * is qits-certificates-goservice, the Go service that replaced the retired Java
+     * qits-certificates-service; it deploys as {@code qits-certificates-goservice}, carries the
+     * network alias {@code <env>-qits-certificates} for 8443 callers, and serves the host
+     * {@code certificates}.
+     */
+    public static final String CERTIFICATES = "certificates-goservice";
+
+    /**
      * The seed: hand-built for the FIRST boot only. On later runs any of these already replaced by
      * a qits-deployments deployment is skipped at compose-up, and the deploy loop hands the rest
      * over.
@@ -198,7 +207,7 @@ public final class PlatformModel {
      */
     public static final List<String> CORE = List.of(
             "mirror", ARTIFACTS, GITHOST, "projects", "ci",
-            "containers", "deployments", "idp", "certificates", EVENTS, "system",
+            "containers", "deployments", "idp", CERTIFICATES, EVENTS, "system",
             WORKSPACES, "network-access", "gateway", "dns", "oci-postgresql");
 
     /**
@@ -323,7 +332,7 @@ public final class PlatformModel {
      * before it resolve sooner.
      */
     public static final List<String> SEED_DEPLOYED = List.of(
-            "idp", "certificates", "projects", WORKSPACES, EVENTS, "dns", "mirror",
+            "idp", CERTIFICATES, "projects", WORKSPACES, EVENTS, "dns", "mirror",
             GITHOST, "containers", "ci", "system", "network-access", "gateway", ARTIFACTS);
 
     /**
@@ -479,7 +488,7 @@ public final class PlatformModel {
      * Maven file repository, and no pom of theirs is read.
      */
     public static final java.util.Set<String> GO_SEED_IMAGES =
-            java.util.Set.of(GITHOST, WORKSPACES, ARTIFACTS, EVENTS, "gateway", "dns");
+            java.util.Set.of(GITHOST, WORKSPACES, ARTIFACTS, EVENTS, CERTIFICATES, "gateway", "dns");
 
     /** Whether this seed image is built with Go — see {@link #GO_SEED_IMAGES}. */
     public static boolean goSeedImage(String name) {
@@ -598,7 +607,9 @@ public final class PlatformModel {
 
             // The environment tier's services. The registry is the Go service (qits-3560), model
             // ARTIFACTS by the plain derivation.
-            Map.entry("certificates", "qits-certificates-service"),
+            // THE CERTIFICATES SERVICE IS THE GO SERVICE (qits-3708): qits-certificates-goservice,
+            // model CERTIFICATES by the plain derivation. The Java qits-certificates-service is
+            // retired and no part of the boot's model any more.
             Map.entry("ci", "qits-ci-service"),
             Map.entry("containers", "qits-containers-service"),
             Map.entry("docs", "qits-docs-service"),
@@ -813,7 +824,7 @@ public final class PlatformModel {
      * edge latch may move onto a public name ({@link #publicLabel}).
      */
     public static final java.util.Set<String> PRIVATE_EXPOSURE = java.util.Set.of(
-            "idp", "certificates", "projects", WORKSPACES, EVENTS, "mirror", ARTIFACTS,
+            "idp", CERTIFICATES, "projects", WORKSPACES, EVENTS, "mirror", ARTIFACTS,
             GITHOST, "containers", "ci", "system", "deployments", "network-access", "gateway",
             "dns");
 
@@ -929,6 +940,16 @@ public final class PlatformModel {
      * them without having to know that the answer does not vary by either.
      */
     public static String seedNetworks(String name, String envName, String indent) {
+        if (CERTIFICATES.equals(name)) {
+            String legacyAlias = wireAlias("certificates", envName);
+            return "networks:\n"
+                    + indent + "  qits-net:\n"
+                    + indent + "    aliases:\n"
+                    + indent + "      - " + legacyAlias + "\n"
+                    + indent + "  " + PRIVATE_NETWORK + ":\n"
+                    + indent + "    aliases:\n"
+                    + indent + "      - " + legacyAlias;
+        }
         return privateExposure(name)
                 ? "networks: [qits-net, " + PRIVATE_NETWORK + "]"
                 : "networks: [qits-net]";
@@ -1008,7 +1029,9 @@ public final class PlatformModel {
      */
     static final Map<String, String> DECLARED_HOSTS =
             Map.of(GITHOST, "githost", WORKSPACES, "workspaces", ARTIFACTS, "registry",
-                    EVENTS, "events", EGRESS, "egress",
+                    EVENTS, "events",
+                    CERTIFICATES, "certificates",
+                    EGRESS, "egress",
                     // The MCP service (qits-3494), served at mcp.<env>.<domain>.
                     "platform-access-monorepo", "mcp");
 
@@ -1205,7 +1228,7 @@ public final class PlatformModel {
      * fetches its certificate with it. The Java registry it replaced held no client in the seed.
      */
     public static final List<String> SEED_IDP_CLIENT_APPS =
-            List.of("projects", "ci", "containers", "deployments", "certificates", "system",
+            List.of("projects", "ci", "containers", "deployments", CERTIFICATES, "system",
                     WORKSPACES, GITHOST, ARTIFACTS, EVENTS);
 
     /**

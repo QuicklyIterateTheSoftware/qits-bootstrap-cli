@@ -3431,6 +3431,13 @@ public class SeedPhases {
     static final String EVENTS_DATABASE = "qits_events_goservice";
 
     /**
+     * <b>The Go certificates service's two databases</b> (qits-3708): the deployer's derivation
+     * from qits-certificates-goservice.
+     */
+    static final String CERTIFICATES_DATABASE = "qits_certificates_goservice";
+    static final String CERTIFICATES_EVENTSTREAM_DATABASE = "qits_certificates_goservice_eventstream";
+
+    /**
      * Every database {@link #seedPostgres} creates, in the order it creates them.
      * <p>
      * <b>It is here so a test can hold it against the generated seed stack.</b> A seed container is
@@ -3450,7 +3457,7 @@ public class SeedPhases {
             "qits_githost_goservice", "qits_githost_goservice_eventstream",
             "qits_projects", "qits_epics", "qits_projects_eventstream",
             "qits_containers", "qits_containers_eventstream",
-            "qits_certificates", "qits_certificates_eventstream",
+            CERTIFICATES_DATABASE, CERTIFICATES_EVENTSTREAM_DATABASE,
             "qits_system", "qits_system_eventstream",
             // The Go workspaces service's two (qits-3354), as its deployments.yml names them:
             // nothing of the Java service's databases is reused.
@@ -3698,9 +3705,9 @@ public class SeedPhases {
             containers = registry.getOrDefault("qits_containers", containers);
             containersEventstream =
                     registry.getOrDefault("qits_containers_eventstream", containersEventstream);
-            certificates = registry.getOrDefault("qits_certificates", certificates);
+            certificates = registry.getOrDefault(CERTIFICATES_DATABASE, certificates);
             certificatesEventstream =
-                    registry.getOrDefault("qits_certificates_eventstream", certificatesEventstream);
+                    registry.getOrDefault(CERTIFICATES_EVENTSTREAM_DATABASE, certificatesEventstream);
             system = registry.getOrDefault("qits_system", system);
             systemEventstream = registry.getOrDefault("qits_system_eventstream", systemEventstream);
             workspaces = registry.getOrDefault(WORKSPACES_DATABASE, workspaces);
@@ -3854,9 +3861,10 @@ public class SeedPhases {
                 provision(ctx, on.apply("containers"), "qits_containers", containers, false);
                 provision(ctx, on.apply("containers"), "qits_containers_eventstream",
                         containersEventstream, false);
-                provision(ctx, on.apply("certificates"), "qits_certificates", certificates, false);
-                provision(ctx, on.apply("certificates"), "qits_certificates_eventstream",
-                        certificatesEventstream, false);
+                provision(ctx, on.apply(PlatformModel.CERTIFICATES), CERTIFICATES_DATABASE,
+                        certificates, false);
+                provision(ctx, on.apply(PlatformModel.CERTIFICATES),
+                        CERTIFICATES_EVENTSTREAM_DATABASE, certificatesEventstream, false);
                 // THE TARGETS' STORE AND ITS OUTBOX, in the seed since qits-1547: every CI run is
                 // a lease on a qits-system target now, so qits-system boots from the seed stack
                 // before the first release replay and refuses to boot without either. The names
@@ -3954,7 +3962,8 @@ public class SeedPhases {
                 List.of(githost.database(), githost.eventstreamDatabase()));
         byApp.put("projects", List.of("qits_projects", "qits_epics", "qits_projects_eventstream"));
         byApp.put("containers", List.of("qits_containers", "qits_containers_eventstream"));
-        byApp.put("certificates", List.of("qits_certificates", "qits_certificates_eventstream"));
+        byApp.put(PlatformModel.CERTIFICATES,
+                List.of(CERTIFICATES_DATABASE, CERTIFICATES_EVENTSTREAM_DATABASE));
         byApp.put("system", List.of("qits_system", "qits_system_eventstream"));
         byApp.put(PlatformModel.WORKSPACES,
                 List.of(WORKSPACES_DATABASE, WORKSPACES_EVENTSTREAM_DATABASE));

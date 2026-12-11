@@ -50,7 +50,7 @@ class BootstrapConfigTest {
         // the wire alias on 5432, this CLI included.
         // qits-certificates on qits-net, with its path prefix (qits-3273): no edge any more.
         assertThat(config.certificatesUrl())
-                .isEqualTo("http://prod-qits-certificates:8080/certificates");
+                .isEqualTo("http://prod-qits-certificates-goservice:8080/certificates");
         // No default — and unset is REFUSED before a run starts, so there is nothing to default.
         assertThat(config.domain()).isEmpty();
         // Mandatory beside the domain, so there is nothing to default it to either.

@@ -197,7 +197,7 @@ public interface BootstrapConfig {
      * registry, which serves what it writes.
      */
     default String certificatesUrl() {
-        return "http://" + PlatformModel.wireAlias("certificates", envName()) + ":8080/certificates";
+        return "http://" + PlatformModel.wireAlias(PlatformModel.CERTIFICATES, envName()) + ":8080/certificates";
     }
 
     /**
